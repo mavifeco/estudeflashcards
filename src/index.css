@@ -1,0 +1,64 @@
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes flipOut {
+  from { transform: rotateY(0) scale(1); opacity: 1; }
+  to { transform: rotateY(85deg) scale(0.97); opacity: 0; }
+}
+
+@keyframes flipIn {
+  from { transform: rotateY(-85deg) scale(0.97); opacity: 0; }
+  to { transform: rotateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes cardEntrance {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes backdropIn {
+  from { opacity: 0; backdrop-filter: blur(0px); }
+  to { opacity: 1; backdrop-filter: blur(8px); }
+}
+
+/* Hide scrollbar on horizontal-scroll explanation pages */
+[data-scroll-container] {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+[data-scroll-container]::-webkit-scrollbar {
+  display: none;
+}
+
+/* Minimalist action buttons — gold fill on hover/active */
+.btn-action:not(:disabled):hover,
+.btn-action:not(:disabled):active {
+  background: linear-gradient(135deg, var(--gold, #9a7209), var(--goldMid, #b8860b)) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+
+/* Editable content areas */
+[contenteditable]:focus {
+  box-shadow: 0 0 0 2px var(--goldMid, #d4a520)22;
+  background: var(--surface, rgba(0,0,0,0.02));
+}
