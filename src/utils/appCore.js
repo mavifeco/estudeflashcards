@@ -263,7 +263,7 @@ export const mkC = (mode) => {
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.12)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
       text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#a89878", textFaint: "#8a7a62",
-      green: "#4ade80", red: "#f87171", shadowCard: "0 10px 40px rgba(0,0,0,0.88)",
+      green: "#4ade80", red: "#f87171", shadowCard: "0 12px 54px rgba(0,0,0,0.92)",
       inputBg: "#0a0a08", heatmapEmpty: "rgba(160,140,80,0.06)",
     };
   }
@@ -274,7 +274,7 @@ export const mkC = (mode) => {
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.14)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
       text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#a89878", textFaint: "#8a7a62",
-      green: "#4ade80", red: "#f87171", shadowCard: "0 10px 36px rgba(0,0,0,0.55)",
+      green: "#4ade80", red: "#f87171", shadowCard: "0 12px 48px rgba(0,0,0,0.70)",
       inputBg: "#1e1e1c", heatmapEmpty: "rgba(160,140,80,0.08)",
     };
   }
