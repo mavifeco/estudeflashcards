@@ -123,8 +123,8 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
         .btn-google:active { transform: translateY(0); }
         .nav-btn { background: linear-gradient(135deg,#9a7209,#b8860b); color:#fff; border:none; border-radius:10px; padding:9px 22px; cursor:pointer; font-family:'DM Sans',sans-serif; font-weight:600; font-size:14px; transition: opacity 0.15s; }
         .nav-btn:hover { opacity: 0.9; }
-        .feature-card { background: #ffffff; border: 1px solid rgba(0,0,0,0.08); border-radius: 16px; padding: 24px; text-align: center; transition: transform 0.2s, box-shadow 0.2s; }
-        .feature-card:hover { transform: translateY(-4px); box-shadow: 0 12px 32px rgba(0,0,0,0.08); }
+        .feature-card { background: #ffffff; border: 1px solid rgba(0,0,0,0.08); border-radius: 16px; padding: 24px; text-align: center; transition: transform 0.2s, box-shadow 0.2s; box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+        .feature-card:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(0,0,0,0.14); }
       `}</style>
 
       <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0, opacity: .018, backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E\")" }} />

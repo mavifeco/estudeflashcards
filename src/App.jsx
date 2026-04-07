@@ -256,7 +256,7 @@ const ModalBase = memo(({ title, labelId, onClose, C, maxWidth = "560px", childr
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 800, padding: "1rem", animation: "backdropIn 0.2s ease" }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={labelId}
-        style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "20px", boxShadow: "0 24px 48px rgba(0,0,0,0.16)", width: "100%", maxWidth, maxHeight: "90vh", display: "flex", flexDirection: "column", overflow: "hidden", animation: "modalIn 0.25s ease" }}>
+        style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "20px", boxShadow: "0 28px 56px rgba(0,0,0,0.20)", width: "100%", maxWidth, maxHeight: "90vh", display: "flex", flexDirection: "column", overflow: "hidden", animation: "modalIn 0.25s ease" }}>
         <div style={{ padding: "1.1rem 1.5rem", borderBottom: `1px solid ${C.divider}`, background: C.surface, display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, borderRadius: "20px 20px 0 0" }}>
           <div id={labelId} style={{ fontSize: "0.95rem", color: C.text, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>{title}</div>
           <button onClick={onClose} aria-label="Fechar" style={{ background: C.surface, border: `1px solid ${C.border}`, color: C.textFaint, padding: "0.35rem 0.6rem", fontSize: "0.85rem", cursor: "pointer", borderRadius: "10px", transition: "all 0.15s" }}>✕</button>
@@ -447,7 +447,7 @@ const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFlag, C, a
   return (
     <div style={{ position: "relative" }}>
       {showMat && (
-        <div style={{ position: "absolute", bottom: FTR_H + 6, right: 0, background: C.card, border: `1px solid ${C.border}`, borderRadius: "16px", boxShadow: "0 12px 40px rgba(0,0,0,0.12)", zIndex: 200, minWidth: "220px", padding: "0.75rem 0.85rem" }}>
+        <div style={{ position: "absolute", bottom: FTR_H + 6, right: 0, background: C.card, border: `1px solid ${C.border}`, borderRadius: "16px", boxShadow: "0 14px 44px rgba(0,0,0,0.16)", zIndex: 200, minWidth: "220px", padding: "0.75rem 0.85rem" }}>
           <div style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: 500, marginBottom: "0.3rem" }}>Disciplina</div>
           <select
             className="custom-select"
@@ -667,7 +667,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
     RATINGS.forEach((r) => { cnts[r.key] = results.filter((x) => x.key === r.key).length; });
     return (
       <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.93)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "1rem" }}>
-        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "24px", padding: "2.5rem 2rem", maxWidth: "400px", width: "100%", textAlign: "center", boxShadow: "0 24px 48px rgba(0,0,0,0.3)" }}>
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "24px", padding: "2.5rem 2rem", maxWidth: "400px", width: "100%", textAlign: "center", boxShadow: "0 26px 54px rgba(0,0,0,0.32)" }}>
           <div style={{ fontSize: "1.6rem", marginBottom: "0.5rem" }}>✦</div>
           <h2 style={{ margin: "0 0 0.3rem", color: C.text, fontWeight: 600, fontSize: "1.15rem", fontFamily: "'Inter', sans-serif" }}>Sessão Concluída!</h2>
           <p style={{ color: C.textFaint, fontFamily: "'Inter', sans-serif", fontSize: "0.76rem", marginBottom: "1.3rem" }}>{queue.length} card{queue.length !== 1 ? "s" : ""} revisado{queue.length !== 1 ? "s" : ""}</p>
@@ -711,7 +711,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
             {[true, false].map((isFront) => {
               return (
                 <div key={isFront ? "f" : "b"}
-                  style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)", background: isFront ? C.card : C.versoBack, border: `1px solid ${C.border}`, borderRadius: "22px", boxShadow: "0 12px 40px rgba(0,0,0,0.2)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                  style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)", background: isFront ? C.card : C.versoBack, border: `1px solid ${C.border}`, borderRadius: "22px", boxShadow: "0 14px 44px rgba(0,0,0,0.22)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
                   <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <span style={{ fontSize: "0.65rem", fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 600 }}>
                       {isFront ? "FRENTE" : "VERSO"}
@@ -852,7 +852,7 @@ const SmartFilter = memo(({ materias, subcatMap, filterMateria, setFilterMateria
         </button>
       )}
       {open && (
-        <div role="menu" style={{ position: "absolute", top: "calc(100% + 6px)", ...(dropdownAlign === "left" ? { left: 0 } : { right: 0 }), background: C.card, border: `1px solid ${C.border}`, borderRadius: "16px", boxShadow: "0 12px 40px rgba(0,0,0,0.12)", zIndex: 300, minWidth: "220px", maxWidth: isMobile ? "calc(100vw - 2rem)" : "90vw", overflow: "hidden" }}>
+        <div role="menu" style={{ position: "absolute", top: "calc(100% + 6px)", ...(dropdownAlign === "left" ? { left: 0 } : { right: 0 }), background: C.card, border: `1px solid ${C.border}`, borderRadius: "16px", boxShadow: "0 14px 44px rgba(0,0,0,0.16)", zIndex: 300, minWidth: "220px", maxWidth: isMobile ? "calc(100vw - 2rem)" : "90vw", overflow: "hidden" }}>
           {!mode ? (
             <>
               <div style={{ padding: "0.5rem 0.9rem", fontSize: "0.62rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: 500, borderBottom: `1px solid ${C.divider}` }}>Filtrar por</div>
@@ -1718,7 +1718,7 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
                 const diff = swipeStartX.current - e.changedTouches[0].clientX
                 if (Math.abs(diff) > 50) goArticle(diff > 0 ? 1 : -1)
               }}
-              style={{ background: C.bg, border: isMobile ? "none" : `1px solid ${C.border}`, borderRadius: isMobile ? 0 : "22px", boxShadow: "0 24px 60px rgba(0,0,0,0.22)", width: "100%", maxWidth: isMobile ? "100%" : "1100px", height: isMobile ? "100%" : "auto", maxHeight: isMobile ? "100%" : "92vh", display: "flex", flexDirection: "column", overflow: "hidden", animation: "modalIn 0.25s ease" }}
+              style={{ background: C.bg, border: isMobile ? "none" : `1px solid ${C.border}`, borderRadius: isMobile ? 0 : "22px", boxShadow: "0 26px 64px rgba(0,0,0,0.26)", width: "100%", maxWidth: isMobile ? "100%" : "1100px", height: isMobile ? "100%" : "auto", maxHeight: isMobile ? "100%" : "92vh", display: "flex", flexDirection: "column", overflow: "hidden", animation: "modalIn 0.25s ease" }}
             >
             {/* Header */}
             <div style={{ padding: isMobile ? "0.9rem 1rem" : "1.1rem 2rem", borderBottom: `1px solid ${C.divider}`, background: C.surface, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexShrink: 0, borderRadius: isMobile ? 0 : "22px 22px 0 0" }}>
