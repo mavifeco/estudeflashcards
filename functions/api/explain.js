@@ -12,6 +12,7 @@ import {
 } from "./observability.js";
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
+import { segmentLegalText } from "../_lib/legal-segmentation.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -748,12 +749,25 @@ export async function onRequestPost(context) {
             return;
           }
 
-          await sendEvent({ progress: 30, message: "Dispositivos identificados e exemplos gerados" });
+          await sendEvent({ progress: 25, message: "Dispositivos identificados, classificando estrutura jurídica..." });
+
+          // ══════════════════════════════════════════════════════════════════
+          //  SEGMENTAÇÃO JURÍDICA — classifica e filtra blocos não-autônomos
+          // ══════════════════════════════════════════════════════════════════
+          const { explainableItems, debugLog: segDebugLog } = segmentLegalText(qwenArr);
+          console.log(`[explain] Segmentação: ${qwenArr.length} blocos → ${explainableItems.length} itens explicáveis`);
+          segDebugLog.forEach(msg => console.log(msg));
+          if (isDev) logs.push({ provider: "Segmentação", model: "heuristic", ok: true, step: "segmentação", details: segDebugLog, ts: Date.now() });
+
+          // Usa itens segmentados no lugar do array bruto do Qwen
+          const segmentedArr = explainableItems;
+
+          await sendEvent({ progress: 30, message: `${segmentedArr.length} dispositivos autônomos identificados, gerando explicações...` });
 
           // ══════════════════════════════════════════════════════════════════
           //  CHAMADA 2 — PARALELA: Gemini + Mistral (duas explicações)
           // ══════════════════════════════════════════════════════════════════
-          const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(qwenArr, cls) }];
+          const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
           const [resGemini, resMistral] = await Promise.allSettled([
             callGemini(explicacaoMsgs, context.env, logs),
@@ -771,7 +785,7 @@ export async function onRequestPost(context) {
             throw new Error("Ambas explicações (Gemini + Mistral) falharam");
           }
 
-          const dualInput = buildDualInput(qwenArr, geminiArr, mistralArr);
+          const dualInput = buildDualInput(segmentedArr, geminiArr, mistralArr);
 
           await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
 
