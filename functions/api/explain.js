@@ -267,66 +267,55 @@ ${list}`;
 // ══════════════════════════════════════════════════════════════════════════════
 
 const examplesPrompt = (dispositivo, explicacao, spec) => {
-  return `Você é um gerador de exemplos cirúrgicos para flashcards jurídicos.
-Sua missão é ilustrar ESPECIFICAMENTE o fragmento legal abaixo, baseando-se RIGOROSAMENTE nas restrições fornecidas.
+  const hypotheses = spec.internalHypotheses.slice(0, 3).map(h => `- ${h}`).join("\n") || "- Regra geral do dispositivo";
+  const excluded = spec.excludedObjects.length ? spec.excludedObjects.join(", ") : "nenhum";
+  const distinctions = spec.neighboringDistinctions.length ? spec.neighboringDistinctions.map(d => `- ${d}`).join("\n") : "- Nenhuma distinção adicional.";
 
-=== DADOS DO DISPOSITIVO ===
-DISPOSITIVO: ${dispositivo}
-EXPLICAÇÃO TÉCNICA: ${explicacao}
+  return `Você é um gerador de exemplos precisos para flashcards jurídicos. Baseie-se apenas no dispositivo e na explicação técnica abaixo.
 
-=== RESTRIÇÕES DO ESPECIFICADOR (ExampleSpec) ===
-VERBOS NUCLEARES: ${spec.nuclearVerbs.join(", ") || "N/A"}
-OBJETOS MATERIAIS: ${spec.materialObjects.join(", ") || "N/A"}
-HIPÓTESES INTERNAS PARA ILUSTRAR:
-${spec.internalHypotheses.map(h => `- ${h}`).join("\n")}
-PROIBIDO USAR (Objetos de Blocos Vizinhos): ${spec.excludedObjects.join(", ") || "Nenhum"}
-DISTINÇÕES CRÍTICAS (NÃO VIOLE):
-${spec.neighboringDistinctions.map(d => `- ${d}`).join("\n")}
+Dispositivo: ${dispositivo}
+Explicação técnica: ${explicacao}
 
-=== REGRAS DE GERAÇÃO ===
-1. Crie exatamente 1 exemplo PARA CADA "HIPÓTESE INTERNA" listada (se houver 3 hipóteses, crie 3 exemplos no total). Se a hipótese for única ("regra geral"), crie 2 exemplos (um aplicando e um não aplicando a regra).
-2. O exemplo DEVE usar os "Verbos Nucleares" compatíveis com o texto e mirar nos "Objetos Materiais".
-3. É ESTRITAMENTE PROIBIDO usar os "Objetos de Blocos Vizinhos". Isso gera cross-contamination estrutural.
-4. É ESTRITAMENTE PROIBIDO violar as "Distinções Críticas".
-5. Não narre sobre concurso de agentes se o artigo não prever isso. Seja cirúrgico.
-6. COMPRIMENTO: Entre 40 e 90 palavras por exemplo. Deixe claro o PORQUÊ a regra recai ou não sobre a ação narrada.
-7. Use Nomes Fictícios: Caio, Mévia, Tício, Semprônio.
+Verbos nucleares: ${spec.nuclearVerbs.join(", ") || "nenhum"}
+Objetos materiais: ${spec.materialObjects.join(", ") || "nenhum"}
+Hipóteses internas:
+${hypotheses}
+Proibido usar objetos de blocos vizinhos: ${excluded}
+Distinções críticas:
+${distinctions}
 
-RETORNO: Apenas um array JSON de strings.
-[
-   "Caio fez X. O dispositivo incide porque o verbo Y e o objeto Z estão caracterizados.",
-   "Mévia fez W. A conduta não configura a regra, pois falta a exigência V."
-]`;
+Regras de geração:
+- Retorne apenas um array JSON de strings.
+- Gere no máximo 3 exemplos. Se houver hipóteses internas, gere 1 exemplo por hipótese. Se não houver hipótese clara, produza 1 exemplo aplicando e 1 não aplicando.
+- Cada exemplo deve ter entre 40 e 90 palavras.
+- Use nomes fictícios simples (Caio, Mévia, Tício, Semprônio).
+- Não use markdown, não adicione campos extras, não use objetos dentro do array.
+- Evite generalizações: cada exemplo deve ficar claramente ancorado na regra mencionada.
+`;
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  FALLBACK TOTAL — DeepSeek Chat gera tudo sozinho
 // ══════════════════════════════════════════════════════════════════════════════
 
-const fullFallbackPrompt = (text) => `Dado os dispositivos legais abaixo, retorne um array JSON.
-Para CADA dispositivo identificado, gere um objeto com TODOS estes campos:
+const fullFallbackPrompt = (text) => `Você é um assistente jurídico sóbrio. Receba os dispositivos abaixo e retorne apenas um array JSON de objetos com os campos obrigatórios listados.
 
 [
   {
-    "dispositivo": "Transcrição do dispositivo COM a hierarquia completa do artigo-mãe usando [...] para abreviar trechos intermediários. Ex: Art. 12. São brasileiros: [...] I - natos: [...] a) os nascidos na República...",
-    "explicacao": "Explicação completa e didática, sem limite de tamanho. Tom de professor em sala de aula. Contextualize onde o dispositivo se insere, explique cada elemento, use analogias, mencione evolução histórica quando relevante. Parágrafos fluidos, sem bullets nem asteriscos.",
-    "exemplos": [
-      "STRING de texto puro, parágrafo único narrativo de 60–120 palavras. Narre a situação e explique no mesmo parágrafo se a regra se aplica ou não e o motivo. NUNCA retorne objeto {}, campos separados ou JSON dentro do array."
-    ],
-    "jurisprudencia": "Súmulas relacionadas (apenas se tiver certeza que existem) ou null.",
-    "pena": "Descrição textual da pena quando houver (ex: reclusão, de 6 a 20 anos) ou null.",
-    "fundamentacao": "Ex: Art. 312, Código Penal."
+    "dispositivo": "Transcrição literal com a hierarquia completa do artigo e seus marcadores, usando [...] para trechos abreviados quando necessário.",
+    "explicacao": "Explicação final direta e precisa, ancorada no texto legal, com 4 blocos breves separados por uma linha em branco.",
+    "exemplos": ["Strings de texto puro, entre 60 e 100 palavras, narrativas e direta explicando se a regra se aplica ou não."],
+    "jurisprudencia": "Súmula, tese ou decisão relevante, ou null.",
+    "pena": "Descrição da pena ou null.",
+    "fundamentacao": "Artigos aplicáveis ou null."
   }
 ]
 
-REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
-- Gere de 2 a 5 exemplos cobrindo todas as hipóteses do dispositivo.
-- Cada exemplo deve ser uma STRING de texto puro, em um único parágrafo narrativo contínuo de 60–120 palavras.
-- NUNCA retorne objetos, chaves {}, campos "situacao"/"aplicacao"/"fundamento" ou qualquer estrutura JSON dentro do array.
-  Errado:  {"situacao": "...", "aplicacao": "..."}
-  Correto: "Caio, auditor fiscal, recebeu de Tício a promessa de R$ 30 mil para emitir certidão falsa. A regra se aplica porque..."
-- Inclua tanto situações em que a regra SE APLICA quanto situações em que NÃO se aplica, narrando o motivo no mesmo parágrafo.
-- FORMATAÇÃO: Sem asteriscos, sem negrito, sem itálico, sem markdown. Texto puro.
+Regras principais:
+- Retorne apenas JSON válido, sem texto adicional, sem markdown e sem campos extras.
+- Use 4 blocos na explicação: regra, elementos/hipóteses, distinções, consequências.
+- Gere entre 2 e 4 exemplos práticos; cada exemplo deve ser uma string única de 60–100 palavras.
+- Não invente súmulas nem jurisprudência genérica; use apenas referências específicas que façam sentido para o dispositivo.
 
 ${GRANULARIDADE}
 
@@ -393,7 +382,7 @@ export async function onRequestPost(context) {
   let rateLimitHeaders = {};
   let rateLimitTelemetry = null;
   let keyType = "free";
-  const requestState = { blacklist: new Set(), explanationAFamily: "" };
+  const requestState = { blacklist: new Set(), explanationAFamily: "", examplesFailures: 0 };
   try {
     const userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -710,7 +699,14 @@ export async function onRequestPost(context) {
             }
           }
 
+          const EXAMPLE_FAILURE_SKIP_THRESHOLD = 2;
           await runInBatches(result, EXAMPLES_CONCURRENCY_LIMIT, async (it, i) => {
+              if (requestState.examplesFailures >= EXAMPLE_FAILURE_SKIP_THRESHOLD) {
+                  if (isDev) console.log(`[explain] examples stage skipping restante dispositivos após ${requestState.examplesFailures} falhas`);
+                  it.exemplos = [];
+                  return;
+              }
+
               const spec = buildExampleSpec(it.dispositivo, segmentedArr[i]?._segType || 'unknown', cls.ramo, i, allDispositivos);
               const msgs = [
                   { role: "system", content: "Responda APENAS com um array JSON válido contendo strings puras. Sem tags, sem conversas. Exemplo de saída: [\"Exemplo 1\", \"Exemplo 2\"]" },
@@ -721,8 +717,12 @@ export async function onRequestPost(context) {
                   if (!Array.isArray(exResult)) exResult = [];
                   const validEx = validateExamplesAgainstSpec(exResult, spec);
                   it.exemplos = validEx.length > 0 ? validEx : [];
+                  if (it.exemplos.length === 0) {
+                      requestState.examplesFailures += 1;
+                  }
               } catch (e) {
                   console.error(`[explain] Erro ao gerar exemplos para dispositivo ${i}:`, e.message);
+                  requestState.examplesFailures += 1;
                   it.exemplos = [];
               }
           });

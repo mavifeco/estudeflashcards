@@ -2,6 +2,7 @@
 
 // Thresholds de configuração
 const GROQ_MAX_CHARS = 10000; // Requisições acima disso pulam Groq para evitar 413
+const GROQ_EXAMPLES_MAX_CHARS = 8000; // Mais conservador para o stage examples
 
 export const MODEL_REGISTRY = {
     groq: {
@@ -77,15 +78,13 @@ export const STAGE_PIPELINE = {
     },
     examples: {
         pool: [
-            { provider: "groq", model: "llama-3.1-8b-instant" },
-            { provider: "groq", model: "qwen/qwen3-32b" },
-            { provider: "groq", model: "meta-llama/llama-4-scout-17b-16e-instruct" },
-            { provider: "openrouter", model: "google/gemma-4-26b-a4b-it:free" },
-            { provider: "groq", model: "llama-3.3-70b-versatile" }
+            { provider: "gemini", model: "gemini-2.5-flash" },
+            { provider: "openrouter", model: "google/gemma-4-31b-it:free" }
         ],
         backups: [
-            { provider: "gemini", model: "gemini-2.5-flash" },
-            { provider: "deepseek", model: "deepseek-chat" }
+            { provider: "deepseek", model: "deepseek-chat" },
+            { provider: "groq", model: "qwen/qwen3-32b" },
+            { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free" }
         ]
     },
     fallbackTotal: {
@@ -182,12 +181,14 @@ async function triggerApiCall(modelInfo, modelId, apiKey, messages, temp, maxTok
         const res = await fetch(url, fetchInit);
         clearTimeout(timer);
         
-        if (res.status === 413) throw new Error("HTTP 413");
-        if (res.status === 429) throw new Error("HTTP 429");
+        if (res.status === 413) throw new Error("http_413");
+        if (res.status === 429) throw new Error("http_429");
+        if (res.status === 400 && String(url).includes("groq.com")) throw new Error("failed_to_generate_json");
         if (!res.ok) {
             let desc = "";
             try { const errText = await res.text(); desc = errText.substring(0,100); }catch(e){}
-            throw new Error("HTTP " + res.status + " " + desc);
+            if (res.status >= 500) throw new Error("provider_internal_error");
+            throw new Error("HTTP_" + res.status + " " + desc.replace(/\n/g, ' '));
         }
         
         const json = await res.json();
@@ -239,21 +240,25 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
     }
 
     const order = [...pool, ...stageConf.backups];
+    let attempt = 0;
 
     for (let c of order) {
+        attempt += 1;
         const { provider, model } = c;
         const modelInfo = MODEL_REGISTRY[provider]?.[model];
         if (!modelInfo) continue;
 
-        if (provider === "groq" && inputChars > GROQ_MAX_CHARS && stageName !== "examples") {
-            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "input_too_large_for_provider", chars: inputChars, ts: Date.now() });
-            continue;
+        if (provider === "groq") {
+            const maxCharsAllowed = stageName === "examples" ? GROQ_EXAMPLES_MAX_CHARS : GROQ_MAX_CHARS;
+            if (inputChars > maxCharsAllowed) {
+                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "input_too_large_for_provider", chars: inputChars, maxAllowed: maxCharsAllowed, attempt, ts: Date.now() });
+                continue;
+            }
         }
 
         const blacklistKey = provider + ":" + model;
         if (requestState.blacklist && requestState.blacklist.has(blacklistKey)) {
-            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "blacklisted_for_request", ts: Date.now() });
-            continue;
+            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "blacklisted_for_request", attempt, ts: Date.now() });
         }
         
         if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
@@ -276,14 +281,34 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             
             if (stageName === "explanationA") requestState.explanationAFamily = provider;
             
-            if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, ts: Date.now() });
+            if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
             return result;
         } catch (e) {
             const errStr = e.message;
-            if (logs) logs.push({ stage: stageName, provider, model, ok: false, error: errStr, duration: Date.now() - startTs, ts: Date.now() });
+            const normalizedFailure = errStr.toLowerCase();
+            let failureType = null;
+            if (normalizedFailure.includes("http_413") || normalizedFailure.includes("413") ) failureType = "http_413";
+            else if (normalizedFailure.includes("http_429") || normalizedFailure.includes("429")) failureType = "http_429";
+            else if (normalizedFailure.includes("json_invalid")) failureType = "json_invalid";
+            else if (normalizedFailure.includes("failed_to_generate_json")) failureType = "failed_to_generate_json";
+            else if (normalizedFailure.includes("timeout")) failureType = "timeout";
+            else if (normalizedFailure.includes("provider_internal_error")) failureType = "provider_internal_error";
+            else failureType = "unknown_error";
+
+            if (logs) logs.push({
+                stage: stageName,
+                provider,
+                model,
+                ok: false,
+                error: errStr,
+                failureType,
+                duration: Date.now() - startTs,
+                attempt,
+                ts: Date.now(),
+            });
             
             if (!requestState.blacklist) requestState.blacklist = new Set();
-            if (errStr.includes("HTTP 413") || errStr.includes("HTTP 429") || errStr.includes("timeout") || errStr.includes("json_invalid")) {
+            if (["http_413", "http_429", "json_invalid", "failed_to_generate_json", "timeout"].includes(failureType)) {
                 requestState.blacklist.add(blacklistKey);
             }
         }
