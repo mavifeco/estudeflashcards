@@ -21,6 +21,7 @@ import {
 } from "../_lib/legal-structure-parser.js";
 import { validateFinalOutput } from "../_lib/output-validator.js";
 import { sanitizeExplanationText } from "../_lib/explanation-sanitizer.js";
+import { buildExampleSpec, validateExamplesAgainstSpec } from "../_lib/example-spec-builder.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -124,9 +125,6 @@ Para CADA dispositivo identificado, gere um objeto com estes campos:
 [
   {
     "dispositivo": "Transcrição LITERAL do texto legal, palavra por palavra, com **negrito** nos marcadores hierárquicos. Ex: **Art. 12.** São brasileiros: [...] **I** – natos: [...] **a)** os nascidos na República Federativa do Brasil...",
-    "exemplos": [
-      "Texto corrido de 60 a 120 palavras. Narre a situação, indique se a regra se aplica ou não e explique o motivo — tudo em um único parágrafo contínuo, sem campos separados, sem chaves, sem JSON interno."
-    ],
     "fundamentacao": "Ex: Art. 312, Código Penal. Ou: Art. 5º, XXXV, CF/88."
   }
 ]
@@ -144,25 +142,8 @@ REGRA CRÍTICA PARA O CAMPO "dispositivo" — TRANSCRIÇÃO LITERAL COM HIERARQU
 - PROIBIDO ABSOLUTAMENTE no campo "dispositivo": acrescentar qualquer palavra sua; análise, doutrina, jurisprudência; termos como 'tipo objetivo', 'bem jurídico', 'eficácia plena'; ultrapassar o ponto final do último trecho legal; exceder 400 caracteres após os [...].
 - O campo termina onde o texto da lei termina. Nenhuma palavra sua.
 
-REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
-- Gere de 2 a 5 exemplos, dependendo de quantas hipóteses/situações o dispositivo aborda.
-- Cada exemplo deve ser uma STRING de texto puro, em um único parágrafo narrativo contínuo de 60 a 120 palavras.
-- COMPRIMENTO MÍNIMO OBRIGATÓRIO: cada exemplo DEVE ter no mínimo 60 palavras e ao menos 3 frases completas. Exemplos de uma única frase serão rejeitados. Narre a situação com detalhes concretos (contexto do personagem, ação praticada, motivação) e explique em profundidade o raciocínio jurídico de por que a regra se aplica ou não.
-- NUNCA retorne objetos, chaves {}, campos "situacao"/"aplicacao"/"fundamento" ou qualquer estrutura JSON dentro do array de exemplos.
-  Errado:  {"situacao": "...", "aplicacao": "..."}
-  Correto: "Caio, empresário, ofereceu R$ 50 mil a Semprônio alegando ter influência sobre o fiscal. A regra se aplica porque..."
-- Use nomes fictícios (Caio, Mévia, Tício, Semprônio, Lúcia) e situações realistas do cotidiano.
-- Os exemplos devem cobrir TODAS as possibilidades do dispositivo: tanto situações em que a regra SE APLICA quanto situações em que NÃO se aplica.
-- Para cada exemplo, narre a situação e explique no mesmo parágrafo o PORQUÊ da regra se aplicar ou não (qual elemento está presente ou ausente).
-- Se o dispositivo tem alíneas/incisos com hipóteses distintas, crie pelo menos um exemplo para cada hipótese.
-- Varie os elementos alterados: sujeito diferente, conduta diferente, condição ausente, etc.
-- NUNCA crie exemplos sobre concurso de pessoas, cumplicidade ou crime derivado — isso pertence a outro dispositivo.
-- NUNCA use os nomes João, Maria, Pedro, Carlos, Ana ou qualquer nome comum. Use APENAS os seguintes nomes fictícios quando for necessário incluir nomes: Caio, Mévia, Tício, Semprônio, Lúcia, Públia, Quinto. ISSO É OBRIGATÓRIO e será verificado automaticamente.
-- FORMATAÇÃO DOS EXEMPLOS: Texto puro obrigatório — sem asteriscos, negrito, itálico, markdown ou HTML.
-
 FORMATAÇÃO POR CAMPO — OBRIGATÓRIO:
 - Campo "dispositivo": negrito permitido e obrigatório nos marcadores hierárquicos (Art., §, I, II, a), b), etc.).
-- Campos "explicacao" e "exemplos": texto absolutamente puro — sem negrito (**palavra**), sem itálico (*palavra*), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Parágrafos separados apenas por linha em branco.
 
 ${GRANULARIDADE}
 
@@ -276,12 +257,10 @@ ${list}`;
 
 const mergeValidatePrompt = (items, cls = {}) => {
   const list = items.map((it, i) => {
-    const exArr = Array.isArray(it.exemplos) ? it.exemplos : [];
     return `--- Dispositivo ${i + 1} ---
 DISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}
 EXPLICAÇÃO A (Gemini): ${it.explicacaoA || "(não disponível)"}
-EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}
-EXEMPLOS: ${exArr.map((ex, j) => `\n  ${j + 1}. ${ex}`).join("")}`;
+EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}`;
   }).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nCONTEXTO DO RAMO (${cls.ramo.toUpperCase()}):${contextoRamo}\n` : "";
@@ -337,6 +316,42 @@ Retorne um array JSON NA MESMA ORDEM:
 ]
 
 ${list}`;
+};
+// ══════════════════════════════════════════════════════════════════════════════
+//  Geração Orientada de Exemplos (Passo Final)
+// ══════════════════════════════════════════════════════════════════════════════
+
+const examplesPrompt = (dispositivo, explicacao, spec) => {
+  return `Você é um gerador de exemplos cirúrgicos para flashcards jurídicos.
+Sua missão é ilustrar ESPECIFICAMENTE o fragmento legal abaixo, baseando-se RIGOROSAMENTE nas restrições fornecidas.
+
+=== DADOS DO DISPOSITIVO ===
+DISPOSITIVO: ${dispositivo}
+EXPLICAÇÃO TÉCNICA: ${explicacao}
+
+=== RESTRIÇÕES DO ESPECIFICADOR (ExampleSpec) ===
+VERBOS NUCLEARES: ${spec.nuclearVerbs.join(", ") || "N/A"}
+OBJETOS MATERIAIS: ${spec.materialObjects.join(", ") || "N/A"}
+HIPÓTESES INTERNAS PARA ILUSTRAR:
+${spec.internalHypotheses.map(h => `- ${h}`).join("\n")}
+PROIBIDO USAR (Objetos de Blocos Vizinhos): ${spec.excludedObjects.join(", ") || "Nenhum"}
+DISTINÇÕES CRÍTICAS (NÃO VIOLE):
+${spec.neighboringDistinctions.map(d => `- ${d}`).join("\n")}
+
+=== REGRAS DE GERAÇÃO ===
+1. Crie exatamente 1 exemplo PARA CADA "HIPÓTESE INTERNA" listada (se houver 3 hipóteses, crie 3 exemplos no total). Se a hipótese for única ("regra geral"), crie 2 exemplos (um aplicando e um não aplicando a regra).
+2. O exemplo DEVE usar os "Verbos Nucleares" compatíveis com o texto e mirar nos "Objetos Materiais".
+3. É ESTRITAMENTE PROIBIDO usar os "Objetos de Blocos Vizinhos". Isso gera cross-contamination estrutural.
+4. É ESTRITAMENTE PROIBIDO violar as "Distinções Críticas".
+5. Não narre sobre concurso de agentes se o artigo não prever isso. Seja cirúrgico.
+6. COMPRIMENTO: Entre 40 e 90 palavras por exemplo. Deixe claro o PORQUÊ a regra recai ou não sobre a ação narrada.
+7. Use Nomes Fictícios: Caio, Mévia, Tício, Semprônio.
+
+RETORNO: Apenas um array JSON de strings.
+[
+   "Caio fez X. O dispositivo incide porque o verbo Y e o objeto Z estão caracterizados.",
+   "Mévia fez W. A conduta não configura a regra, pois falta a exigência V."
+]`;
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -898,6 +913,31 @@ export async function onRequestPost(context) {
             explicacao: sanitizeExplanationText(it.explicacao, it.dispositivo, cls.ramo)
           }));
           console.log(`[explain] Explicações higienizadas (sanitizer aplicado)`);
+
+          // ══════════════════════════════════════════════════════════════════
+          //  GERAÇÃO DE EXEMPLOS VIA ESPECIFICAÇÃO
+          // ══════════════════════════════════════════════════════════════════
+          await sendEvent({ progress: 95, message: "Gerando exemplos práticos construtivos..." });
+          
+          const allDispositivos = result.map(it => it.dispositivo);
+          
+          await Promise.all(result.map(async (it, i) => {
+              const spec = buildExampleSpec(it.dispositivo, segmentedArr[i]?._segType || 'unknown', cls.ramo, i, allDispositivos);
+              const msgs = [
+                  { role: "system", content: "Responda APENAS com um array JSON válido contendo strings puras. Sem tags, sem conversas. Exemplo de saída: [\"Exemplo 1\", \"Exemplo 2\"]" },
+                  { role: "user", content: examplesPrompt(it.dispositivo, it.explicacao, spec) }
+              ];
+              try {
+                  // Usa callQwen por possuir a cadeia completa de failovers (Groq -> OpenRouter -> ... -> DeepSeek)
+                  let exResult = await callQwen(msgs, context.env, logs, `geracao-exemplos-${i}`);
+                  if (!Array.isArray(exResult)) exResult = [];
+                  const validEx = validateExamplesAgainstSpec(exResult, spec);
+                  it.exemplos = validEx.length > 0 ? validEx : [];
+              } catch (e) {
+                  console.error(`[explain] Erro ao gerar exemplos para dispositivo ${i}:`, e.message);
+                  it.exemplos = [];
+              }
+          }));
 
         } catch (pipeErr) {
           // ── Fallback total: DeepSeek Chat gera tudo sozinho ─────────────
