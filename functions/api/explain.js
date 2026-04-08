@@ -22,6 +22,7 @@ import {
 import { validateFinalOutput } from "../_lib/output-validator.js";
 import { sanitizeExplanationText } from "../_lib/explanation-sanitizer.js";
 import { buildExampleSpec, validateExamplesAgainstSpec } from "../_lib/example-spec-builder.js";
+import { runStage } from "../_lib/model-orchestrator.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -388,139 +389,7 @@ ${GRANULARIDADE}
 DISPOSITIVOS:
 ${text}`;
 
-// ── Chamada genérica a provider ───────────────────────────────────────────────
-const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxTokens = 5000, timeoutMs = 35000) => {
-  if (!apiKey) throw new Error(`Missing API key for model ${model}`);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, stream: false, temperature, max_tokens: maxTokens }),
-    });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.error) throw new Error(json.error.message || "Erro do provider");
-    const raw = json.choices?.[0]?.message?.content || "[]";
-    let parsed;
-    try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
-    return Array.isArray(parsed) ? parsed : [parsed];
-  } catch (e) {
-    clearTimeout(timer);
-    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
-    throw e;
-  }
-};
-
-// ── Failover Qwen: Groq → OpenRouter → Mistral M → Mistral S → Gemini → DeepSeek ──
-const callQwen = async (messages, env, logs = null, step = "") => {
-  // 1. Groq — qwen/qwen3-32b (rápido, gratuito)
-  try {
-    const r = await callApi(GROQ_URL, QWEN_GROQ, env.VITE_GROQ_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 2. OpenRouter — qwen/qwen3-235b-a22b-2507 (melhor qualidade)
-  try {
-    const r = await callApi(OR_URL, QWEN_OR, env.VITE_OPENROUTER_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  console.log("[explain] Groq/OpenRouter falharam, tentando Mistral...");
-
-  // 3. Mistral Medium
-  try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.VITE_MISTRAL_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 4. Mistral Small
-  try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.VITE_MISTRAL_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 5. Gemini
-  try {
-    const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.VITE_GEMINI_KEY, messages);
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 6. DeepSeek Chat — último recurso absoluto
-  try {
-    const r = await callApi(DS_URL, DS_CHAT, env.VITE_DEEPSEEK_KEY, messages);
-    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: e.message, step, ts: Date.now() });
-    throw new Error(`[${step}] Todos os providers falharam`);
-  }
-};
-
-// ── Failover Gemini: Gemini 2.5 Flash → Mistral → Qwen ──────────────
-const callGemini = async (messages, env, logs = null, step = "exp.A") => {
-  try {
-    const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.VITE_GEMINI_KEY, messages);
-    console.log("[explain] Gemini 2.5 Flash: sucesso");
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e1) {
-    console.log(`[explain] Gemini falhou (${e1.message}), tentando Mistral como backup`);
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e1.message, step, ts: Date.now() });
-    return await callMistral(messages, env, logs, step, true);
-  }
-};
-
-// ── Failover Mistral: Medium → Small → Gemini? → Qwen(OR→Groq→...) → DeepSeek ─────────────────────────
-const callMistral = async (messages, env, logs = null, step = "exp.B", skipGemini = false) => {
-  // 1. Mistral Medium
-  try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.VITE_MISTRAL_KEY, messages, 0.4, 8000, 50000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-  }
-  // 2. Mistral Small
-  try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.VITE_MISTRAL_KEY, messages, 0.4, 5000, 45000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now() });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
-  }
-  // 3. Gemini (salvo se já falhou e pulamos a etapa)
-  if (!skipGemini) {
-    try {
-      const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.VITE_GEMINI_KEY, messages);
-      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
-      return r;
-    } catch (e) {
-      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-    }
-  }
-  // 4. Qwen via OpenRouter/Groq
-  return await callQwen(messages, env, logs, step);
-};
-
+// ── API wrappers orquestrados por functions/_lib/model-orchestrator.js ──
 // ── Merge helpers ─────────────────────────────────────────────────────────────
 const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
   return qwenArr.map((qItem, idx) => {
@@ -580,6 +449,7 @@ export async function onRequestPost(context) {
   let rateLimitHeaders = {};
   let rateLimitTelemetry = null;
   let keyType = "free";
+  const requestState = { blacklist: new Set(), explanationAFamily: "" };
   try {
     const userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -773,7 +643,7 @@ export async function onRequestPost(context) {
           //  CHAMADA 1 — Qwen: dispositivos + exemplos práticos
           // ══════════════════════════════════════════════════════════════════════════
           const qwenMsgs = [{ role: "system", content: SYS }, { role: "user", content: qwenUserPrompt(promptText, cls) }];
-          let qwenArr = await callQwen(qwenMsgs, context.env, logs, "step 1");
+          let qwenArr = await runStage("structure", qwenMsgs, context.env, logs, requestState, { requiresJson: true });
 
           if (qwenArr.length === 0) {
             console.log("[explain] Qwen retornou 0 dispositivos");
@@ -818,8 +688,8 @@ export async function onRequestPost(context) {
           const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
           const [resGemini, resMistral] = await Promise.allSettled([
-            callGemini(explicacaoMsgs, context.env, logs),
-            callMistral(explicacaoMsgs, context.env, logs),
+            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: false }),
+            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: false }),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
@@ -842,56 +712,19 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           try {
-            const valArr = await callApi(DS_URL, DS_REASONER, context.env.VITE_DEEPSEEK_KEY, valMsgs, 0.3);
-            console.log("[explain] DeepSeek Reasoner (fusão+validação): sucesso");
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now() });
+            const valArr = await runStage("audit", valMsgs, context.env, logs, requestState, { requiresJson: true });
             result = applyMergeValidation(dualInput, valArr);
-          } catch (reasonerErr) {
-            console.log(`[explain] Reasoner falhou (${reasonerErr.message}), tentando DeepSeek Chat`);
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerErr.message, step: "fusão", ts: Date.now() });
-            try {
-              const valArr = await callApi(DS_URL, DS_CHAT, context.env.VITE_DEEPSEEK_KEY, valMsgs, 0.3);
-              console.log("[explain] DeepSeek Chat (backup fusão): sucesso");
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now() });
-              result = applyMergeValidation(dualInput, valArr);
-            } catch (chatErr) {
-              console.log(`[explain] DeepSeek Chat fusão falhou (${chatErr.message}), tentando Gemini`);
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
-              try {
-                const valArr = await callApi(GEMINI_URL, GEMINI_MODEL, context.env.VITE_GEMINI_KEY, valMsgs, 0.3);
-                console.log("[explain] Gemini (backup fusão): sucesso");
-                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step: "fusão", ts: Date.now() });
-                result = applyMergeValidation(dualInput, valArr);
-              } catch (geminiErr) {
-                console.log(`[explain] Gemini fusão falhou (${geminiErr.message}), tentando Mistral`);
-                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: geminiErr.message, step: "fusão", ts: Date.now() });
-                try {
-                  const valArr = await callApi(MISTRAL_URL, MISTRAL_MODEL, context.env.VITE_MISTRAL_KEY, valMsgs, 0.3);
-                  console.log("[explain] Mistral (backup fusão): sucesso");
-                  if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step: "fusão", ts: Date.now() });
-                  result = applyMergeValidation(dualInput, valArr);
-                } catch (mistralFusErr) {
-                  console.log(`[explain] Mistral fusão falhou (${mistralFusErr.message}), tentando Qwen`);
-                  if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: mistralFusErr.message, step: "fusão", ts: Date.now() });
-                  try {
-                    const valArr = await callQwen(valMsgs, context.env, logs, "fusão");
-                    console.log("[explain] Qwen (backup fusão): sucesso");
-                    result = applyMergeValidation(dualInput, valArr);
-                  } catch {
-                    console.log(`[explain] Todas fusões falharam, usando melhor explicação disponível`);
-                    if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
-                    result = dualInput.map(d => ({
-                      dispositivo: d.dispositivo,
-                      explicacao: d.explicacaoA || d.explicacaoB || "",
-                      exemplos: d.exemplos,
-                      jurisprudencia: null,
-                      pena: d._resolvedPenalty || null,
-                      fundamentacao: d.fundamentacao,
-                    }));
-                  }
-                }
-              }
-            }
+          } catch (fusionErr) {
+            console.log(`[explain] Todas fusões falharam, usando melhor explicação disponível`);
+            if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
+            result = dualInput.map(d => ({
+              dispositivo: d.dispositivo,
+              explicacao: d.explicacaoA || d.explicacaoB || "",
+              exemplos: d.exemplos,
+              jurisprudencia: null,
+              pena: d._resolvedPenalty || null,
+              fundamentacao: d.fundamentacao,
+            }));
           }
 
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
@@ -929,7 +762,7 @@ export async function onRequestPost(context) {
               ];
               try {
                   // Usa callQwen por possuir a cadeia completa de failovers (Groq -> OpenRouter -> ... -> DeepSeek)
-                  let exResult = await callQwen(msgs, context.env, logs, `geracao-exemplos-${i}`);
+                  let exResult = await runStage("examples", msgs, context.env, logs, requestState, { requiresJson: true });
                   if (!Array.isArray(exResult)) exResult = [];
                   const validEx = validateExamplesAgainstSpec(exResult, spec);
                   it.exemplos = validEx.length > 0 ? validEx : [];
@@ -946,7 +779,7 @@ export async function onRequestPost(context) {
 
           const fbMsgs = [{ role: "system", content: SYS }, { role: "user", content: fullFallbackPrompt(inputText) }];
           try {
-            const fbArr = await callApi(DS_URL, DS_CHAT, context.env.VITE_DEEPSEEK_KEY, fbMsgs);
+            const fbArr = await runStage("fallbackTotal", fbMsgs, context.env, logs, requestState, { requiresJson: true });
             result = normalizeFullResult(fbArr);
             if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now() });
           } catch (fbErr) {
