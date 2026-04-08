@@ -32,6 +32,12 @@ const RE_VERBO_NUCLEAR = /(?:^|\s)(?:falsificar|fabricar|alterar|adulterar|supri
 // Detecta se o bloco contém cominação de pena (reclusão, detenção, multa)
 const RE_CONTEM_PENA = /(?:reclusão|detenção|multa|pena\s+de|penas?\s+(?:de|prevista))/i;
 
+// Extrai texto de pena expressa — padrões: "Pena – ...", "pena de reclusão, ...",
+// "incorre na pena de detenção, de X a Y anos, (e|ou) multa"
+const RE_PENA_EXPRESSA_BLOCO = /(?:Pena|Penas)\s*[–—-]\s*([^.]+(?:\.[^.]*(?:multa|anos|meses))?)/i;
+const RE_PENA_INLINE = /(?:incorre|incorrer[áa]?)\s+(?:na|em)\s+pena\s+de\s+([^.]+(?:\.[^.]*(?:multa|anos|meses))?)/i;
+const RE_PENA_COMINADA = /(?:reclusão|detenção),\s+de\s+[^,.]+(?:a\s+[^,.]+)?(?:,\s*(?:e|ou)\s+multa)?/i;
+
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  EXTRAÇÃO DE LABEL
@@ -343,6 +349,7 @@ function buildSegmentUnits(qwenItems) {
   return qwenItems.map((item, idx) => {
     const label = extractLabel(item.dispositivo, idx);
     const classification = classifyLegalBlock(item.dispositivo);
+    const ownPenaltyText = extractPenaltyText(item.dispositivo);
 
     return {
       id: `seg-${idx + 1}`,
@@ -352,7 +359,9 @@ function buildSegmentUnits(qwenItems) {
       exemplos: Array.isArray(item.exemplos) ? item.exemplos : [],
       fundamentacao: item.fundamentacao || "",
       ownPenalty: null, // será preenchido por attachPenaltyOnlyBlocks se aplicável
+      ownPenaltyText,   // pena extraída diretamente do texto do dispositivo
       penaltyRef: classification.penaltyRef,
+      resolvedPenalty: ownPenaltyText, // começa com a pena própria, será resolvido depois
       references: classification.references,
       attachedRules: [],
       _originalIndex: idx,
@@ -382,9 +391,16 @@ function attachPenaltyOnlyBlocks(segments) {
     if (seg.type === "autonomous_offense" || seg.type === "autonomous_offense_same_penalty") {
       for (let j = i + 1; j < segments.length; j++) {
         if (segments[j].type === "penalty_only") {
-          // Extrai texto da pena
-          const penaText = segments[j].text.replace(/\*\*/g, "").replace(/^\s*Pena\s*[–—-]\s*/i, "").trim();
-          seg.ownPenalty = penaText;
+          // Extrai texto da pena do bloco penalty_only
+          const penaFromBlock = segments[j].ownPenaltyText
+            || segments[j].text.replace(/\*\*/g, "").replace(/^\s*Pena\s*[–—-]\s*/i, "").trim();
+          const normalized = normalizePenaltyText(penaFromBlock);
+          seg.ownPenalty = normalized;
+          // Se o item não tinha pena própria (extraída inline), herda do bloco
+          if (!seg.ownPenaltyText && normalized) {
+            seg.ownPenaltyText = normalized;
+            seg.resolvedPenalty = normalized;
+          }
           seg.attachedRules.push({
             id: segments[j].id,
             label: segments[j].label,
@@ -533,6 +549,132 @@ function normalizeLabel(label) {
 
 
 // ══════════════════════════════════════════════════════════════════════════════
+//  EXTRAÇÃO E RESOLUÇÃO DETERMINÍSTICA DE PENA
+// ══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Extrai texto de pena expressa no dispositivo.
+ * Retorna string normalizada ou null se não houver pena expressa.
+ */
+function extractPenaltyText(dispositivo) {
+  const text = (dispositivo || "").replace(/\*\*/g, "").trim();
+  if (!text) return null;
+
+  // 1. Padrão "Pena – reclusão, de X a Y anos, e multa."
+  const blocoMatch = text.match(RE_PENA_EXPRESSA_BLOCO);
+  if (blocoMatch) {
+    return normalizePenaltyText(blocoMatch[1]);
+  }
+
+  // 2. Padrão "incorre na pena de detenção, de X a Y anos, ou multa."
+  const inlineMatch = text.match(RE_PENA_INLINE);
+  if (inlineMatch) {
+    return normalizePenaltyText(inlineMatch[1]);
+  }
+
+  // 3. Padrão solto de cominação: "reclusão, de 2 a 8 anos, e multa"
+  //    Só usa este se o texto NÃO contiver fórmula de remissão ("mesma pena")
+  if (!RE_MESMA_PENA.test(text.toLowerCase())) {
+    const cominadaMatch = text.match(RE_PENA_COMINADA);
+    if (cominadaMatch) {
+      return normalizePenaltyText(cominadaMatch[0]);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Normaliza texto de pena: remove espaços extras, pontuação final, etc.
+ */
+function normalizePenaltyText(raw) {
+  if (!raw) return null;
+  let text = raw.trim();
+  // Remove pontuação final
+  text = text.replace(/[.;:]+$/, "").trim();
+  // Remove "Pena – " residual
+  text = text.replace(/^(?:Pena|Penas)\s*[–—-]\s*/i, "").trim();
+  // Normaliza espaços
+  text = text.replace(/\s+/g, " ");
+  return text || null;
+}
+
+/**
+ * Encontra o segmento que é a fonte da pena para um dado segmento,
+ * seguindo a cadeia de remissão (penaltyRef).
+ * Retorna o segmento fonte ou null.
+ */
+function findPenaltySource(segment, allSegments, visited = new Set()) {
+  // Proteção contra loop infinito
+  if (visited.has(segment.id)) return null;
+  visited.add(segment.id);
+
+  // Se tem pena própria extraída, ele mesmo é a fonte
+  if (segment.ownPenaltyText) return segment;
+
+  // Se tem referência de pena, segue a cadeia
+  if (segment.penaltyRef) {
+    const refLabel = normalizeLabel(segment.penaltyRef);
+    const target = allSegments.find(s =>
+      normalizeLabel(s.label) === refLabel ||
+      normalizeLabel(s.label).includes(refLabel) ||
+      refLabel.includes(normalizeLabel(s.label))
+    );
+    if (target) {
+      return findPenaltySource(target, allSegments, visited);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolve remissões de pena para todos os segmentos.
+ * Preenche resolvedPenalty em cada segmento que tem penaltyRef.
+ * Mutação in-place para simplificar a cadeia de resolução.
+ */
+function resolvePenaltyReferences(segments) {
+  // Passo 1: garantir que todos os segmentos com pena própria tenham resolvedPenalty
+  for (const seg of segments) {
+    if (seg.ownPenaltyText && !seg.resolvedPenalty) {
+      seg.resolvedPenalty = seg.ownPenaltyText;
+    }
+  }
+
+  // Passo 2: resolver remissões (pode precisar de múltiplas passadas para cadeias)
+  let changed = true;
+  let passes = 0;
+  const MAX_PASSES = 5;
+
+  while (changed && passes < MAX_PASSES) {
+    changed = false;
+    passes++;
+
+    for (const seg of segments) {
+      // Já tem pena resolvida? Pula.
+      if (seg.resolvedPenalty) continue;
+
+      // Tipo sem pena: interpretive_rule, reference_rule, non_autonomous_complement
+      if (["interpretive_rule", "reference_rule", "non_autonomous_complement"].includes(seg.type)) {
+        continue; // nunca deve ter pena resolvida
+      }
+
+      // Tenta resolver via penaltyRef
+      if (seg.penaltyRef) {
+        const source = findPenaltySource(seg, segments);
+        if (source && source.resolvedPenalty) {
+          seg.resolvedPenalty = source.resolvedPenalty;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return segments;
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
 //  PIPELINE PRINCIPAL
 // ══════════════════════════════════════════════════════════════════════════════
 
@@ -552,7 +694,7 @@ function segmentLegalText(qwenItems) {
   // 1. Constrói unidades de segmento com classificação
   const rawSegments = buildSegmentUnits(qwenItems);
   debugLog.push(`[seg] ${rawSegments.length} blocos classificados`);
-  rawSegments.forEach(s => debugLog.push(`  ${s.id} ${s.label}: ${s.type}`));
+  rawSegments.forEach(s => debugLog.push(`  ${s.id} ${s.label}: ${s.type} | pena própria: ${s.ownPenaltyText || '(nenhuma)'}`));
 
   // 2. Resolve referências relativas
   const resolved = resolveBlockRelations(rawSegments);
@@ -561,15 +703,24 @@ function segmentLegalText(qwenItems) {
   const afterPenalty = attachPenaltyOnlyBlocks(resolved);
   debugLog.push(`[seg] Após penalty_only: ${afterPenalty.length} blocos`);
 
-  // 4. Anexa regras interpretativas e complementares
+  // 4. Resolve remissões de pena (determinístico)
+  resolvePenaltyReferences(afterPenalty);
+  debugLog.push(`[seg] Penas resolvidas:`);
+  afterPenalty.forEach(s => {
+    const rp = s.resolvedPenalty || '(null)';
+    const ref = s.penaltyRef || '(nenhuma)';
+    debugLog.push(`  ${s.id} ${s.label}: resolved="${rp}" ref="${ref}"`);
+  });
+
+  // 5. Anexa regras interpretativas e complementares
   const final = attachInterpretiveRules(afterPenalty);
   debugLog.push(`[seg] Itens explicáveis finais: ${final.length}`);
   final.forEach(s => {
-    debugLog.push(`  ${s.id} ${s.label}: ${s.type} (${s.attachedRules.length} anexos)`);
+    debugLog.push(`  ${s.id} ${s.label}: ${s.type} | pena="${s.resolvedPenalty || '(null)'}" (${s.attachedRules.length} anexos)`);
     s.attachedRules.forEach(r => debugLog.push(`    ↳ ${r.id} ${r.label}: ${r.type}`));
   });
 
-  // 5. Reconstrói array no formato esperado pelo pipeline (compatível com qwenArr)
+  // 6. Reconstrói array no formato esperado pelo pipeline (compatível com qwenArr)
   const explainableItems = final.map(seg => {
     // Monta texto do dispositivo incluindo regras anexadas
     let dispositivo = seg.text;
@@ -587,11 +738,14 @@ function segmentLegalText(qwenItems) {
       dispositivo,
       exemplos: seg.exemplos,
       fundamentacao: seg.fundamentacao,
-      // Metadados de segmentação (podem ser úteis para o prompt)
+      // Metadados de segmentação
       _segId: seg.id,
       _segLabel: seg.label,
       _segType: seg.type,
       _ownPenalty: seg.ownPenalty,
+      _ownPenaltyText: seg.ownPenaltyText,
+      _resolvedPenalty: seg.resolvedPenalty || null,
+      _penaltyRef: seg.penaltyRef || null,
       _attachedCount: seg.attachedRules.length,
     };
   });
@@ -611,11 +765,19 @@ function segmentLegalText(qwenItems) {
  */
 function debugArt293() {
   // Simulação do que o Qwen retornaria para o Art. 293 CP
+  // NOTA: caput e §2º normalmente teriam a pena em bloco separado ("Pena – ...")
+  // mas aqui simulamos o cenário onde o Qwen já inclui a pena no bloco
+  // e também o cenário de bloco separado.
   const mockQwenOutput = [
     {
       dispositivo: "**Art. 293.** Falsificar, fabricando-os ou alterando-os: **I** – selo destinado a controle tributário, papel selado ou qualquer papel de emissão legal destinado à arrecadação de tributo; **II** – papel de crédito público que não seja moeda de curso legal; **III** – vale postal; **IV** – cautela de penhor, caderneta de depósito de caixa econômica ou de outro estabelecimento mantido por entidade de direito público; **V** – talão, recibo, guia, alvará ou qualquer outro documento relativo a arrecadação de rendas públicas ou a depósito ou caução por que o poder público seja responsável; **VI** – bilhete, passe ou conhecimento de empresa de transporte administrada pela União, por Estado ou por Município:",
       exemplos: ["Exemplo 1...", "Exemplo 2..."],
       fundamentacao: "Art. 293, Código Penal",
+    },
+    {
+      dispositivo: "Pena – reclusão, de dois a oito anos, e multa.",
+      exemplos: [],
+      fundamentacao: "",
     },
     {
       dispositivo: "**Art. 293** [...] **§ 1º** Incorre na mesma pena quem: **I** – usa, guarda, possui ou detém qualquer dos papéis falsificados a que se refere este artigo; **II** – importa, exporta, adquire, vende, troca, cede, empresta, guarda, fornece ou restitui à circulação selo falsificado destinado a controle tributário; **III** – importa, exporta, adquire, vende, expõe à venda, mantém em depósito, guarda, troca, cede, empresta, fornece, porta ou, de qualquer forma, utiliza em proveito próprio ou alheio, no exercício de atividade comercial ou industrial, produto ou mercadoria: **a)** em que tenha sido aplicado selo que se destine a controle tributário, falsificado; **b)** sem selo oficial, nos casos em que a legislação tributária determina a obrigatoriedade de sua aplicação.",
@@ -626,6 +788,11 @@ function debugArt293() {
       dispositivo: "**Art. 293** [...] **§ 2º** Suprimir, em qualquer desses papéis, quando legítimos, com o fim de torná-los novamente utilizáveis, carimbo ou sinal indicativo de sua inutilização:",
       exemplos: ["Exemplo 4..."],
       fundamentacao: "Art. 293, §2º, Código Penal",
+    },
+    {
+      dispositivo: "Pena – reclusão, de um a quatro anos, e multa.",
+      exemplos: [],
+      fundamentacao: "",
     },
     {
       dispositivo: "**Art. 293** [...] **§ 3º** Incorre na mesma pena quem usa, depois de alterado, qualquer dos papéis a que se refere o parágrafo anterior.",
@@ -650,7 +817,7 @@ function debugArt293() {
   const details = [];
   let passed = true;
 
-  // O §5º deve ser classificado como interpretive_rule
+  // ── Verificações de segmentação (mantidas da v1) ──
   const seg5 = allSegments.find(s => s.label.includes("§5"));
   if (seg5) {
     if (seg5.type !== "interpretive_rule") {
@@ -664,7 +831,6 @@ function debugArt293() {
     passed = false;
   }
 
-  // Devem existir 5 itens explicáveis, não 6
   if (explainableItems.length === 5) {
     details.push(`OK: ${explainableItems.length} itens explicáveis (esperado 5)`);
   } else {
@@ -672,7 +838,6 @@ function debugArt293() {
     passed = false;
   }
 
-  // O §5º deve estar anexado ao §1º (que menciona inciso III)
   const seg1Par = explainableItems.find(i => i._segLabel && i._segLabel.includes("§1"));
   if (seg1Par) {
     if (seg1Par._attachedCount > 0) {
@@ -683,7 +848,6 @@ function debugArt293() {
     }
   }
 
-  // Verifica que caput, §1º, §2º, §3º, §4º são todos itens autônomos
   const expectedAutonomous = ["caput", "§1", "§2", "§3", "§4"];
   for (const key of expectedAutonomous) {
     const found = explainableItems.find(i => i._segLabel && i._segLabel.includes(key));
@@ -693,6 +857,46 @@ function debugArt293() {
       details.push(`FALHA: ${key} não encontrado como item explicável`);
       passed = false;
     }
+  }
+
+  // ── Verificações de PENA (v2) ──
+  details.push("");
+  details.push("── Verificações de Pena ──");
+
+  const penaltyExpected = {
+    "caput":  "reclusão, de dois a oito anos, e multa",
+    "§1":    "reclusão, de dois a oito anos, e multa",  // mesma pena do caput
+    "§2":    "reclusão, de um a quatro anos, e multa",
+    "§3":    "reclusão, de um a quatro anos, e multa",  // mesma pena do §2º
+    "§4":    "detenção, de seis meses a dois anos, ou multa",
+  };
+
+  for (const [key, expectedPena] of Object.entries(penaltyExpected)) {
+    const item = explainableItems.find(i => i._segLabel && i._segLabel.includes(key));
+    if (!item) {
+      details.push(`FALHA PENA: ${key} não encontrado`);
+      passed = false;
+      continue;
+    }
+    const resolved = item._resolvedPenalty;
+    if (!resolved) {
+      details.push(`FALHA PENA: ${key} → resolvedPenalty é null (esperado: "${expectedPena}")`);
+      passed = false;
+    } else if (resolved.toLowerCase() === expectedPena.toLowerCase()) {
+      details.push(`OK PENA: ${key} → "${resolved}"`);
+    } else {
+      details.push(`FALHA PENA: ${key} → "${resolved}" (esperado: "${expectedPena}")`);
+      passed = false;
+    }
+  }
+
+  // §5º não deve ter pena resolvida (não é item autônomo)
+  const seg5item = explainableItems.find(i => i._segLabel && i._segLabel.includes("§5"));
+  if (seg5item) {
+    details.push(`FALHA PENA: §5º apareceu como item explicável (não deveria)`);
+    passed = false;
+  } else {
+    details.push(`OK PENA: §5º não é item explicável (correto, não tem pena própria)`);
   }
 
   return { passed, details, debugLog, explainableItems, allSegments };
@@ -714,6 +918,11 @@ export {
   attachPenaltyOnlyBlocks,
   attachInterpretiveRules,
   extractReferences,
+  // Pena — extração e resolução determinística
+  extractPenaltyText,
+  normalizePenaltyText,
+  resolvePenaltyReferences,
+  findPenaltySource,
   // Debug
   debugArt293,
 };

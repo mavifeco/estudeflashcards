@@ -514,6 +514,8 @@ const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
       explicacaoB: mItem?.explicacao || "",
       exemplos: Array.isArray(qItem.exemplos) ? qItem.exemplos : [],
       fundamentacao: qItem.fundamentacao,
+      // Pena determinística da segmentação (prioridade sobre IA)
+      _resolvedPenalty: qItem._resolvedPenalty || null,
     };
   });
 };
@@ -521,6 +523,10 @@ const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
 const applyMergeValidation = (dualInput, valArr) => {
   return dualInput.map((item, idx) => {
     const v = idx < valArr.length ? valArr[idx] : null;
+    // Pena determinística tem prioridade absoluta sobre o que a IA retornou
+    const aiPena = v?.pena ?? null;
+    const deterministicPena = item._resolvedPenalty || null;
+    const finalPena = deterministicPena || aiPena;
     return {
       dispositivo: item.dispositivo,
       explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || "",
@@ -528,7 +534,7 @@ const applyMergeValidation = (dualInput, valArr) => {
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
       jurisprudencia: v?.jurisprudencia && v.jurisprudencia !== "null" ? v.jurisprudencia : null,
-      pena: v?.pena ?? null,
+      pena: finalPena,
       fundamentacao: v?.fundamentacao || item.fundamentacao || "",
     };
   });
@@ -837,7 +843,7 @@ export async function onRequestPost(context) {
                       explicacao: d.explicacaoA || d.explicacaoB || "",
                       exemplos: d.exemplos,
                       jurisprudencia: null,
-                      pena: null,
+                      pena: d._resolvedPenalty || null,
                       fundamentacao: d.fundamentacao,
                     }));
                   }
