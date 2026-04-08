@@ -26,6 +26,9 @@ import { runStage } from "../_lib/model-orchestrator.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
+// ── Prompts ───────────────────────────────────────────────────────────────────
+const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.).";
+
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
 REGRAS DE GRANULARIDADE — aplique com rigor:
