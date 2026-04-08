@@ -56,6 +56,8 @@ export const STAGE_PIPELINE = {
     },
     explanationB: {
         pool: [],
+        shortInputPool: [{ provider: "groq", model: "openai/gpt-oss-120b" }],
+        longInputPool: [{ provider: "openrouter", model: "google/gemma-4-31b-it:free" }],
         backups: [
             { provider: "groq", model: "qwen/qwen3-32b" },
             { provider: "mistral", model: "mistral-small-latest" },
@@ -228,11 +230,11 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
 
     let pool = [...stageConf.pool];
 
-    if (stageName === "explanationB") {
+    if (stageConf.shortInputPool && stageConf.longInputPool) {
         if (inputChars > GROQ_MAX_CHARS) {
-            pool.push({ provider: "openrouter", model: "google/gemma-4-31b-it:free" });
+            pool.push(...stageConf.longInputPool);
         } else {
-            pool.push({ provider: "groq", model: "openai/gpt-oss-120b" });
+            pool.push(...stageConf.shortInputPool);
         }
     }
 
@@ -254,8 +256,13 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             continue;
         }
         
-        if (stageName === "explanationB" && requestState.explanationAFamily === provider && order.length > 2) {
-             // Opccional
+        if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
+            // Conta quantas opções restam que não são dessa família para não jogar fora a última opção se precisarmos MUITO
+            const alternatives = order.filter(opt => opt.provider !== requestState.explanationAFamily);
+            if (alternatives.length > 0) {
+                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now() });
+                continue;
+            }
         }
 
         const apiKey = env[modelInfo.requiresKey];

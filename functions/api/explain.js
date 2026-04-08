@@ -26,65 +26,6 @@ import { runStage } from "../_lib/model-orchestrator.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
-const extractJson = (str) => {
-  // 1. Remove tags <think> de modelos de raciocínio
-  let s = str.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-  // 2. Tenta parse direto
-  try { return JSON.parse(s); } catch { /* continua */ }
-  // 3. Remove code fences e tenta de novo
-  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/m, "").trim();
-  try { return JSON.parse(s); } catch { /* continua */ }
-  // 4. Extrai o primeiro bloco [...] ou {...} da string (ignora texto ao redor)
-  const arrMatch = s.match(/(\[[\s\S]*\])/);
-  if (arrMatch) { try { return JSON.parse(arrMatch[1]); } catch { /* continua */ } }
-  const objMatch = s.match(/(\{[\s\S]*\})/);
-  if (objMatch) { try { return JSON.parse(objMatch[1]); } catch { /* continua */ } }
-  // 5. Sanitiza chars de controle dentro de strings JSON (Mistral retorna newlines literais)
-  const sanitize = (t) => {
-    let r = ""; let inStr = false; let esc = false;
-    for (const ch of t) {
-      if (esc) { r += ch; esc = false; continue; }
-      if (ch === "\\" && inStr) { r += ch; esc = true; continue; }
-      if (ch === '"') { r += ch; inStr = !inStr; continue; }
-      if (inStr && ch === "\n") { r += "\\n"; continue; }
-      if (inStr && ch === "\r") { r += "\\r"; continue; }
-      if (inStr && ch === "\t") { r += "\\t"; continue; }
-      r += ch;
-    }
-    return r;
-  };
-  const san = sanitize(s);
-  try { return JSON.parse(san); } catch { /* continua */ }
-  const sanArr = san.match(/(\[[\s\S]*\])/);
-  if (sanArr) { try { return JSON.parse(sanArr[1]); } catch { /* continua */ } }
-  // 6. Reparo de JSON truncado (resposta cortada por limite de tokens)
-  const suffixes = ['"}]', '"}', '"]}', '"]', ']'];
-  for (const sfx of suffixes) { try { return JSON.parse(san + sfx); } catch { /* continua */ } }
-  const partialArr = san.match(/(\[[\s\S]*)/);
-  if (partialArr) {
-    for (const sfx of suffixes) { try { return JSON.parse(partialArr[1] + sfx); } catch { /* continua */ } }
-  }
-  throw new Error("JSON inválido retornado pelo modelo");
-};
-
-// ── URLs e Modelos ────────────────────────────────────────────────────────────
-const GROQ_URL    = "https://api.groq.com/openai/v1/chat/completions";
-const OR_URL      = "https://openrouter.ai/api/v1/chat/completions";
-const DS_URL      = "https://api.deepseek.com/chat/completions";
-const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
-const GEMINI_URL  = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-
-const QWEN_GROQ      = "qwen/qwen3-32b";                  // Groq, 131K ctx — melhor qualidade p/ exemplos
-const QWEN_OR        = "openai/gpt-oss-120b:free";        // free on OpenRouter — testado jul/2025
-const MISTRAL_MODEL  = "mistral-medium-latest";            // Mistral API — equilíbrio velocidade/qualidade
-const MISTRAL_BACKUP1 = "mistral-small-latest";            // Mistral API backup — testado jul/2025
-const DS_CHAT        = "deepseek-chat";
-const DS_REASONER    = "deepseek-reasoner";
-const GEMINI_MODEL   = "gemini-2.5-flash";
-
-// ── Prompt de sistema ─────────────────────────────────────────────────────────
-const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.)."; 
-
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
 REGRAS DE GRANULARIDADE — aplique com rigor:
@@ -688,8 +629,8 @@ export async function onRequestPost(context) {
           const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
           const [resGemini, resMistral] = await Promise.allSettled([
-            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: false }),
-            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: false }),
+            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
+            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
