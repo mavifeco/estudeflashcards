@@ -20,6 +20,7 @@ import {
   ensureBlocksNotMonolithic,
 } from "../_lib/legal-structure-parser.js";
 import { validateFinalOutput } from "../_lib/output-validator.js";
+import { sanitizeExplanationText } from "../_lib/explanation-sanitizer.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -173,50 +174,39 @@ ${text}`;
 // ── Contexto dinâmico por ramo ────────────────────────────────────────────────
 const CONTEXTO_RAMO = {
   penal: `
-    - Identifique: tipo objetivo, tipo subjetivo, sujeitos, bem jurídico protegido.
-    - Extraia a pena em campo separado "pena".
-    - Mencione se é crime de ação pública ou privada, consumado/tentado.
-    - Relacione com causas de aumento/diminuição no mesmo artigo.`,
+    - Foque restritamente na conduta, na hipótese normativa e no objeto material.
+    - PROIBIDO usar boilerplate penal (como "ação penal pública", "admite tentativa", "sujeito ativo", "sujeito passivo", "bem jurídico protegido", "crime impossível") a menos que ESSES TERMOS estejam explicitamente no texto ou sejam o núcleo indispensável para entender o dispositivo isolado.
+    - É estritamente proibido extrapolar para continuidade delitiva, concurso de crimes ou causas de aumento não expressas no trecho exato julgado.
+    - Extraia a pena apenas para o campo separado.`,
 
   constitucional: `
     - NÃO existe "pena" neste contexto. Omita qualquer referência.
-    - Identifique: natureza da norma (princípio, regra, garantia, direito fundamental).
-    - Mencione eficácia (plena, contida, limitada) quando relevante.
-    - Relacione com o bloco de constitucionalidade e eventuais ADIs/ADCs do STF.
-    - Explique aplicabilidade direta vs. necessidade de regulamentação.
-    - Quando o dispositivo for uma alínea ou inciso, explique como ele se diferencia das demais alíneas/incisos do mesmo artigo (ex: jus soli vs. jus sanguinis; critérios alternativos de aquisição de direito).`,
+    - Foque expressamente no princípio, regra ou garantia definidos pelo texto.
+    - Não insira reflexões filosóficas. Explique apenas a carga normativa (como se aplica, o que protege, a quem se destina).`,
 
   tributário: `
-    - NÃO existe "pena criminal" neste contexto (multas são sanções administrativas).
-    - Identifique: hipótese de incidência, base de cálculo, alíquota, sujeitos.
-    - Mencione princípios aplicáveis (legalidade, anterioridade, etc.).
-    - Diferencie imunidade, isenção e não-incidência se o texto tocar nesses conceitos.`,
+    - NÃO existe "pena criminal" neste contexto.
+    - Identifique restritamente: hipótese de incidência, base de cálculo, obrigações ou sujeitos definidos no texto.
+    - Evite discussões teóricas profundas sobre as espécies tributárias salvo se o dispositivo for puramente conceitual.`,
 
   trabalhista: `
-    - NÃO existe "pena privativa de liberdade" neste contexto.
-    - Identifique: direito do empregado, obrigação do empregador, prazo, exceções.
-    - Mencione se a regra é derrogável por convenção/acordo coletivo (reforma trabalhista).
-    - Relacione com OJs e Súmulas do TST quando relevante.`,
+    - NÃO existe "pena privativa de liberdade".
+    - Resuma-se a explicar qual é o direito, a verba, o prazo ou a obrigação em questão.`,
 
   civil: `
-    - NÃO existe "pena" neste contexto. Sanções são cíveis (nulidade, indenização, etc.).
-    - Identifique: natureza jurídica do instituto, requisitos, efeitos, prazo prescricional/decadencial.
-    - Diferencie nulidade absoluta de relativa quando aplicável.`,
+    - NÃO existe "pena" neste contexto.
+    - Limite-se aos requisitos, prazo ou efeitos patrimoniais/pessoais diretos do artigo. Evite digressões históricas ou de direito comparado.`,
 
   administrativo: `
     - Sanções são administrativas, não penais.
-    - Identifique: competência, ato administrativo, poder exercido, controle judicial.
-    - Mencione princípios da administração pública aplicáveis.`,
+    - Foco na competência, descrição da infração administrativa ou procedimento abordado.`,
 
   processual: `
-    - Identifique: fase processual, legitimidade, prazo, recurso cabível.
-    - Mencione se a regra é de processo civil ou penal.
-    - Explique consequências processuais do descumprimento.`,
+    - Foco restrito: quem tem legitimidade, qual o prazo, qual o recurso ou efeito processual.
+    - Não desvie para discutir o direito material de fundo.`,
 
   misto: `
-    - Trate cada dimensão separadamente na explicação.
-    - Identifique explicitamente qual parte é de qual ramo.
-    - NÃO aplique conceitos de um ramo ao outro (ex: não mencione pena penal se a parte penal não existir).`,
+    - Trate as consequências abordadas restritivamente. Sem digressões teóricas.`,
 };
 
 const getContextoRamo = (ramo) => CONTEXTO_RAMO[ramo] || CONTEXTO_RAMO.misto;
@@ -256,13 +246,17 @@ Regras estritas para a explicação:
 - O bloco 2 pode ser mais extenso quando necessário para cobrir todos os itens enumerados do dispositivo.
 ${penaRule}
 
-Os 4 blocos devem obedecer à seguinte ordem e função:
-1) Síntese curta (2–3 frases): resumo direto do que o dispositivo determina, em linguagem clara e acessível.
-2) Detalhamento dos elementos (sem limite rígido de frases — use tantas quantas necessário): descreva o conteúdo normativo em profundidade. Quando o dispositivo ENUMERA incisos, alíneas ou modalidades, explique CADA UM individualmente — defina o que significa, quando se aplica e como se distingue dos demais. NÃO basta citar nomes ou listar termos: o estudante deve entender o conceito e a função de cada item sem precisar consultar a lei. Se o artigo lista 7 modalidades, TODAS as 7 devem ser definidas. Para dispositivos sem enumeração, descreva os requisitos, sujeitos e condições de aplicação.
-3) Exceções e condições (2–4 frases): indique exceções, condições especiais, hipóteses que afastam a aplicação e a relação com dispositivos próximos.
-4) Consequências (2–4 frases): descreva as consequências jurídicas e efeitos práticos; NÃO repita a pena textual (veja regra acima).
+Os 4 blocos devem obedecer ESTRITAMENTE à seguinte ordem e função direta ao ponto:
+1) Regra Principal (1-2 frases): O que exatamente esse bloco de texto proíbe, permite, define ou disciplina? Sem jargões desnecessários.
+2) Elementos e Hipóteses (variável): Quais são os limites estruturais do bloco? Se enumerar incisos/alíneas, defina APENAS O QUE A LEI DIZ sobre cada um, para distingui-los. Não adicione taxonomias próprias.
+3) O que o distingue das vizinhanças (1-2 frases): Há uma ressalva importante? Ele se diferencia do caput ou do parágrafo anterior? Aplica-se sob qual condição?
+4) Consequência Normativa (1-2 frases): Qual o desdobramento lógico (obrigação, poder, sanção não limitadora de liberdade)? Não repita a pena textual.
 
-Adote tom de professor: claro, didático, preciso. Adapte-se ao ramo do direito quando necessário. Não invente fatos nem jurisprudência.
+PROIBIÇÕES ABSOLUTAS:
+- NÃO use linguagem de manual doutrinário ("temos aqui...", "a doutrina majoritária", "classifica-se como").
+- NÃO construa afirmações gratuitas sobre ação penal, tentativa, concurso de crimes ou bem jurídico genérico, salvo se o texto julgado versar intrinsecamente e especificamente sobre isso.
+- Seja sóbrio, objetivo e pautado apenas na literalidade útil para entender O QUE É este dispositivo. Mantenha a precisão técnica sem excessos explicativos.
+
 FORMATAÇÃO DO CAMPO "explicacao" — TEXTO PURO OBRIGATÓRIO: Sem negrito (**palavra** ou <strong>), sem itálico (*palavra* ou <em>), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Termos em latim sem delimitadores. Parágrafos separados apenas por linha em branco.
 
 ${ramoSection}
@@ -314,13 +308,14 @@ REGRAS GERAIS DE FUSÃO:
 FORMATAÇÃO DOS CAMPOS "explicacao" E "exemplos" — TEXTO PURO OBRIGATÓRIO: Sem negrito (**palavra** ou <strong>), sem itálico (*palavra* ou <em>), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Termos em latim sem delimitadores. Parágrafos separados apenas por linha em branco. EXCEÇÃO: o campo "dispositivo" (gerado pelo Qwen) já chega com negrito nos marcadores hierárquicos — preserve-o como está, não remova.
 
 ESTRUTURA OBRIGATÓRIA DA EXPLICAÇÃO (campo "explicacao"):
-- EXATAMENTE 4 blocos separados por UMA linha em branco. Blocos 1, 3 e 4 com 2–4 frases cada. O bloco 2 (detalhamento) pode ser mais extenso quando necessário para cobrir todos os itens enumerados do dispositivo.
-- Quando o dispositivo contém itens enumerados, a explicação final DEVE definir e explicar CADA item individualmente. Se uma das explicações omitiu algum item, complete com base no texto legal e seu conhecimento jurídico.
-- O campo "explicacao" NÃO deve conter a pena textual; a pena deve ser colocada no campo separado "pena".
+- 4 blocos curtos, sóbrios e diretos, separados por linha em branco: (1) regra principal, (2) elementos, (3) distinções, (4) consequências normativas.
+- Mantenha-se absolutamente ancorado na letra da lei. É PROIBIDO incluir doutrina genérica, jargão penal desnecessário (como menções a ação penal e tentativa quando o dispositivo não disser a respeito) e explicações professoralmente extensas.
+- Preserve a precisão técnica sem afogar em informações não solicitadas pelo núcleo restrito do texto legal.
+- O campo "explicacao" NÃO deve conter a pena textual; coloque-a apenas em "pena".
 
 CAMPO "pena":
 ${penaField}
-- O campo "explicacao" NÃO pode repetir o conteúdo do campo "pena".
+- O campo "explicacao" NÃO pode repetir a pena.
 
 CAMPO "jurisprudencia":
 - Inclua súmulas vinculantes, súmulas do STF, STJ ou TST e teses de repercussão geral diretamente relacionadas ao dispositivo. Para cada entrada, cite o número, o tribunal e o enunciado resumido.
@@ -894,6 +889,15 @@ export async function onRequestPost(context) {
           console.log(`[explain] Validação final: ${validationLog.length} issue(s) detectados`);
           validationLog.forEach(msg => console.log(msg));
           if (isDev) logs.push({ provider: "OutputValidator", model: "heuristic", ok: true, step: "validação-final", issues: validationLog, ts: Date.now() });
+
+          // ══════════════════════════════════════════════════════════════════
+          //  HIGIENIZAÇÃO FORTE DA EXPLICAÇÃO
+          // ══════════════════════════════════════════════════════════════════
+          result = result.map(it => ({
+            ...it,
+            explicacao: sanitizeExplanationText(it.explicacao, it.dispositivo, cls.ramo)
+          }));
+          console.log(`[explain] Explicações higienizadas (sanitizer aplicado)`);
 
         } catch (pipeErr) {
           // ── Fallback total: DeepSeek Chat gera tudo sozinho ─────────────
