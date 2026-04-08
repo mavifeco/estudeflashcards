@@ -13,6 +13,12 @@ import {
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 import { segmentLegalText } from "../_lib/legal-segmentation.js";
+import {
+  splitLegalTextIntoStructuralBlocks,
+  preformatBlocksForPrompt,
+  buildStructureHint,
+  ensureBlocksNotMonolithic,
+} from "../_lib/legal-structure-parser.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -158,6 +164,7 @@ FORMATAÇÃO POR CAMPO — OBRIGATÓRIO:
 
 ${GRANULARIDADE}
 
+${cls._structureHint || ''}
 DISPOSITIVOS:
 ${text}`;
 };
@@ -736,12 +743,26 @@ export async function onRequestPost(context) {
             tem_pena: ramoNormalizado === "penal",
           };
           logs.push({ provider: "InputRamo", model: "user-provided", ok: true, step: "classificacao", ramo: cls.ramo, ts: Date.now() });
+
+          // ══════════════════════════════════════════════════════════════════
+          //  PRÉ-PARSER ESTRUTURAL — segmenta texto bruto antes da IA
+          // ══════════════════════════════════════════════════════════════════
+          const structuralBlocks = splitLegalTextIntoStructuralBlocks(inputText);
+          const structureHint = buildStructureHint(structuralBlocks);
+          const promptText = structuralBlocks.length > 1
+            ? preformatBlocksForPrompt(structuralBlocks)
+            : inputText;
+          console.log(`[explain] Pré-parser: ${structuralBlocks.length} blocos estruturais detectados`);
+          if (isDev) logs.push({ provider: "StructParser", model: "heuristic", ok: true, step: "pre-parse", blockCount: structuralBlocks.length, ts: Date.now() });
+
+          // Injeta dica estrutural no cls para o prompt
+          cls._structureHint = structureHint;
           
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 1 — Qwen: dispositivos + exemplos práticos
           // ══════════════════════════════════════════════════════════════════════════
-          const qwenMsgs = [{ role: "system", content: SYS }, { role: "user", content: qwenUserPrompt(inputText, cls) }];
-          const qwenArr = await callQwen(qwenMsgs, context.env, logs, "step 1");
+          const qwenMsgs = [{ role: "system", content: SYS }, { role: "user", content: qwenUserPrompt(promptText, cls) }];
+          let qwenArr = await callQwen(qwenMsgs, context.env, logs, "step 1");
 
           if (qwenArr.length === 0) {
             console.log("[explain] Qwen retornou 0 dispositivos");
@@ -753,6 +774,16 @@ export async function onRequestPost(context) {
             await writer.write(encoder.encode("data: [DONE]\n\n"));
             await writer.close();
             return;
+          }
+
+          // ══════════════════════════════════════════════════════════════════
+          //  ANTI-MONOLITO — garante que blocos monolíticos sejam divididos
+          // ══════════════════════════════════════════════════════════════════
+          const preAntiMonolito = qwenArr.length;
+          qwenArr = ensureBlocksNotMonolithic(qwenArr);
+          if (qwenArr.length !== preAntiMonolito) {
+            console.log(`[explain] Anti-monolito: ${preAntiMonolito} → ${qwenArr.length} itens`);
+            if (isDev) logs.push({ provider: "AntiMonolito", model: "heuristic", ok: true, step: "anti-monolito", before: preAntiMonolito, after: qwenArr.length, ts: Date.now() });
           }
 
           await sendEvent({ progress: 25, message: "Dispositivos identificados, classificando estrutura jurídica..." });
