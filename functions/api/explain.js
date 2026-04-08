@@ -19,6 +19,7 @@ import {
   buildStructureHint,
   ensureBlocksNotMonolithic,
 } from "../_lib/legal-structure-parser.js";
+import { validateFinalOutput } from "../_lib/output-validator.js";
 
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
@@ -884,6 +885,15 @@ export async function onRequestPost(context) {
           }
 
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
+
+          // ══════════════════════════════════════════════════════════════════
+          //  VALIDAÇÃO FINAL PROGRAMÁTICA
+          // ══════════════════════════════════════════════════════════════════
+          const { validatedResult, validationLog } = validateFinalOutput(result, segmentedArr, cls);
+          result = validatedResult;
+          console.log(`[explain] Validação final: ${validationLog.length} issue(s) detectados`);
+          validationLog.forEach(msg => console.log(msg));
+          if (isDev) logs.push({ provider: "OutputValidator", model: "heuristic", ok: true, step: "validação-final", issues: validationLog, ts: Date.now() });
 
         } catch (pipeErr) {
           // ── Fallback total: DeepSeek Chat gera tudo sozinho ─────────────
