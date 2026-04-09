@@ -1,4 +1,12 @@
+// README-DEV.md - file purpose: .md code
 # README-DEV
+
+## Script de Geração de Chaves
+
+O script `generate_keys.mjs` (removido) era um manual de geração de chaves de acesso ao sistema. Ele criava chaves no formato `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX` usando caracteres seguros (sem I, O, 0, 1). O script aceitava os parâmetros `--type` (dev, test, paid, free) e `--count` para definir quantas chaves gerar. Embora o script tenha sido excluído, as instruções de uso foram migradas para a documentação interna e podem ser encontradas no histórico de commits ou no próprio arquivo (agora removido).
+
+--- 
+
 
 Manual tecnico-operacional completo do projeto.
 

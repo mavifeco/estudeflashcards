@@ -1,3 +1,4 @@
+// example-spec-builder.js - file purpose: .js code
 // functions/_lib/example-spec-builder.js
 // Constrói uma especificação rigidamente controlada ("exampleSpec") para cada dispositivo
 // para evitar contaminação doutrinária ou cruzamento de blocos nos exemplos.

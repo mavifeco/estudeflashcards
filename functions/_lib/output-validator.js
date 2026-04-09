@@ -1,3 +1,4 @@
+// output-validator.js - file purpose: .js code
 // functions/_lib/output-validator.js
 
 // Camada de validação programática pós-fusão.

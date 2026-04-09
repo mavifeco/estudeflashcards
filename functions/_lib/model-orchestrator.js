@@ -1,3 +1,4 @@
+// model-orchestrator.js - file purpose: .js code
 // functions/_lib/model-orchestrator.js
 
 // Thresholds de configuração

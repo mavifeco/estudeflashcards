@@ -1,3 +1,4 @@
+// analytics-funnel.md - file purpose: .md code
 # Analytics Funnel: consultas praticas
 
 Este guia usa os eventos salvos em `analytics_events`.

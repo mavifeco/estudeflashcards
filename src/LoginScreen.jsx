@@ -1,3 +1,4 @@
+// LoginScreen.jsx - file purpose: .jsx code
 // src/LoginScreen.jsx
 // Tela de login/landing exibida quando o usuário não está autenticado.
 // Renderizada via lazy import em App.jsx e apresenta o fluxo OAuth com o Google.

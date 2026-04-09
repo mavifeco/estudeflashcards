@@ -1,3 +1,4 @@
+// mockAuth.js - file purpose: .js code
 export function setupMockAuth() {
   const originalFetch = window.fetch
 

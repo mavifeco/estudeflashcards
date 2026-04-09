@@ -1,3 +1,4 @@
+// login.js - file purpose: .js code
 // functions/api/auth/login.js
 // Endpoint POST — valida o token Google OAuth, cria sessão JWT e define cookie de autenticação.
 

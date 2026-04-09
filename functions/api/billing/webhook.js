@@ -1,3 +1,4 @@
+// webhook.js - file purpose: .js code
 import { createRequestTrace, trackedJson } from "../observability.js";
 import {
   ensureBillingSchema,

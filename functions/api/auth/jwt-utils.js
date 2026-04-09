@@ -1,3 +1,4 @@
+// jwt-utils.js - file purpose: .js code
 // functions/api/auth/jwt-utils.js
 // Utilitários de criação, assinatura (HMAC-SHA256) e verificação de JWTs,
 // compatíveis com o runtime Cloudflare Workers (Web Crypto API).

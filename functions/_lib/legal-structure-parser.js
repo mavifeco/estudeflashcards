@@ -1,3 +1,4 @@
+// legal-structure-parser.js - file purpose: .js code
 // functions/_lib/legal-structure-parser.js
 // Parser estrutural primário — separa texto legal bruto em blocos mínimos
 // ANTES de qualquer chamada de IA. Independente de ramo do direito.

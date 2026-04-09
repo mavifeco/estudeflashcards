@@ -1,3 +1,4 @@
+// useStats.js - file purpose: .js code
 // src/hooks/useStats.js
 // Calcula estatísticas derivadas dos cards (fila de aprendizado, KPIs e séries temporais).
 

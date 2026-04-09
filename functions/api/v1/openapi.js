@@ -1,3 +1,4 @@
+// openapi.js - file purpose: .js code
 import { createRequestTrace, trackedJson } from "../observability.js";
 
 const OPENAPI_SPEC = {

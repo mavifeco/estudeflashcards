@@ -1,3 +1,4 @@
+// sw.js - file purpose: .js code
 // ── Service Worker — Estude Flashcards (cache-first for assets, network-first for API) ──
 
 const CACHE_NAME = "efc-v1";

@@ -1,3 +1,4 @@
+// appCore.js - file purpose: .js code
 // src/utils/appCore.js
 // Utilitários puros + constantes de domínio usados por hooks e componentes.
 

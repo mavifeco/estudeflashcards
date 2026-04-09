@@ -1,3 +1,4 @@
+// main.jsx - file purpose: .jsx code
 // src/main.jsx
 // Ponto de entrada da aplicação React. Inicializa o provider OAuth e monta o componente raiz.
 

@@ -1,3 +1,4 @@
+// explain.js - file purpose: .js code
 // functions/api/explain.js
 // Endpoint POST — recebe artigos de lei e retorna explicações detalhadas geradas pela IA.
 
