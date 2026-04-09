@@ -257,15 +257,18 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
         }
 
         const blacklistKey = provider + ":" + model;
-        if (requestState.blacklist && requestState.blacklist.has(blacklistKey)) {
-            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "blacklisted_for_request", attempt, ts: Date.now() });
+        if (!requestState.stageBlacklist) requestState.stageBlacklist = {};
+        if (!requestState.stageBlacklist[stageName]) requestState.stageBlacklist[stageName] = new Set();
+        if (requestState.stageBlacklist[stageName].has(blacklistKey)) {
+            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "blacklisted_for_stage", attempt, ts: Date.now() });
+            continue;
         }
         
         if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
             // Conta quantas opções restam que não são dessa família para não jogar fora a última opção se precisarmos MUITO
             const alternatives = order.filter(opt => opt.provider !== requestState.explanationAFamily);
             if (alternatives.length > 0) {
-                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now() });
+                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
                 continue;
             }
         }
@@ -282,6 +285,7 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             if (stageName === "explanationA") requestState.explanationAFamily = provider;
             
             if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
+            if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: true, stageAttempts: attempt, failures: attempt - 1, successAttempt: attempt, ts: Date.now() });
             return result;
         } catch (e) {
             const errStr = e.message;
@@ -307,12 +311,12 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
                 ts: Date.now(),
             });
             
-            if (!requestState.blacklist) requestState.blacklist = new Set();
             if (["http_413", "http_429", "json_invalid", "failed_to_generate_json", "timeout"].includes(failureType)) {
-                requestState.blacklist.add(blacklistKey);
+                requestState.stageBlacklist[stageName].add(blacklistKey);
             }
         }
     }
-    
+
+    if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: false, stageAttempts: attempt, failures: attempt, ts: Date.now() });
     throw new Error("[" + stageName + "] Todos os modelos falharam.");
 }

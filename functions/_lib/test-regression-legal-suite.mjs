@@ -113,6 +113,32 @@ const incompleteEnumeration = validateFinalOutputItem(
 );
 assert("Incomplete enumeration detection", incompleteEnumeration.issues.some(i => i.includes("enumeração possivelmente incompleta")));
 
+const missingParagraph = validateFinalOutputItem(
+  {
+    dispositivo: "Art. 123. O servidor que faltar injustificadamente ao serviço fica sujeito a advertência. § 1º Em caso de reincidência no prazo de 12 meses, aplica-se suspensão.",
+    explicacao: "A regra pune a falta injustificada ao serviço com advertência.",
+    exemplos: [],
+    jurisprudencia: null,
+    pena: null,
+    fundamentacao: "",
+  },
+  { ramo: "administrativo", segType: "autonomous_offense" }
+);
+assert("Paragraph specificity detection", missingParagraph.issues.some(i => i.includes("simplificação indevida de parágrafo/inciso")));
+
+const missingMaterialObject = validateFinalOutputItem(
+  {
+    dispositivo: "Art. 150. É vedado instituir tributo sem lei que o estabeleça.",
+    explicacao: "A norma veda a criação de uma obrigação sem respaldo legal.",
+    exemplos: [],
+    jurisprudencia: null,
+    pena: null,
+    fundamentacao: "",
+  },
+  { ramo: "tributário", segType: "autonomous_offense" }
+);
+assert("Material object omission detection", missingMaterialObject.issues.some(i => i.includes("objeto material possivelmente omitido")));
+
 console.log("═══════════════════════════════════════════════════════════════════════════");
 console.log("  TESTE DE REGRESSÃO JURÍDICA - legal-suite");
 console.log("═══════════════════════════════════════════════════════════════════════════");

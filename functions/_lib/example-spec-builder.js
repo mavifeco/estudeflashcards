@@ -69,7 +69,7 @@ function extractMaterialObjects(text) {
         }
     }
 
-    const verbPattern = new RegExp(`(?:${STRONG_VERBS.join("|")})\\s+([^.;,]+)/gi`);
+    const verbPattern = new RegExp(`(?:${STRONG_VERBS.join("|")})\\s+([^.;,]+)`, "gi");
     while ((match = verbPattern.exec(clean)) !== null) {
         const candidate = match[1].trim().replace(/\s+$/, "");
         if (candidate.length > 5) {
@@ -77,14 +77,20 @@ function extractMaterialObjects(text) {
         }
     }
 
+    const explicitObjectPattern = /\b(?:produto ou mercadoria|produto|mercadoria|tributo|imposto|recurso|prazo|legitimidade|autoridade|serviço|papel|selo|coisa móvel alheia|bem jurídico)\b[^.;,]*/gi;
+    while ((match = explicitObjectPattern.exec(clean)) !== null) {
+        const candidate = match[0].trim();
+        if (candidate.length > 5) objects.add(candidate);
+    }
+
     const afterColon = clean.split(/[:;]/);
     if (objects.size === 0 && afterColon.length > 1) {
         const fallback = afterColon[1].trim().split(/\.|,|;/)[0].trim();
         if (fallback.length > 5) objects.add(fallback);
     }
+
     if (objects.size === 0) {
         const nounPattern = /\b(?:prazo|recurso|legitimidade|produto|mercadoria|tributo|imposto|sanção|suspensão|advertência|selo|papel|serviço|atividade|autoridade|coisa móvel alheia)\b/gi;
-        let match;
         while ((match = nounPattern.exec(clean)) !== null) {
             objects.add(match[0].toLowerCase());
         }
@@ -109,6 +115,12 @@ function deriveInternalHypotheses(text) {
     const alineaPattern = /\b([a-z])\)\s*([^;.]+)/ig;
     while ((match = alineaPattern.exec(clean)) !== null) {
         const candidate = match[2].trim();
+        if (candidate.length > 5) hypotheses.push(candidate);
+    }
+
+    const conditionalPattern = /\b(?:quando|se|desde que|enquanto|após|antes de|mediante)\b\s*([^;.]+)/ig;
+    while ((match = conditionalPattern.exec(clean)) !== null) {
+        const candidate = match[1].trim();
         if (candidate.length > 5) hypotheses.push(candidate);
     }
 
@@ -153,8 +165,14 @@ function deriveNeighborDistinctions(index, allDispositivos) {
     if (current.includes("§")) {
         dist.push(`Foque na regra específica deste parágrafo, não na conduta do caput ou em outros parágrafos.`);
     }
+    if (current.includes("Parágrafo único")) {
+        dist.push(`Este parágrafo único define uma condição específica do artigo, não uma regra geral.`);
+    }
     if (current.match(/\b(I|II|III|IV|V|VI|VII|VIII|IX|X)\b/) && next && next.includes("§")) {
         dist.push(`Não confunda esta enumeração com as regras do parágrafo seguinte.`);
+    }
+    if (current.includes("incorre na mesma pena")) {
+        dist.push(`Esta hipótese menciona a mesma pena do caput; não trate como regra autônoma.`);
     }
     if (prev && prev.includes("§")) {
         dist.push(`Não traga elementos do parágrafo anterior para este dispositivo.`);

@@ -10,6 +10,7 @@
 
 // ══════════════════════════════════════════════════════════════════════════════
 
+import { extractMaterialObjects } from "./example-spec-builder.js";
 //  EXTRAÇÃO DE MARCADORES DO DISPOSITIVO
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -618,6 +619,28 @@ function detectIncompleteEnumeration(dispositivo, explicacao) {
 
 }
 
+function detectMaterialObjectMismatch(dispositivo, explicacao) {
+  const objects = extractMaterialObjects(dispositivo).map(o => o.toLowerCase()).filter(Boolean);
+  const text = (explicacao || "").toLowerCase();
+  if (!objects.length || !text || text.length > 260) return null;
+  const referencedCount = objects.filter(obj => text.includes(obj)).length;
+  if (referencedCount === 0) {
+    return `objeto material possivelmente omitido ou trocado; falta referência a ${objects.slice(0, 2).join(", ")}`;
+  }
+  return null;
+}
+
+function detectParagraphSpecificity(dispositivo, explicacao) {
+  const markers = extractEnumeratedMarkers(dispositivo);
+  const text = (explicacao || "").toLowerCase();
+  if (markers.paragraphs.length === 0 || !text || text.length > 260) return null;
+  if (!/par[aá]grafo|par[aá]grafo único|caput|inciso|alínea/.test(text)) {
+    return `simplificação indevida de parágrafo/inciso; falta distinção clara do ${markers.paragraphs.join(", ")}`;
+  }
+  return null;
+}
+
+
 
 
 function detectOverlyGenericExplanation(dispositivo, explicacao) {
@@ -804,6 +827,16 @@ function validateFinalOutputItem(item, opts = {}) {
   const enumerationIssue = detectIncompleteEnumeration(dispositivo, explicacao);
   if (enumerationIssue) {
     issues.push(enumerationIssue);
+  }
+
+  const materialIssue = detectMaterialObjectMismatch(dispositivo, explicacao);
+  if (materialIssue) {
+    issues.push(materialIssue);
+  }
+
+  const paragraphIssue = detectParagraphSpecificity(dispositivo, explicacao);
+  if (paragraphIssue) {
+    issues.push(paragraphIssue);
   }
 
   const genericIssue = detectOverlyGenericExplanation(dispositivo, explicacao);

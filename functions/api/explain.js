@@ -267,11 +267,11 @@ ${list}`;
 // ══════════════════════════════════════════════════════════════════════════════
 
 const examplesPrompt = (dispositivo, explicacao, spec) => {
-  const hypotheses = spec.internalHypotheses.slice(0, 3).map(h => `- ${h}`).join("\n") || "- Regra geral do dispositivo";
-  const excluded = spec.excludedObjects.length ? spec.excludedObjects.join(", ") : "nenhum";
-  const distinctions = spec.neighboringDistinctions.length ? spec.neighboringDistinctions.map(d => `- ${d}`).join("\n") : "- Nenhuma distinção adicional.";
+  const hypotheses = spec.internalHypotheses.slice(0, 3).map(h => `- ${h}`).join("\n") || "- Regra geral do dispositivo.";
+  const excluded = spec.excludedObjects.length ? spec.excludedObjects.slice(0, 5).join(", ") : "nenhum";
+  const distinctions = spec.neighboringDistinctions.slice(0, 3).map(d => `- ${d}`).join("\n") || "- Sem distinções adicionais.";
 
-  return `Você é um gerador de exemplos precisos para flashcards jurídicos. Baseie-se apenas no dispositivo e na explicação técnica abaixo.
+  return `Você é um gerador de exemplos práticos para direito brasileiro. Responda apenas com um array JSON de strings.
 
 Dispositivo: ${dispositivo}
 Explicação técnica: ${explicacao}
@@ -281,16 +281,15 @@ Objetos materiais: ${spec.materialObjects.join(", ") || "nenhum"}
 Hipóteses internas:
 ${hypotheses}
 Proibido usar objetos de blocos vizinhos: ${excluded}
-Distinções críticas:
+Distinções relevantes:
 ${distinctions}
 
-Regras de geração:
-- Retorne apenas um array JSON de strings.
-- Gere no máximo 3 exemplos. Se houver hipóteses internas, gere 1 exemplo por hipótese. Se não houver hipótese clara, produza 1 exemplo aplicando e 1 não aplicando.
+Regras:
+- Gere no máximo 3 exemplos práticos.
 - Cada exemplo deve ter entre 40 e 90 palavras.
-- Use nomes fictícios simples (Caio, Mévia, Tício, Semprônio).
-- Não use markdown, não adicione campos extras, não use objetos dentro do array.
-- Evite generalizações: cada exemplo deve ficar claramente ancorado na regra mencionada.
+- Use nomes fictícios simples.
+- Não use markdown, não adicione campos extras e não retorne objetos.
+- Cada exemplo deve ilustrar claramente a regra ou a hipótese mencionada.
 `;
 };
 
@@ -298,24 +297,24 @@ Regras de geração:
 //  FALLBACK TOTAL — DeepSeek Chat gera tudo sozinho
 // ══════════════════════════════════════════════════════════════════════════════
 
-const fullFallbackPrompt = (text) => `Você é um assistente jurídico sóbrio. Receba os dispositivos abaixo e retorne apenas um array JSON de objetos com os campos obrigatórios listados.
+const fullFallbackPrompt = (text) => `Você é um assistente jurídico sóbrio. Retorne apenas JSON válido, sem texto adicional.
 
 [
   {
-    "dispositivo": "Transcrição literal com a hierarquia completa do artigo e seus marcadores, usando [...] para trechos abreviados quando necessário.",
-    "explicacao": "Explicação final direta e precisa, ancorada no texto legal, com 4 blocos breves separados por uma linha em branco.",
-    "exemplos": ["Strings de texto puro, entre 60 e 100 palavras, narrativas e direta explicando se a regra se aplica ou não."],
-    "jurisprudencia": "Súmula, tese ou decisão relevante, ou null.",
+    "dispositivo": "Transcrição literal com hierarquia completa do dispositivo.",
+    "explicacao": "Explicação final precisa, em 4 blocos separados por linha em branco.",
+    "exemplos": ["Strings de texto puro, entre 60 e 100 palavras, mostrando aplicação ou não da regra."],
+    "jurisprudencia": "Súmula ou tese relevante, ou null.",
     "pena": "Descrição da pena ou null.",
     "fundamentacao": "Artigos aplicáveis ou null."
   }
 ]
 
-Regras principais:
-- Retorne apenas JSON válido, sem texto adicional, sem markdown e sem campos extras.
-- Use 4 blocos na explicação: regra, elementos/hipóteses, distinções, consequências.
-- Gere entre 2 e 4 exemplos práticos; cada exemplo deve ser uma string única de 60–100 palavras.
-- Não invente súmulas nem jurisprudência genérica; use apenas referências específicas que façam sentido para o dispositivo.
+Regras:
+- Retorne apenas JSON válido, sem markdown e sem campos extras.
+- Use 4 blocos na explicação: regra principal; elementos/hipóteses; distinções; consequências.
+- Gere até 3 exemplos claros, cada um com 60–100 palavras.
+- Não invente jurisprudência genericamente.
 
 ${GRANULARIDADE}
 
@@ -382,7 +381,7 @@ export async function onRequestPost(context) {
   let rateLimitHeaders = {};
   let rateLimitTelemetry = null;
   let keyType = "free";
-  const requestState = { blacklist: new Set(), explanationAFamily: "", examplesFailures: 0 };
+  const requestState = { stageBlacklist: {}, explanationAFamily: "", examplesFailures: 0 };
   try {
     const userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -688,6 +687,7 @@ export async function onRequestPost(context) {
           const allDispositivos = result.map(it => it.dispositivo);
           
           const EXAMPLES_CONCURRENCY_LIMIT = 3;
+          const EXAMPLE_FAILURE_SKIP_THRESHOLD = 2;
 
           async function runInBatches(items, limit, worker) {
             for (let i = 0; i < items.length; i += limit) {
@@ -699,10 +699,10 @@ export async function onRequestPost(context) {
             }
           }
 
-          const EXAMPLE_FAILURE_SKIP_THRESHOLD = 2;
-          await runInBatches(result, EXAMPLES_CONCURRENCY_LIMIT, async (it, i) => {
+          async function generateExamplesForItem(it, i) {
               if (requestState.examplesFailures >= EXAMPLE_FAILURE_SKIP_THRESHOLD) {
-                  if (isDev) console.log(`[explain] examples stage skipping restante dispositivos após ${requestState.examplesFailures} falhas`);
+                  if (isDev) console.log(`[explain] examples stage reducing ambition após ${requestState.examplesFailures} falhas`);
+                  if (logs) logs.push({ stage: "examples", provider: "examples-subpipeline", model: "reduced-ambition", ok: true, step: "reduced_ambition_after_failures", examplesFailures: requestState.examplesFailures, ts: Date.now() });
                   it.exemplos = [];
                   return;
               }
@@ -712,20 +712,26 @@ export async function onRequestPost(context) {
                   { role: "system", content: "Responda APENAS com um array JSON válido contendo strings puras. Sem tags, sem conversas. Exemplo de saída: [\"Exemplo 1\", \"Exemplo 2\"]" },
                   { role: "user", content: examplesPrompt(it.dispositivo, it.explicacao, spec) }
               ];
+
               try {
                   let exResult = await runStage("examples", msgs, context.env, logs, requestState, { requiresJson: true });
                   if (!Array.isArray(exResult)) exResult = [];
                   const validEx = validateExamplesAgainstSpec(exResult, spec);
-                  it.exemplos = validEx.length > 0 ? validEx : [];
-                  if (it.exemplos.length === 0) {
-                      requestState.examplesFailures += 1;
+                  if (validEx.length > 0) {
+                      it.exemplos = validEx;
+                      return;
                   }
-              } catch (e) {
-                  console.error(`[explain] Erro ao gerar exemplos para dispositivo ${i}:`, e.message);
                   requestState.examplesFailures += 1;
-                  it.exemplos = [];
+                  if (logs) logs.push({ stage: "examples", provider: "examples-subpipeline", model: "validation", ok: false, step: "examples-empty-after-validation", examplesFailures: requestState.examplesFailures, ts: Date.now() });
+              } catch (e) {
+                  requestState.examplesFailures += 1;
+                  if (logs) logs.push({ stage: "examples", provider: "examples-subpipeline", model: "subpipeline", ok: false, step: "examples-error", error: e.message, examplesFailures: requestState.examplesFailures, ts: Date.now() });
               }
-          });
+
+              it.exemplos = [];
+          }
+
+          await runInBatches(result, EXAMPLES_CONCURRENCY_LIMIT, generateExamplesForItem);
 
         } catch (pipeErr) {
 
