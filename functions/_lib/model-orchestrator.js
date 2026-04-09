@@ -13,7 +13,7 @@ export const MODEL_REGISTRY = {
         "openai/gpt-oss-120b": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "high", longContextClass: true }
     },
     openrouter: {
-        "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
+        "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: ["VITE_NVIDIA_KEY", "VITE_OPENROUTER_KEY"], apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
         "google/gemma-4-31b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
         "google/gemma-4-26b-a4b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" }
     },
@@ -273,7 +273,17 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             }
         }
 
-        const apiKey = env[modelInfo.requiresKey];
+        let apiKey = null;
+        if (Array.isArray(modelInfo.requiresKey)) {
+            for (const keyName of modelInfo.requiresKey) {
+                if (env[keyName]) {
+                    apiKey = env[keyName];
+                    break;
+                }
+            }
+        } else {
+            apiKey = env[modelInfo.requiresKey];
+        }
         if (!apiKey) continue;
 
         const startTs = Date.now();
