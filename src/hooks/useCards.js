@@ -1,3 +1,4 @@
+// useCards.js - file purpose: .js code
 // src/hooks/useCards.js
 // Gerencia arrays de `cards` e `archived`, e centraliza mutações que devem persistir.
 

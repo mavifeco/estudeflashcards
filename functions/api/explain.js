@@ -1,3 +1,4 @@
+// explain.js - file purpose: .js code
 // functions/api/explain.js
 // Endpoint POST — recebe artigos de lei e retorna explicações detalhadas geradas pela IA.
 
@@ -28,6 +29,7 @@ import { runStage } from "../_lib/model-orchestrator.js";
 // múltiplos blocos de código e formatação inesperada do modelo
 // ── Prompts ───────────────────────────────────────────────────────────────────
 const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.).";
+const DS_CHAT = "deepseek-chat";
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
@@ -205,7 +207,8 @@ const mergeValidatePrompt = (items, cls = {}) => {
     return `--- Dispositivo ${i + 1} ---
 DISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}
 EXPLICAÇÃO A (Gemini): ${it.explicacaoA || "(não disponível)"}
-EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}`;
+EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}
+EXPLICAÇÃO C (Paralela): ${it.explicacaoC || "(não disponível)"}`;
   }).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nCONTEXTO DO RAMO (${cls.ramo.toUpperCase()}):${contextoRamo}\n` : "";
@@ -213,15 +216,15 @@ EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}`;
     ? `- Extraia a descrição da pena (quando houver previsão expressa no dispositivo) e retorne-a como string no campo "pena". Se não houver pena, retorne null.`
     : `- O campo "pena" deve ser SEMPRE null neste ramo — não existe pena privativa de liberdade ou multa penal aplicável.`;
 
-  return `Você receberá dispositivos legais, cada um com DUAS explicações independentes (A e B) geradas por modelos diferentes.
+  return `Você receberá dispositivos legais, cada um com TRÊS explicações independentes (A, B e C) geradas por modelos diferentes.
 
 Para CADA dispositivo, gere um único objeto final com os campos obrigatórios indicados abaixo.
 ${ramoSection}
 REGRA CRÍTICA — O CAMPO "explicacao" É UM TEXTO FINAL PARA O LEITOR:
-- NUNCA mencione "Explicação A", "Explicação B", "o modelo anterior", "Gemini", "Mistral" ou qualquer fonte.
-- NUNCA inclua comparações entre fontes: frases como "A incorretamente...", "B omitiu...", "diferentemente de A..." são proibidas.
+- NUNCA mencione "Explicação A", "Explicação B", "Explicação C", "o modelo anterior", "Gemini", "Mistral" ou qualquer fonte.
+- NUNCA inclua comparações entre fontes: frases como "A incorretamente...", "B omitiu...", "C divergiu..." ou "diferentemente de A..." são proibidas.
 - NUNCA exponha seu raciocínio de validação, processo de fusão ou meta-comentários sobre as explicações recebidas.
-- Se B estava errado, simplesmente escreva a versão correta — sem mencionar o erro de B.
+- Se alguma explicação estiver errada, simplesmente escreva a versão correta — sem mencionar o erro da fonte.
 - Imagine que o leitor nunca viu as explicações A e B. O texto deve ser autocontido e direto.
 
 REGRAS GERAIS DE FUSÃO:
@@ -323,14 +326,16 @@ ${text}`;
 
 // ── API wrappers orquestrados por functions/_lib/model-orchestrator.js ──
 // ── Merge helpers ─────────────────────────────────────────────────────────────
-const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
+const buildParallelInput = (qwenArr, geminiArr, mistralArr, thirdArr) => {
   return qwenArr.map((qItem, idx) => {
     const gItem = idx < geminiArr.length ? geminiArr[idx] : null;
     const mItem = idx < mistralArr.length ? mistralArr[idx] : null;
+    const cItem = idx < thirdArr.length ? thirdArr[idx] : null;
     return {
       dispositivo: qItem.dispositivo,
       explicacaoA: gItem?.explicacao || "",
       explicacaoB: mItem?.explicacao || "",
+      explicacaoC: cItem?.explicacao || "",
       exemplos: Array.isArray(qItem.exemplos) ? qItem.exemplos : [],
       fundamentacao: qItem.fundamentacao,
       // Pena determinística da segmentação (prioridade sobre IA)
@@ -339,8 +344,8 @@ const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
   });
 };
 
-const applyMergeValidation = (dualInput, valArr) => {
-  return dualInput.map((item, idx) => {
+const applyMergeValidation = (parallelInput, valArr) => {
+  return parallelInput.map((item, idx) => {
     const v = idx < valArr.length ? valArr[idx] : null;
     // Pena determinística tem prioridade absoluta sobre o que a IA retornou
     const aiPena = v?.pena ?? null;
@@ -348,7 +353,7 @@ const applyMergeValidation = (dualInput, valArr) => {
     const finalPena = deterministicPena || aiPena;
     return {
       dispositivo: item.dispositivo,
-      explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || "",
+      explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
@@ -372,7 +377,7 @@ const normalizeFullResult = (arr) => arr.map(item => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  HANDLER — SSE Streaming Pipeline (3 chamadas)
+//  HANDLER — SSE Streaming Pipeline (3 explicações paralelas + análise final)
 // ══════════════════════════════════════════════════════════════════════════════
 
 export async function onRequestPost(context) {
@@ -381,7 +386,7 @@ export async function onRequestPost(context) {
   let rateLimitHeaders = {};
   let rateLimitTelemetry = null;
   let keyType = "free";
-  const requestState = { stageBlacklist: {}, explanationAFamily: "", examplesFailures: 0 };
+  const requestState = { stageBlacklist: {}, explanationAFamily: "", explanationFamiliesUsed: new Set(), examplesFailures: 0 };
   try {
     const userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -615,43 +620,46 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 30, message: `${segmentedArr.length} dispositivos autônomos identificados, gerando explicações...` });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 2 — PARALELA: Gemini + Mistral (duas explicações)
+          //  CHAMADA 2 — PARALELA: três explicações em paralelo (A, B, C)
           // ══════════════════════════════════════════════════════════════════
           const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
-          const [resGemini, resMistral] = await Promise.allSettled([
+          const [resGemini, resMistral, resThird] = await Promise.allSettled([
             runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
             runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
+            runStage("explanationC", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
           const mistralArr = resMistral.status === "fulfilled" ? resMistral.value : [];
+          const thirdArr   = resThird.status === "fulfilled"   ? resThird.value   : [];
 
-          console.log(`[explain] Explicação A (Gemini): ${resGemini.status} (${geminiArr.length})`);
-          console.log(`[explain] Explicação B (Mistral): ${resMistral.status} (${mistralArr.length})`);
+          console.log(`[explain] Explicação A: ${resGemini.status} (${geminiArr.length})`);
+          console.log(`[explain] Explicação B: ${resMistral.status} (${mistralArr.length})`);
+          console.log(`[explain] Explicação C: ${resThird.status} (${thirdArr.length})`);
 
-          // Se ambas falharam, lança erro para cair no fallback total
-          if (geminiArr.length === 0 && mistralArr.length === 0) {
-            throw new Error("Ambas explicações (Gemini + Mistral) falharam");
+          // Se todas falharam, lança erro para cair no fallback total
+          if (geminiArr.length === 0 && mistralArr.length === 0 && thirdArr.length === 0) {
+            throw new Error("Todas as explicações paralelas falharam");
           }
 
-          const dualInput = buildDualInput(segmentedArr, geminiArr, mistralArr);
+          const parallelInput = buildParallelInput(segmentedArr, geminiArr, mistralArr, thirdArr);
 
-          await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
+          await sendEvent({ progress: 55, message: "Três explicações geradas, iniciando fusão e validação..." });
 
           // ══════════════════════════════════════════════════════════════════
           //  CHAMADA 3 — DeepSeek Reasoner: fusão + validação + jurisprudência
           // ══════════════════════════════════════════════════════════════════
-          const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
+          const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(parallelInput, cls) }];
           try {
             const valArr = await runStage("audit", valMsgs, context.env, logs, requestState, { requiresJson: true });
-            result = applyMergeValidation(dualInput, valArr);
-          } catch (fusionErr) {
+            result = applyMergeValidation(parallelInput, valArr);
+          } catch {
             console.log(`[explain] Todas fusões falharam, usando melhor explicação disponível`);
             if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
-            result = dualInput.map(d => ({
+            result = parallelInput.map(d => ({
               dispositivo: d.dispositivo,
-              explicacao: d.explicacaoA || d.explicacaoB || "",
+              explicacao: d.explicacaoA || d.explicacaoB || d.explicacaoC || "",
               exemplos: d.exemplos,
               jurisprudencia: null,
               pena: d._resolvedPenalty || null,

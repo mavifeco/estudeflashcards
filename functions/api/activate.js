@@ -1,3 +1,4 @@
+// activate.js - file purpose: .js code
 // functions/api/activate.js
 // GET  → retorna o status da chave do usuário logado
 // POST → valida e vincula uma chave ao usuário

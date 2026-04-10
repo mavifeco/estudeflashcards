@@ -1,3 +1,4 @@
+// ai.js - file purpose: .js code
 import { createRequestTrace, trackedJson } from "../observability.js";
 import { getAiOperationsSummary } from "../../_lib/ai-metrics.js";
 

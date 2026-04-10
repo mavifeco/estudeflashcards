@@ -1,3 +1,4 @@
+// usePersist.js - file purpose: .js code
 // src/hooks/usePersist.js
 // Persiste o estado no localStorage e envia sincronização assíncrona para a API.
 

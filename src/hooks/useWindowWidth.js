@@ -1,3 +1,4 @@
+// useWindowWidth.js - file purpose: .js code
 // src/hooks/useWindowWidth.js
 // Hook simples para obter a largura atual da janela com debounce no resize.
 

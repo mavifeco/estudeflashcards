@@ -1,3 +1,4 @@
+// analytics.js - file purpose: .js code
 let analyticsSchemaReadyPromise = null;
 
 function getCookieValue(request, name) {

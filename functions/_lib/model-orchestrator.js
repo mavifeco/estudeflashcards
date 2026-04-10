@@ -1,3 +1,4 @@
+// model-orchestrator.js - file purpose: .js code
 // functions/_lib/model-orchestrator.js
 
 // Thresholds de configuração
@@ -13,7 +14,7 @@ export const MODEL_REGISTRY = {
         "openai/gpt-oss-120b": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "high", longContextClass: true }
     },
     openrouter: {
-        "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
+        "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: ["VITE_NVIDIA_KEY", "VITE_OPENROUTER_KEY"], apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
         "google/gemma-4-31b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
         "google/gemma-4-26b-a4b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" }
     },
@@ -61,6 +62,16 @@ export const STAGE_PIPELINE = {
         longInputPool: [{ provider: "openrouter", model: "google/gemma-4-31b-it:free" }],
         backups: [
             { provider: "groq", model: "qwen/qwen3-32b" },
+            { provider: "mistral", model: "mistral-small-latest" },
+            { provider: "deepseek", model: "deepseek-chat" }
+        ]
+    },
+    explanationC: {
+        pool: [
+            { provider: "openrouter", model: "google/gemma-4-31b-it:free" }
+        ],
+        backups: [
+            { provider: "groq", model: "llama-3.3-70b-versatile" },
             { provider: "mistral", model: "mistral-small-latest" },
             { provider: "deepseek", model: "deepseek-chat" }
         ]
@@ -186,7 +197,7 @@ async function triggerApiCall(modelInfo, modelId, apiKey, messages, temp, maxTok
         if (res.status === 400 && String(url).includes("groq.com")) throw new Error("failed_to_generate_json");
         if (!res.ok) {
             let desc = "";
-            try { const errText = await res.text(); desc = errText.substring(0,100); }catch(e){}
+            try { const errText = await res.text(); desc = errText.substring(0,100); } catch { desc = ""; }
             if (res.status >= 500) throw new Error("provider_internal_error");
             throw new Error("HTTP_" + res.status + " " + desc.replace(/\n/g, ' '));
         }
@@ -264,16 +275,30 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             continue;
         }
         
-        if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
-            // Conta quantas opções restam que não são dessa família para não jogar fora a última opção se precisarmos MUITO
-            const alternatives = order.filter(opt => opt.provider !== requestState.explanationAFamily);
-            if (alternatives.length > 0) {
-                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
-                continue;
+        const isParallelExplanationStage = stageName === "explanationA" || stageName === "explanationB" || stageName === "explanationC";
+        if (isParallelExplanationStage) {
+            if (!requestState.explanationFamiliesUsed) requestState.explanationFamiliesUsed = new Set();
+            if (requestState.explanationFamiliesUsed.has(provider)) {
+                // Evita usar o mesmo provider em explicações paralelas quando há alternativas viáveis
+                const alternatives = order.filter(opt => opt.provider !== provider);
+                if (alternatives.length > 0) {
+                    if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
+                    continue;
+                }
             }
         }
 
-        const apiKey = env[modelInfo.requiresKey];
+        let apiKey = null;
+        if (Array.isArray(modelInfo.requiresKey)) {
+            for (const keyName of modelInfo.requiresKey) {
+                if (env[keyName]) {
+                    apiKey = env[keyName];
+                    break;
+                }
+            }
+        } else {
+            apiKey = env[modelInfo.requiresKey];
+        }
         if (!apiKey) continue;
 
         const startTs = Date.now();
@@ -282,7 +307,10 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             const maxTokens = options.maxTokens || 5000;
             let result = await triggerApiCall(modelInfo, model, apiKey, messages, temp, maxTokens, requiresJson);
             
-            if (stageName === "explanationA") requestState.explanationAFamily = provider;
+            if (isParallelExplanationStage) {
+                requestState.explanationAFamily = requestState.explanationAFamily || provider;
+                requestState.explanationFamiliesUsed.add(provider);
+            }
             
             if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
             if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: true, stageAttempts: attempt, failures: attempt - 1, successAttempt: attempt, ts: Date.now() });

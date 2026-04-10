@@ -1,3 +1,4 @@
+// estimate.js - file purpose: .js code
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { getAiEstimateSummary } from "../../_lib/ai-metrics.js";

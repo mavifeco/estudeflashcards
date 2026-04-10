@@ -1,3 +1,4 @@
+// sync.js - file purpose: .js code
 // functions/api/sync.js
 // GET → devolve dados salvos na KV do usuário. POST → persiste dados na KV.
 

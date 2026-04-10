@@ -1,3 +1,4 @@
+// explanation-sanitizer.js - file purpose: .js code
 // functions/_lib/explanation-sanitizer.js
 // Camada de higienização forte da explicação.
 // Processa texto frase a frase, removendo doutrina genérica, jargões penais

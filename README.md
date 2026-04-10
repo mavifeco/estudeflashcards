@@ -1,3 +1,4 @@
+// README.md - file purpose: .md code
 # EstudeFlashcards
 
 Plataforma de estudo jurídico com IA para transformar leitura passiva em revisão ativa, com foco em retenção de longo prazo, rotina diária e ganho real de desempenho em provas.

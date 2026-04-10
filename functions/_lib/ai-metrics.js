@@ -1,3 +1,4 @@
+// ai-metrics.js - file purpose: .js code
 let aiMetricsSchemaReadyPromise = null;
 
 function percentile(values, p) {

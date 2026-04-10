@@ -1,3 +1,4 @@
+// legal-segmentation.js - file purpose: .js code
 // functions/_lib/legal-segmentation.js
 // Camada de classificação estrutural jurídica — transforma dispositivos brutos
 // em unidades semânticas tipadas antes da geração de explicação.

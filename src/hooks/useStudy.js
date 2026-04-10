@@ -1,3 +1,4 @@
+// useStudy.js - file purpose: .js code
 // src/hooks/useStudy.js
 // Controla a seleção da sessão de estudo e monta a fila de foco (priorizando erros).
 

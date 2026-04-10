@@ -1,3 +1,4 @@
+// entitlements.js - file purpose: .js code
 import { ensureBillingSchema, getUserSubscription } from "./billing.js";
 
 const ENTITLEMENTS_BY_PLAN = {

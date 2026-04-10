@@ -1,3 +1,4 @@
+// rate-limit.js - file purpose: .js code
 let rateLimitSchemaReadyPromise = null;
 
 function parsePositiveInt(value, fallback) {

@@ -1,3 +1,4 @@
+// App.jsx - file purpose: .jsx code
 // src/App.jsx
 // Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo, cadernos
 // de Lei Seca, estatísticas e configurações. Gerencia o estado global e os modais.

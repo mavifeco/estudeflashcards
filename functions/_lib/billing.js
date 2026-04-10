@@ -1,3 +1,4 @@
+// billing.js - file purpose: .js code
 const encoder = new TextEncoder();
 
 let billingSchemaReadyPromise = null;

@@ -1,3 +1,4 @@
+// generate.js - file purpose: .js code
 // functions/api/generate.js
 // Endpoint POST — recebe conteúdo jurídico e retorna flashcards gerados pela IA.
 
