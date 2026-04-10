@@ -38,7 +38,18 @@ export async function runStageWithPolicy({
         }
     }
 
-    const order = [...pool, ...stageConf.backups];
+    const disallowedProviders = new Set(options.disallowedProviders || []);
+    const preferredProviders = Array.isArray(options.preferredProviders) ? options.preferredProviders : null;
+    let order = [...pool, ...stageConf.backups];
+    if (preferredProviders && preferredProviders.length > 0) {
+        order = order.sort((a, b) => {
+            const aRank = preferredProviders.indexOf(a.provider);
+            const bRank = preferredProviders.indexOf(b.provider);
+            const normA = aRank === -1 ? Number.MAX_SAFE_INTEGER : aRank;
+            const normB = bRank === -1 ? Number.MAX_SAFE_INTEGER : bRank;
+            return normA - normB;
+        });
+    }
     let attempt = 0;
 
     for (let c of order) {
@@ -63,16 +74,9 @@ export async function runStageWithPolicy({
             continue;
         }
 
-        const isParallelExplanationStage = stageName === "explanationA" || stageName === "explanationB" || stageName === "explanationC";
-        if (isParallelExplanationStage) {
-            if (!requestState.explanationFamiliesUsed) requestState.explanationFamiliesUsed = new Set();
-            if (requestState.explanationFamiliesUsed.has(provider)) {
-                const alternatives = order.filter(opt => opt.provider !== provider);
-                if (alternatives.length > 0) {
-                    if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
-                    continue;
-                }
-            }
+        if (disallowedProviders.has(provider)) {
+            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "provider_disallowed_for_stage", ts: Date.now(), attempt });
+            continue;
         }
 
         let apiKey = null;
@@ -93,11 +97,6 @@ export async function runStageWithPolicy({
             const temp = options.temperature || 0.4;
             const maxTokens = options.maxTokens || 5000;
             let result = await triggerApiCall(modelInfo, model, apiKey, messages, temp, maxTokens, requiresJson);
-
-            if (isParallelExplanationStage) {
-                requestState.explanationAFamily = requestState.explanationAFamily || provider;
-                requestState.explanationFamiliesUsed.add(provider);
-            }
 
             if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
             if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: true, stageAttempts: attempt, failures: attempt - 1, successAttempt: attempt, ts: Date.now() });

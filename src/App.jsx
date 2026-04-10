@@ -3253,7 +3253,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats }),
         });
         clearTimeout(timer);
@@ -3266,6 +3269,14 @@ export default function App() {
       if (!res.ok) {
         let errData;
         try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false);
@@ -3339,7 +3350,10 @@ export default function App() {
       try {
         res = await fetch("/api/generate", {
           method: "POST", signal: ctrl.signal, credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [] }),
         });
         clearTimeout(timer);
@@ -3350,6 +3364,14 @@ export default function App() {
       }
       if (!res.ok) {
         let errData; try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false); return;

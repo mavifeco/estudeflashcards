@@ -642,9 +642,20 @@ export async function onRequestPost(context) {
           const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
           const [resGemini, resMistral, resThird] = await Promise.allSettled([
-            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
-            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
-            runStage("explanationC", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
+            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              preferredProviders: ["gemini", "openrouter", "groq", "deepseek", "mistral"],
+            }),
+            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              disallowedProviders: ["gemini"],
+              preferredProviders: ["groq", "openrouter", "mistral", "deepseek"],
+            }),
+            runStage("explanationC", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              disallowedProviders: ["gemini"],
+              preferredProviders: ["openrouter", "mistral", "groq", "deepseek"],
+            }),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
