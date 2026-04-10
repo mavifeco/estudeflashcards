@@ -228,7 +228,7 @@ REGRA CRÍTICA — O CAMPO "explicacao" É UM TEXTO FINAL PARA O LEITOR:
 - Imagine que o leitor nunca viu as explicações A e B. O texto deve ser autocontido e direto.
 
 REGRAS GERAIS DE FUSÃO:
-- Combine o melhor das duas explicações: preserve detalhes corretos de A e B; corrija erros factuais ou jurídicos silenciosamente.
+- Combine o melhor das três explicações (A, B e C): preserve detalhes corretos; corrija erros factuais ou jurídicos silenciosamente.
 - NÃO resuma nem encurte: a explicação final deve ser tão completa ou mais completa que as originais.
 - Quando o dispositivo contém itens enumerados (incisos, alíneas, parágrafos), a explicação final DEVE definir e explicar CADA item individualmente. Se uma das explicações omitiu algum item, complete com base no texto legal e seu conhecimento jurídico.
 
@@ -361,22 +361,88 @@ const buildParallelInput = (qwenArr, geminiArr, mistralArr, thirdArr) => {
   });
 };
 
+const splitIntoBlocks = (text) => {
+  if (typeof text !== "string") return [];
+  return text.split(/\n\s*\n/g).map(b => b.trim()).filter(Boolean);
+};
+
+const forceFourBlocks = (text) => {
+  const blocks = splitIntoBlocks(text);
+  if (blocks.length === 4) return blocks.join("\n\n");
+  const compact = String(text || "").replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  const sentences = compact.split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (sentences.length < 4) return compact;
+  const chunkSize = Math.ceil(sentences.length / 4);
+  const rebuilt = [];
+  for (let i = 0; i < 4; i += 1) {
+    const seg = sentences.slice(i * chunkSize, (i + 1) * chunkSize).join(" ").trim();
+    if (seg) rebuilt.push(seg);
+  }
+  return rebuilt.join("\n\n");
+};
+
+const detectContradictions = (dispositivo, explicacao) => {
+  const d = String(dispositivo || "").toLowerCase();
+  const e = String(explicacao || "").toLowerCase();
+  const contradictions = [];
+  if (d.includes("constitui crime") && e.includes("infração administrativa")) {
+    contradictions.push("crime_vs_infracao_administrativa");
+  }
+  if (d.includes("sabe inocente") && e.includes("sem necessidade de dolo")) {
+    contradictions.push("dolo_required_but_denied");
+  }
+  return contradictions;
+};
+
+const scoreExplanationCandidate = (dispositivo, text) => {
+  if (!text || !text.trim()) return { score: -100, contradictions: [], blocks: 0 };
+  const contradictions = detectContradictions(dispositivo, text);
+  const blocks = splitIntoBlocks(text).length;
+  let score = 0;
+  if (blocks === 4) score += 3;
+  else if (blocks >= 3) score += 1;
+  score -= contradictions.length * 8;
+  score += Math.min(text.length / 600, 1);
+  return { score, contradictions, blocks };
+};
+
 const applyMergeValidation = (parallelInput, valArr) => {
   return parallelInput.map((item, idx) => {
     const v = idx < valArr.length ? valArr[idx] : null;
+    const auditText = pickExplanationText(v);
+    const candidates = [
+      { source: "audit", text: auditText },
+      { source: "A", text: item.explicacaoA || "" },
+      { source: "B", text: item.explicacaoB || "" },
+      { source: "C", text: item.explicacaoC || "" },
+    ].map((c) => ({ ...c, metrics: scoreExplanationCandidate(item.dispositivo, c.text) }));
+    candidates.sort((a, b) => b.metrics.score - a.metrics.score);
+    const best = candidates[0];
+    const fusedText = forceFourBlocks(best?.text || "");
+
     // Pena determinística tem prioridade absoluta sobre o que a IA retornou
     const aiPena = v?.pena ?? null;
     const deterministicPena = item._resolvedPenalty || null;
     const finalPena = deterministicPena || aiPena;
     return {
       dispositivo: item.dispositivo,
-      explicacao: pickExplanationText(v) || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
+      explicacao: fusedText || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
       jurisprudencia: v?.jurisprudencia && v.jurisprudencia !== "null" ? v.jurisprudencia : null,
       pena: finalPena,
       fundamentacao: v?.fundamentacao || item.fundamentacao || "",
+      _mergeDebug: {
+        chosenSource: best?.source || "none",
+        candidates: candidates.map((c) => ({
+          source: c.source,
+          score: c.metrics.score,
+          blocks: c.metrics.blocks,
+          contradictions: c.metrics.contradictions,
+        })),
+      },
     };
   });
 };
@@ -572,6 +638,7 @@ export async function onRequestPost(context) {
         await sendEvent({ progress: 5, message: "Iniciando análise dos dispositivos..." });
 
         let result = [];
+        const devDebug = isDev ? { parallel: {}, audit: {}, merge: {} } : null;
 
         try {
           const ramoNormalizado = normalizeRamoInput(materiaFornecida);
@@ -665,6 +732,13 @@ export async function onRequestPost(context) {
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
           const mistralArr = resMistral.status === "fulfilled" ? resMistral.value : [];
           const thirdArr   = resThird.status === "fulfilled"   ? resThird.value   : [];
+          if (devDebug) {
+            devDebug.parallel.raw = {
+              explanationA: geminiArr,
+              explanationB: mistralArr,
+              explanationC: thirdArr,
+            };
+          }
 
           console.log(`[explain] Explicação A: ${resGemini.status} (${geminiArr.length})`);
           console.log(`[explain] Explicação B: ${resMistral.status} (${mistralArr.length})`);
@@ -676,6 +750,7 @@ export async function onRequestPost(context) {
           }
 
           const parallelInput = buildParallelInput(segmentedArr, geminiArr, mistralArr, thirdArr);
+          if (devDebug) devDebug.parallel.input = parallelInput;
           const parallelWithText = parallelInput.filter((it) => (it.explicacaoA || it.explicacaoB || it.explicacaoC).trim().length > 0);
           if (parallelWithText.length === 0) {
             throw new Error("Explicações paralelas retornaram sem campo de explicação utilizável");
@@ -689,6 +764,7 @@ export async function onRequestPost(context) {
           const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(parallelInput, cls) }];
           try {
             const valArr = await runStage("audit", valMsgs, context.env, logs, requestState, { requiresJson: true });
+            if (devDebug) devDebug.audit.output = valArr;
             result = applyMergeValidation(parallelInput, valArr);
           } catch {
             console.log(`[explain] Todas fusões falharam, usando melhor explicação disponível`);
@@ -700,6 +776,12 @@ export async function onRequestPost(context) {
               jurisprudencia: null,
               pena: d._resolvedPenalty || null,
               fundamentacao: d.fundamentacao,
+            }));
+          }
+          if (devDebug) {
+            devDebug.merge.decisions = result.map((r) => ({
+              dispositivoPreview: (r.dispositivo || "").slice(0, 120),
+              merge: r._mergeDebug || null,
             }));
           }
 
@@ -727,6 +809,8 @@ export async function onRequestPost(context) {
               explicacao: hasSanitizedContent ? sanitized : original,
             };
           });
+          // Campo interno de depuração não deve ir para o payload final
+          result = result.map(({ _mergeDebug, ...rest }) => rest);
           console.log(`[explain] Explicações higienizadas (sanitizer aplicado)`);
 
           // ══════════════════════════════════════════════════════════════════
@@ -812,7 +896,10 @@ export async function onRequestPost(context) {
         // ── Resultado final ───────────────────────────────────────────────
         const finalEvt = { progress: 100, message: "Concluído", result };
         queueMetric("success");
-        if (isDev) finalEvt.logs = logs;
+        if (isDev) {
+          finalEvt.logs = logs;
+          finalEvt.debug = devDebug;
+        }
         await sendEvent(finalEvt);
         await writer.write(encoder.encode("data: [DONE]\n\n"));
         streamDoneSent = true;
