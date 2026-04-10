@@ -1,4 +1,4 @@
-// App.jsx - file purpose: .jsx code
+// App.jsx - Componente principal detalhado da aplicação: controla autenticação/sessão, sincronização com API, geração/explicação por IA, gestão de flashcards e caderno de lei seca, renderização de modais/painéis e regras de UX/estado global em uma única árvore React.
 // src/App.jsx
 // Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo, cadernos
 // de Lei Seca, estatísticas e configurações. Gerencia o estado global e os modais.
@@ -923,7 +923,10 @@ const ActivationScreen = memo(({ authToken, onActivated, onSkip, C }) => {
       const res = await fetch("/api/activate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({ key: clean }),
       });
       const data = await res.json();
@@ -1043,7 +1046,10 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/activate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({ key: clean }),
       });
       const data = await res.json();
@@ -1067,6 +1073,7 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/activate", {
         method: "DELETE",
         credentials: "include",
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       });
       const data = await res.json();
       if (!res.ok) { setKeyStatus({ type: "err", msg: data.error || "Erro ao remover chave." }); return; }
@@ -1084,7 +1091,10 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/sync", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify(dataRef.current),
       });
       if (!res.ok) throw new Error("Erro na sincronização");
@@ -2722,7 +2732,11 @@ export default function App() {
       try {
         let cloudData = null;
         try {
-          const res = await fetch("/api/sync", { method: "GET", credentials: "include" });
+          const res = await fetch("/api/sync", {
+            method: "GET",
+            credentials: "include",
+            headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          });
           if (res.ok) { cloudData = await res.json(); }
         } catch (e) { console.error("Erro ao buscar da nuvem", e); }
 
@@ -2744,7 +2758,10 @@ export default function App() {
 
         // Busca o status da chave de ativação
         try {
-          const keyRes = await fetch("/api/activate", { credentials: "include" });
+          const keyRes = await fetch("/api/activate", {
+            credentials: "include",
+            headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          });
           if (keyRes.ok) {
             const kd = await keyRes.json();
             setKeyType(kd.type);
@@ -2771,7 +2788,10 @@ export default function App() {
 
     const loadFlags = async () => {
       try {
-        const res = await fetch("/api/flags", { credentials: "include" });
+        const res = await fetch("/api/flags", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data && typeof data.flags === "object") {
@@ -2790,7 +2810,10 @@ export default function App() {
 
     const loadAiEstimate = async () => {
       try {
-        const res = await fetch("/api/metrics/estimate", { credentials: "include" });
+        const res = await fetch("/api/metrics/estimate", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.endpoints) setAiEstimate(data);
@@ -2809,7 +2832,10 @@ export default function App() {
 
     const loadAiOpsSummary = async () => {
       try {
-        const res = await fetch("/api/metrics/summary?windowHours=24", { credentials: "include" });
+        const res = await fetch("/api/metrics/summary?windowHours=24", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.providers) setAiOpsSummary(data);
@@ -2872,7 +2898,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: input.trim(), subject: mat, subcats }),
         });
         clearTimeout(timer);
@@ -2888,6 +2917,11 @@ export default function App() {
         if (res.status === 429 && errData.limitReached) {
           setStatus({ type: "err", msg: errData.error });
           setLoading(false);
+          return;
+        }
+        if (res.status === 401) {
+          setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
+          setLsLoading(false);
           return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
@@ -3080,105 +3114,144 @@ export default function App() {
     if (!lsInput.trim() || !lsRamo.trim() || lsLoading) return;
     setLsLoading(true); setLsStatus(null); setLsResult(null); setLsGenStatus(null);
     setLsProgress(0); setLsProgressMsg("");
+    const MAX_ATTEMPTS = 2;
+    let finalError = null;
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 300000);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const ctrl = new AbortController();
+      let explainTimedOut = false;
+      const timer = setTimeout(() => {
+        explainTimedOut = true;
+        ctrl.abort();
+      }, 300000);
 
-    try {
-      let res;
       try {
-        res = await fetch("/api/explain", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
-        });
-      } catch (err) {
-        clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
-        throw err;
-      }
-
-      if (!res.ok) {
-        clearTimeout(timer);
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setLsStatus({ type: "err", msg: errData.error });
-          setLsLoading(false);
-          return;
+        let res;
+        try {
+          res = await fetch("/api/explain", {
+            method: "POST",
+            signal: ctrl.signal,
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            },
+            body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
+          });
+        } catch (err) {
+          if (err.name === "AbortError") throw new Error("timeout_explain");
+          throw err;
         }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
 
-      const contentType = res.headers.get("content-type") || "";
+        if (!res.ok) {
+          let errData;
+          try { errData = await res.json(); } catch { errData = {}; }
+          if (res.status === 429 && errData.limitReached) {
+            setLsStatus({ type: "err", msg: errData.error });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+          if (res.status === 401) {
+            setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+          throw new Error(errData.error || `Erro na API: ${res.status}`);
+        }
 
-      if (contentType.includes("text/event-stream")) {
-        // ── SSE streaming ──
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let streamDone = false;
+        const contentType = res.headers.get("content-type") || "";
 
-        while (!streamDone) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        if (contentType.includes("text/event-stream")) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let streamDone = false;
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const payload = line.slice(6).trim();
-            if (payload === "[DONE]") { streamDone = true; break; }
-
+          while (!streamDone) {
+            let chunk;
             try {
-              const evt = JSON.parse(payload);
-
-              if (evt.error) throw new Error(evt.error);
-
-              if (evt.progress !== undefined) {
-                setLsProgress(evt.progress);
-                if (evt.message) setLsProgressMsg(evt.message);
+              chunk = await reader.read();
+            } catch (readErr) {
+              const rawMsg = String(readErr?.message || readErr || "");
+              const lower = rawMsg.toLowerCase();
+              if (explainTimedOut) throw new Error("timeout_explain");
+              if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
+                throw new Error("stream_interrupted");
               }
+              throw readErr;
+            }
+            const { done, value } = chunk;
+            if (done) break;
 
-              // Partial updates: keep progress bar moving but don't render incomplete results
-              // Results only shown when evt.result arrives (fully complete)
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
 
-              if (evt.result) {
-                setLsResult(evt.result.map((item) => ({ id: item.id || mkId(), ...item })));
-                if (evt.result.length > 0) setGenUsedToday(prev => prev + 1);
-                setLsStatus({ type: "ok", count: evt.result.length });
-                if (evt.logs) setDevLogs({ endpoint: "explain", logs: evt.logs, ts: Date.now() });
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              const payload = line.slice(6).trim();
+              if (payload === "[DONE]") { streamDone = true; break; }
+
+              try {
+                const evt = JSON.parse(payload);
+                if (evt.error) throw new Error(evt.error);
+
+                if (evt.progress !== undefined) {
+                  setLsProgress(evt.progress);
+                  if (evt.message) setLsProgressMsg(evt.message);
+                }
+
+                if (evt.result) {
+                  setLsResult(evt.result.map((item) => ({ id: item.id || mkId(), ...item })));
+                  if (evt.result.length > 0) setGenUsedToday(prev => prev + 1);
+                  setLsStatus({ type: "ok", count: evt.result.length });
+                  if (evt.logs) setDevLogs({ endpoint: "explain", logs: evt.logs, ts: Date.now() });
+                }
+              } catch (parseErr) {
+                if (parseErr.message && !parseErr.message.includes("JSON")) throw parseErr;
               }
-            } catch (parseErr) {
-              if (parseErr.message && !parseErr.message.includes("JSON")) throw parseErr;
             }
           }
-        }
-        clearTimeout(timer);
-      } else {
-        // ── Fallback JSON (legacy) ──
-        clearTimeout(timer);
-        setGenUsedToday(prev => prev + 1);
-        let parsed;
-        try { parsed = await res.json(); } catch { throw new Error("Resposta inválida da IA. Tente novamente."); }
+        } else {
+          setGenUsedToday(prev => prev + 1);
+          let parsed;
+          try { parsed = await res.json(); } catch { throw new Error("Resposta inválida da IA. Tente novamente."); }
 
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-          setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
-          setLsLoading(false);
-          return;
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+
+          setLsResult(parsed.map((item) => ({ id: item.id || mkId(), ...item })));
+          setLsStatus({ type: "ok", count: parsed.length });
         }
 
-        setLsResult(parsed.map((item) => ({ id: item.id || mkId(), ...item })));
-        setLsStatus({ type: "ok", count: parsed.length });
+        clearTimeout(timer);
+        finalError = null;
+        break;
+      } catch (err) {
+        clearTimeout(timer);
+        const msg = String(err?.message || "");
+        const isRetryableInterruption = msg === "stream_interrupted";
+
+        if (isRetryableInterruption && attempt < MAX_ATTEMPTS) {
+          setLsStatus({ type: "loading", msg: "Conexão instável detectada. Tentando novamente..." });
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          continue;
+        }
+
+        if (msg === "timeout_explain") finalError = new Error("Tempo limite (3min). Tente com menos dispositivos.");
+        else if (msg === "stream_interrupted") finalError = new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
+        else finalError = err;
+        break;
       }
-    } catch (err) {
-      clearTimeout(timer);
-      setLsStatus({ type: "err", msg: err.message || "Erro ao explicar." });
     }
+
+    if (finalError) setLsStatus({ type: "err", msg: finalError.message || "Erro ao explicar." });
     setLsLoading(false);
     setLsProgress(0);
     setLsProgressMsg("");
@@ -3211,7 +3284,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats }),
         });
         clearTimeout(timer);
@@ -3224,6 +3300,14 @@ export default function App() {
       if (!res.ok) {
         let errData;
         try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false);
@@ -3297,7 +3381,10 @@ export default function App() {
       try {
         res = await fetch("/api/generate", {
           method: "POST", signal: ctrl.signal, credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [] }),
         });
         clearTimeout(timer);
@@ -3308,6 +3395,14 @@ export default function App() {
       }
       if (!res.ok) {
         let errData; try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false); return;
