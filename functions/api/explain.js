@@ -684,7 +684,7 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 55, message: "Três explicações geradas, iniciando fusão e validação..." });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 3 — DeepSeek Reasoner: fusão + validação + jurisprudência
+          //  CHAMADA 3 — Audit validator: fusão + validação + jurisprudência
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(parallelInput, cls) }];
           try {

@@ -15,7 +15,8 @@ export const MODEL_REGISTRY = {
     openrouter: {
         "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: ["VITE_OPENROUTER_KEY", "VITE_NVIDIA_KEY"], apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
         "google/gemma-4-31b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
-        "google/gemma-4-26b-a4b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" }
+        "google/gemma-4-26b-a4b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
+        "x-ai/grok-4-fast": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "paid", speedClass: "fast", jsonReliability: "high", goodForAudit: true }
     },
     gemini: {
         "gemini-2.5-flash": { requiresKey: "VITE_GEMINI_KEY", apiType: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", costClass: "free", speedClass: "medium", jsonReliability: "high" }
@@ -77,9 +78,10 @@ export const STAGE_PIPELINE = {
     },
     audit: {
         pool: [
-            { provider: "deepseek", model: "deepseek-reasoner" }
+            { provider: "openrouter", model: "x-ai/grok-4-fast" }
         ],
         backups: [
+            { provider: "deepseek", model: "deepseek-reasoner" },
             { provider: "deepseek", model: "deepseek-chat" },
             { provider: "gemini", model: "gemini-2.5-flash" },
             { provider: "mistral", model: "mistral-small-latest" },
