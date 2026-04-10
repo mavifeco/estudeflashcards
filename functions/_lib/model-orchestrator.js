@@ -1,102 +1,8 @@
-// model-orchestrator.js - file purpose: .js code
+// model-orchestrator.js - Núcleo de integração com provedores de IA (monta requisições OpenAI/Gemini, faz parsing resiliente de JSON e delega execução de políticas por etapa para runner dedicado), mantendo compatibilidade da interface runStage usada pelo endpoint de explicação.
 // functions/_lib/model-orchestrator.js
 
-// Thresholds de configuração
-const GROQ_MAX_CHARS = 10000; // Requisições acima disso pulam Groq para evitar 413
-const GROQ_EXAMPLES_MAX_CHARS = 8000; // Mais conservador para o stage examples
-
-export const MODEL_REGISTRY = {
-    groq: {
-        "llama-3.3-70b-versatile": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "high" },
-        "llama-3.1-8b-instant": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fastest", jsonReliability: "medium", goodForExamples: true },
-        "qwen/qwen3-32b": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "high" },
-        "meta-llama/llama-4-scout-17b-16e-instruct": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "medium" },
-        "openai/gpt-oss-120b": { requiresKey: "VITE_GROQ_KEY", apiType: "openai", url: "https://api.groq.com/openai/v1/chat/completions", costClass: "free", speedClass: "fast", jsonReliability: "high", longContextClass: true }
-    },
-    openrouter: {
-        "nvidia/nemotron-3-super-120b-a12b:free": { requiresKey: ["VITE_NVIDIA_KEY", "VITE_OPENROUTER_KEY"], apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
-        "google/gemma-4-31b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" },
-        "google/gemma-4-26b-a4b-it:free": { requiresKey: "VITE_OPENROUTER_KEY", apiType: "openai", url: "https://openrouter.ai/api/v1/chat/completions", costClass: "free", speedClass: "medium", jsonReliability: "high" }
-    },
-    gemini: {
-        "gemini-2.5-flash": { requiresKey: "VITE_GEMINI_KEY", apiType: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", costClass: "free", speedClass: "medium", jsonReliability: "high" }
-    },
-    deepseek: {
-        "deepseek-chat": { requiresKey: "VITE_DEEPSEEK_KEY", apiType: "openai", url: "https://api.deepseek.com/chat/completions", costClass: "paid", speedClass: "medium", jsonReliability: "extremely_high" },
-        "deepseek-reasoner": { requiresKey: "VITE_DEEPSEEK_KEY", apiType: "openai", url: "https://api.deepseek.com/chat/completions", costClass: "paid", speedClass: "slow", jsonReliability: "extremely_high", goodForAudit: true }
-    },
-    mistral: {
-        "mistral-small-latest": { requiresKey: "VITE_MISTRAL_KEY", apiType: "openai", url: "https://api.mistral.ai/v1/chat/completions", costClass: "paid", speedClass: "fast", jsonReliability: "high" },
-        "open-mistral-nemo": { requiresKey: "VITE_MISTRAL_KEY", apiType: "openai", url: "https://api.mistral.ai/v1/chat/completions", costClass: "paid", speedClass: "fast", jsonReliability: "high" },
-        "mistral-large-latest": { requiresKey: "VITE_MISTRAL_KEY", apiType: "openai", url: "https://api.mistral.ai/v1/chat/completions", costClass: "premium", speedClass: "medium", jsonReliability: "extremely_high", disabledByDefault: true }
-    }
-};
-
-export const STAGE_PIPELINE = {
-    structure: {
-        pool: [
-            { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free" },
-            { provider: "groq", model: "openai/gpt-oss-120b" },
-            { provider: "openrouter", model: "google/gemma-4-31b-it:free" },
-            { provider: "groq", model: "llama-3.3-70b-versatile" },
-            { provider: "openrouter", model: "google/gemma-4-26b-a4b-it:free" }
-        ],
-        backups: [
-            { provider: "gemini", model: "gemini-2.5-flash" },
-            { provider: "deepseek", model: "deepseek-chat" }
-        ]
-    },
-    explanationA: {
-        pool: [
-            { provider: "gemini", model: "gemini-2.5-flash" }
-        ],
-        backups: [
-            { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free" },
-            { provider: "groq", model: "llama-3.3-70b-versatile" },
-            { provider: "deepseek", model: "deepseek-chat" }
-        ]
-    },
-    explanationB: {
-        pool: [],
-        shortInputPool: [{ provider: "groq", model: "openai/gpt-oss-120b" }],
-        longInputPool: [{ provider: "openrouter", model: "google/gemma-4-31b-it:free" }],
-        backups: [
-            { provider: "groq", model: "qwen/qwen3-32b" },
-            { provider: "mistral", model: "mistral-small-latest" },
-            { provider: "deepseek", model: "deepseek-chat" }
-        ]
-    },
-    audit: {
-        pool: [
-            { provider: "deepseek", model: "deepseek-reasoner" }
-        ],
-        backups: [
-            { provider: "deepseek", model: "deepseek-chat" },
-            { provider: "gemini", model: "gemini-2.5-flash" },
-            { provider: "mistral", model: "mistral-small-latest" },
-            { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free" }
-        ]
-    },
-    examples: {
-        pool: [
-            { provider: "gemini", model: "gemini-2.5-flash" },
-            { provider: "openrouter", model: "google/gemma-4-31b-it:free" }
-        ],
-        backups: [
-            { provider: "deepseek", model: "deepseek-chat" },
-            { provider: "groq", model: "qwen/qwen3-32b" },
-            { provider: "openrouter", model: "nvidia/nemotron-3-super-120b-a12b:free" }
-        ]
-    },
-    fallbackTotal: {
-        pool: [
-            { provider: "deepseek", model: "deepseek-chat" }
-        ],
-        backups: [
-            { provider: "gemini", model: "gemini-2.5-flash" }
-        ]
-    }
-};
+import { GROQ_EXAMPLES_MAX_CHARS, GROQ_MAX_CHARS, MODEL_REGISTRY, STAGE_PIPELINE } from "./explain-pipeline-config.js";
+import { runStageWithPolicy } from "./stage-policy-runner.js";
 
 /**
  * Função utilitária hiper-robusta para extrair JSON
@@ -187,7 +93,7 @@ async function triggerApiCall(modelInfo, modelId, apiKey, messages, temp, maxTok
         if (res.status === 400 && String(url).includes("groq.com")) throw new Error("failed_to_generate_json");
         if (!res.ok) {
             let desc = "";
-            try { const errText = await res.text(); desc = errText.substring(0,100); }catch(e){}
+            try { const errText = await res.text(); desc = errText.substring(0,100); } catch { desc = ""; }
             if (res.status >= 500) throw new Error("provider_internal_error");
             throw new Error("HTTP_" + res.status + " " + desc.replace(/\n/g, ' '));
         }
@@ -226,108 +132,17 @@ async function triggerApiCall(modelInfo, modelId, apiKey, messages, temp, maxTok
 export async function runStage(stageName, messages, env, logs, requestState, options = {}) {
     const stageConf = STAGE_PIPELINE[stageName];
     if (!stageConf) throw new Error("Unknown stage: " + stageName);
-
-    const inputChars = messages.reduce((acc, m) => acc + (m.content ? m.content.length : 0), 0);
-    const requiresJson = options.requiresJson || false;
-
-    let pool = [...stageConf.pool];
-
-    if (stageConf.shortInputPool && stageConf.longInputPool) {
-        if (inputChars > GROQ_MAX_CHARS) {
-            pool.push(...stageConf.longInputPool);
-        } else {
-            pool.push(...stageConf.shortInputPool);
-        }
-    }
-
-    const order = [...pool, ...stageConf.backups];
-    let attempt = 0;
-
-    for (let c of order) {
-        attempt += 1;
-        const { provider, model } = c;
-        const modelInfo = MODEL_REGISTRY[provider]?.[model];
-        if (!modelInfo) continue;
-
-        if (provider === "groq") {
-            const maxCharsAllowed = stageName === "examples" ? GROQ_EXAMPLES_MAX_CHARS : GROQ_MAX_CHARS;
-            if (inputChars > maxCharsAllowed) {
-                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "input_too_large_for_provider", chars: inputChars, maxAllowed: maxCharsAllowed, attempt, ts: Date.now() });
-                continue;
-            }
-        }
-
-        const blacklistKey = provider + ":" + model;
-        if (!requestState.stageBlacklist) requestState.stageBlacklist = {};
-        if (!requestState.stageBlacklist[stageName]) requestState.stageBlacklist[stageName] = new Set();
-        if (requestState.stageBlacklist[stageName].has(blacklistKey)) {
-            if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "blacklisted_for_stage", attempt, ts: Date.now() });
-            continue;
-        }
-        
-        if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
-            // Conta quantas opções restam que não são dessa família para não jogar fora a última opção se precisarmos MUITO
-            const alternatives = order.filter(opt => opt.provider !== requestState.explanationAFamily);
-            if (alternatives.length > 0) {
-                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
-                continue;
-            }
-        }
-
-        let apiKey = null;
-        if (Array.isArray(modelInfo.requiresKey)) {
-            for (const keyName of modelInfo.requiresKey) {
-                if (env[keyName]) {
-                    apiKey = env[keyName];
-                    break;
-                }
-            }
-        } else {
-            apiKey = env[modelInfo.requiresKey];
-        }
-        if (!apiKey) continue;
-
-        const startTs = Date.now();
-        try {
-            const temp = options.temperature || 0.4;
-            const maxTokens = options.maxTokens || 5000;
-            let result = await triggerApiCall(modelInfo, model, apiKey, messages, temp, maxTokens, requiresJson);
-            
-            if (stageName === "explanationA") requestState.explanationAFamily = provider;
-            
-            if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
-            if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: true, stageAttempts: attempt, failures: attempt - 1, successAttempt: attempt, ts: Date.now() });
-            return result;
-        } catch (e) {
-            const errStr = e.message;
-            const normalizedFailure = errStr.toLowerCase();
-            let failureType = null;
-            if (normalizedFailure.includes("http_413") || normalizedFailure.includes("413") ) failureType = "http_413";
-            else if (normalizedFailure.includes("http_429") || normalizedFailure.includes("429")) failureType = "http_429";
-            else if (normalizedFailure.includes("json_invalid")) failureType = "json_invalid";
-            else if (normalizedFailure.includes("failed_to_generate_json")) failureType = "failed_to_generate_json";
-            else if (normalizedFailure.includes("timeout")) failureType = "timeout";
-            else if (normalizedFailure.includes("provider_internal_error")) failureType = "provider_internal_error";
-            else failureType = "unknown_error";
-
-            if (logs) logs.push({
-                stage: stageName,
-                provider,
-                model,
-                ok: false,
-                error: errStr,
-                failureType,
-                duration: Date.now() - startTs,
-                attempt,
-                ts: Date.now(),
-            });
-            
-            if (["http_413", "http_429", "json_invalid", "failed_to_generate_json", "timeout"].includes(failureType)) {
-                requestState.stageBlacklist[stageName].add(blacklistKey);
-            }
-        }
-    }
-
-    if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: false, stageAttempts: attempt, failures: attempt, ts: Date.now() });
-    throw new Error("[" + stageName + "] Todos os modelos falharam.");
+    return runStageWithPolicy({
+        stageName,
+        stageConf,
+        messages,
+        env,
+        logs,
+        requestState,
+        options,
+        modelRegistry: MODEL_REGISTRY,
+        groqMaxChars: GROQ_MAX_CHARS,
+        groqExamplesMaxChars: GROQ_EXAMPLES_MAX_CHARS,
+        triggerApiCall,
+    });
 }
