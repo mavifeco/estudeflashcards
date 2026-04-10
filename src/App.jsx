@@ -1,4 +1,4 @@
-// App.jsx - file purpose: .jsx code
+// App.jsx - Componente principal detalhado da aplicação: controla autenticação/sessão, sincronização com API, geração/explicação por IA, gestão de flashcards e caderno de lei seca, renderização de modais/painéis e regras de UX/estado global em uma única árvore React.
 // src/App.jsx
 // Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo, cadernos
 // de Lei Seca, estatísticas e configurações. Gerencia o estado global e os modais.
@@ -923,7 +923,10 @@ const ActivationScreen = memo(({ authToken, onActivated, onSkip, C }) => {
       const res = await fetch("/api/activate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({ key: clean }),
       });
       const data = await res.json();
@@ -1043,7 +1046,10 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/activate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({ key: clean }),
       });
       const data = await res.json();
@@ -1067,6 +1073,7 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/activate", {
         method: "DELETE",
         credentials: "include",
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       });
       const data = await res.json();
       if (!res.ok) { setKeyStatus({ type: "err", msg: data.error || "Erro ao remover chave." }); return; }
@@ -1084,7 +1091,10 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
       const res = await fetch("/api/sync", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify(dataRef.current),
       });
       if (!res.ok) throw new Error("Erro na sincronização");
@@ -2722,7 +2732,11 @@ export default function App() {
       try {
         let cloudData = null;
         try {
-          const res = await fetch("/api/sync", { method: "GET", credentials: "include" });
+          const res = await fetch("/api/sync", {
+            method: "GET",
+            credentials: "include",
+            headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          });
           if (res.ok) { cloudData = await res.json(); }
         } catch (e) { console.error("Erro ao buscar da nuvem", e); }
 
@@ -2744,7 +2758,10 @@ export default function App() {
 
         // Busca o status da chave de ativação
         try {
-          const keyRes = await fetch("/api/activate", { credentials: "include" });
+          const keyRes = await fetch("/api/activate", {
+            credentials: "include",
+            headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          });
           if (keyRes.ok) {
             const kd = await keyRes.json();
             setKeyType(kd.type);
@@ -2771,7 +2788,10 @@ export default function App() {
 
     const loadFlags = async () => {
       try {
-        const res = await fetch("/api/flags", { credentials: "include" });
+        const res = await fetch("/api/flags", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data && typeof data.flags === "object") {
@@ -2790,7 +2810,10 @@ export default function App() {
 
     const loadAiEstimate = async () => {
       try {
-        const res = await fetch("/api/metrics/estimate", { credentials: "include" });
+        const res = await fetch("/api/metrics/estimate", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.endpoints) setAiEstimate(data);
@@ -2809,7 +2832,10 @@ export default function App() {
 
     const loadAiOpsSummary = async () => {
       try {
-        const res = await fetch("/api/metrics/summary?windowHours=24", { credentials: "include" });
+        const res = await fetch("/api/metrics/summary?windowHours=24", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.providers) setAiOpsSummary(data);
@@ -2872,7 +2898,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: input.trim(), subject: mat, subcats }),
         });
         clearTimeout(timer);
@@ -2888,6 +2917,11 @@ export default function App() {
         if (res.status === 429 && errData.limitReached) {
           setStatus({ type: "err", msg: errData.error });
           setLoading(false);
+          return;
+        }
+        if (res.status === 401) {
+          setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
+          setLsLoading(false);
           return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
@@ -3082,7 +3116,11 @@ export default function App() {
     setLsProgress(0); setLsProgressMsg("");
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 300000);
+    let explainTimedOut = false;
+    const timer = setTimeout(() => {
+      explainTimedOut = true;
+      ctrl.abort();
+    }, 300000);
 
     try {
       let res;
@@ -3091,7 +3129,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
         });
       } catch (err) {
@@ -3109,6 +3150,11 @@ export default function App() {
           setLsLoading(false);
           return;
         }
+        if (res.status === 401) {
+          setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
+          setLsLoading(false);
+          return;
+        }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
       }
 
@@ -3122,7 +3168,21 @@ export default function App() {
         let streamDone = false;
 
         while (!streamDone) {
-          const { done, value } = await reader.read();
+          let chunk;
+          try {
+            chunk = await reader.read();
+          } catch (readErr) {
+            const rawMsg = String(readErr?.message || readErr || "");
+            const lower = rawMsg.toLowerCase();
+            if (explainTimedOut) {
+              throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
+            }
+            if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
+              throw new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
+            }
+            throw readErr;
+          }
+          const { done, value } = chunk;
           if (done) break;
 
           buffer += decoder.decode(value, { stream: true });
@@ -3211,7 +3271,10 @@ export default function App() {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats }),
         });
         clearTimeout(timer);
@@ -3224,6 +3287,14 @@ export default function App() {
       if (!res.ok) {
         let errData;
         try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false);
@@ -3297,7 +3368,10 @@ export default function App() {
       try {
         res = await fetch("/api/generate", {
           method: "POST", signal: ctrl.signal, credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [] }),
         });
         clearTimeout(timer);
@@ -3308,6 +3382,14 @@ export default function App() {
       }
       if (!res.ok) {
         let errData; try { errData = await res.json(); } catch { errData = {}; }
+        if (res.status === 401) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+          setLsGenStatus({ type: "err", msg: errData.error || "Sessão expirada. Faça login novamente." });
+          setLsGenLoading(false);
+          return;
+        }
         if (res.status === 429 && errData.limitReached) {
           setLsGenStatus({ type: "err", msg: errData.error });
           setLsGenLoading(false); return;
