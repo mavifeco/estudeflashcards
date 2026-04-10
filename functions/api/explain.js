@@ -29,6 +29,7 @@ import { runStage } from "../_lib/model-orchestrator.js";
 // múltiplos blocos de código e formatação inesperada do modelo
 // ── Prompts ───────────────────────────────────────────────────────────────────
 const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.).";
+const DS_CHAT = "deepseek-chat";
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
@@ -98,45 +99,78 @@ DISPOSITIVOS:
 ${text}`;
 };
 
-// ── Contexto dinâmico por ramo ────────────────────────────────────────────────
+// ── Contexto dinâmico por ramo (prompt geral + módulos específicos) ───────────
+const PROMPT_BASE_UNIVERSAL = [
+  "- Use linguagem técnica, sóbria e objetiva, sempre ancorada na literalidade útil do dispositivo.",
+  "- Evite doutrina aberta, histórico legislativo e comparações não pedidas pelo texto.",
+  "- Não crie elementos que não estejam no dispositivo (ou que não sejam inferência jurídica mínima e inevitável).",
+  "- Se houver incerteza sobre jurisprudência específica, prefira retornar null no campo jurisprudencia.",
+];
+
 const CONTEXTO_RAMO = {
-  penal: `
-    - Foque restritamente na conduta, na hipótese normativa e no objeto material.
-    - PROIBIDO usar boilerplate penal (como "ação penal pública", "admite tentativa", "sujeito ativo", "sujeito passivo", "bem jurídico protegido", "crime impossível") a menos que ESSES TERMOS estejam explicitamente no texto ou sejam o núcleo indispensável para entender o dispositivo isolado.
-    - É estritamente proibido extrapolar para continuidade delitiva, concurso de crimes ou causas de aumento não expressas no trecho exato julgado.
-    - Extraia a pena apenas para o campo separado.`,
-
-  constitucional: `
-    - NÃO existe "pena" neste contexto. Omita qualquer referência.
-    - Foque expressamente no princípio, regra ou garantia definidos pelo texto.
-    - Não insira reflexões filosóficas. Explique apenas a carga normativa (como se aplica, o que protege, a quem se destina).`,
-
-  tributário: `
-    - NÃO existe "pena criminal" neste contexto.
-    - Identifique restritamente: hipótese de incidência, base de cálculo, obrigações ou sujeitos definidos no texto.
-    - Evite discussões teóricas profundas sobre as espécies tributárias salvo se o dispositivo for puramente conceitual.`,
-
-  trabalhista: `
-    - NÃO existe "pena privativa de liberdade".
-    - Resuma-se a explicar qual é o direito, a verba, o prazo ou a obrigação em questão.`,
-
-  civil: `
-    - NÃO existe "pena" neste contexto.
-    - Limite-se aos requisitos, prazo ou efeitos patrimoniais/pessoais diretos do artigo. Evite digressões históricas ou de direito comparado.`,
-
-  administrativo: `
-    - Sanções são administrativas, não penais.
-    - Foco na competência, descrição da infração administrativa ou procedimento abordado.`,
-
-  processual: `
-    - Foco restrito: quem tem legitimidade, qual o prazo, qual o recurso ou efeito processual.
-    - Não desvie para discutir o direito material de fundo.`,
-
-  misto: `
-    - Trate as consequências abordadas restritivamente. Sem digressões teóricas.`,
+  penal: {
+    focus: "Conduta, elemento subjetivo e consequência penal/civil expressa no texto.",
+    guardrails: [
+      "Boilerplate penal é proibido salvo indispensável para entender o dispositivo.",
+      "Não extrapolar para tentativa, concurso de crimes, continuidade delitiva ou causas de aumento não expressas.",
+      "Pena textual deve ficar no campo pena; não repetir no campo explicacao.",
+    ],
+  },
+  constitucional: {
+    focus: "Princípio, garantia e alcance normativo do texto constitucional.",
+    guardrails: [
+      "Não existe pena neste ramo para este pipeline.",
+      "Evitar filosofia constitucional abstrata; focar carga normativa aplicável.",
+    ],
+  },
+  tributário: {
+    focus: "Hipótese de incidência, base de cálculo, sujeito e obrigação definida.",
+    guardrails: [
+      "Não inserir pena criminal.",
+      "Evitar taxonomia teórica longa de espécies tributárias se não estiver no texto.",
+    ],
+  },
+  trabalhista: {
+    focus: "Direito, verba, prazo, dever e efeito prático imediato.",
+    guardrails: [
+      "Não inserir pena privativa de liberdade.",
+      "Focar aplicação prática da regra no contrato/trabalho.",
+    ],
+  },
+  civil: {
+    focus: "Requisitos legais, efeitos patrimoniais/pessoais e consequências diretas.",
+    guardrails: [
+      "Não inserir pena criminal.",
+      "Evitar digressões históricas e comparadas.",
+    ],
+  },
+  administrativo: {
+    focus: "Competência, procedimento, conduta administrativa e sanções administrativas/civis.",
+    guardrails: [
+      "Não confundir ilícito administrativo com tipo penal sem base textual expressa.",
+      "Manter aderência aos elementos do dispositivo.",
+    ],
+  },
+  processual: {
+    focus: "Legitimidade, prazo, competência, recurso e efeito processual.",
+    guardrails: [
+      "Não discutir mérito material além do que o texto processual impõe.",
+    ],
+  },
+  misto: {
+    focus: "Consequências e estrutura normativa restrita ao dispositivo.",
+    guardrails: [
+      "Sem digressões teóricas extensas.",
+    ],
+  },
 };
 
-const getContextoRamo = (ramo) => CONTEXTO_RAMO[ramo] || CONTEXTO_RAMO.misto;
+const getContextoRamo = (ramo) => {
+  const def = CONTEXTO_RAMO[ramo] || CONTEXTO_RAMO.misto;
+  const base = PROMPT_BASE_UNIVERSAL.map((l) => `- ${l.replace(/^- /, "")}`).join("\n");
+  const guard = (def.guardrails || []).map((g) => `- ${g}`).join("\n");
+  return `\nBASE GERAL:\n${base}\n\nFOCO DO RAMO:\n- ${def.focus}\n\nGUARDRAILS DO RAMO:\n${guard}\n`;
+};
 
 const normalizeRamoInput = (value) => {
   const txt = (value || "").toLowerCase();
@@ -206,7 +240,8 @@ const mergeValidatePrompt = (items, cls = {}) => {
     return `--- Dispositivo ${i + 1} ---
 DISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}
 EXPLICAÇÃO A (Gemini): ${it.explicacaoA || "(não disponível)"}
-EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}`;
+EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}
+EXPLICAÇÃO C (Paralela): ${it.explicacaoC || "(não disponível)"}`;
   }).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nCONTEXTO DO RAMO (${cls.ramo.toUpperCase()}):${contextoRamo}\n` : "";
@@ -214,19 +249,19 @@ EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}`;
     ? `- Extraia a descrição da pena (quando houver previsão expressa no dispositivo) e retorne-a como string no campo "pena". Se não houver pena, retorne null.`
     : `- O campo "pena" deve ser SEMPRE null neste ramo — não existe pena privativa de liberdade ou multa penal aplicável.`;
 
-  return `Você receberá dispositivos legais, cada um com DUAS explicações independentes (A e B) geradas por modelos diferentes.
+  return `Você receberá dispositivos legais, cada um com TRÊS explicações independentes (A, B e C) geradas por modelos diferentes.
 
 Para CADA dispositivo, gere um único objeto final com os campos obrigatórios indicados abaixo.
 ${ramoSection}
 REGRA CRÍTICA — O CAMPO "explicacao" É UM TEXTO FINAL PARA O LEITOR:
-- NUNCA mencione "Explicação A", "Explicação B", "o modelo anterior", "Gemini", "Mistral" ou qualquer fonte.
-- NUNCA inclua comparações entre fontes: frases como "A incorretamente...", "B omitiu...", "diferentemente de A..." são proibidas.
+- NUNCA mencione "Explicação A", "Explicação B", "Explicação C", "o modelo anterior", "Gemini", "Mistral" ou qualquer fonte.
+- NUNCA inclua comparações entre fontes: frases como "A incorretamente...", "B omitiu...", "C divergiu..." ou "diferentemente de A..." são proibidas.
 - NUNCA exponha seu raciocínio de validação, processo de fusão ou meta-comentários sobre as explicações recebidas.
-- Se B estava errado, simplesmente escreva a versão correta — sem mencionar o erro de B.
+- Se alguma explicação estiver errada, simplesmente escreva a versão correta — sem mencionar o erro da fonte.
 - Imagine que o leitor nunca viu as explicações A e B. O texto deve ser autocontido e direto.
 
 REGRAS GERAIS DE FUSÃO:
-- Combine o melhor das duas explicações: preserve detalhes corretos de A e B; corrija erros factuais ou jurídicos silenciosamente.
+- Combine o melhor das três explicações (A, B e C): preserve detalhes corretos; corrija erros factuais ou jurídicos silenciosamente.
 - NÃO resuma nem encurte: a explicação final deve ser tão completa ou mais completa que as originais.
 - Quando o dispositivo contém itens enumerados (incisos, alíneas, parágrafos), a explicação final DEVE definir e explicar CADA item individualmente. Se uma das explicações omitiu algum item, complete com base no texto legal e seu conhecimento jurídico.
 
@@ -324,14 +359,33 @@ ${text}`;
 
 // ── API wrappers orquestrados por functions/_lib/model-orchestrator.js ──
 // ── Merge helpers ─────────────────────────────────────────────────────────────
-const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
+const pickExplanationText = (obj) => {
+  if (!obj || typeof obj !== "object") return "";
+  const candidates = [
+    obj.explicacao,
+    obj.explanation,
+    obj.texto,
+    obj.text,
+    obj.resumo,
+    obj.conteudo,
+    obj.content,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim().length > 0) return c.trim();
+  }
+  return "";
+};
+
+const buildParallelInput = (qwenArr, geminiArr, mistralArr, thirdArr) => {
   return qwenArr.map((qItem, idx) => {
     const gItem = idx < geminiArr.length ? geminiArr[idx] : null;
     const mItem = idx < mistralArr.length ? mistralArr[idx] : null;
+    const cItem = idx < thirdArr.length ? thirdArr[idx] : null;
     return {
       dispositivo: qItem.dispositivo,
-      explicacaoA: gItem?.explicacao || "",
-      explicacaoB: mItem?.explicacao || "",
+      explicacaoA: pickExplanationText(gItem),
+      explicacaoB: pickExplanationText(mItem),
+      explicacaoC: pickExplanationText(cItem),
       exemplos: Array.isArray(qItem.exemplos) ? qItem.exemplos : [],
       fundamentacao: qItem.fundamentacao,
       // Pena determinística da segmentação (prioridade sobre IA)
@@ -340,22 +394,88 @@ const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
   });
 };
 
-const applyMergeValidation = (dualInput, valArr) => {
-  return dualInput.map((item, idx) => {
+const splitIntoBlocks = (text) => {
+  if (typeof text !== "string") return [];
+  return text.split(/\n\s*\n/g).map(b => b.trim()).filter(Boolean);
+};
+
+const forceFourBlocks = (text) => {
+  const blocks = splitIntoBlocks(text);
+  if (blocks.length === 4) return blocks.join("\n\n");
+  const compact = String(text || "").replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  const sentences = compact.split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (sentences.length < 4) return compact;
+  const chunkSize = Math.ceil(sentences.length / 4);
+  const rebuilt = [];
+  for (let i = 0; i < 4; i += 1) {
+    const seg = sentences.slice(i * chunkSize, (i + 1) * chunkSize).join(" ").trim();
+    if (seg) rebuilt.push(seg);
+  }
+  return rebuilt.join("\n\n");
+};
+
+const detectContradictions = (dispositivo, explicacao) => {
+  const d = String(dispositivo || "").toLowerCase();
+  const e = String(explicacao || "").toLowerCase();
+  const contradictions = [];
+  if (d.includes("constitui crime") && e.includes("infração administrativa")) {
+    contradictions.push("crime_vs_infracao_administrativa");
+  }
+  if (d.includes("sabe inocente") && e.includes("sem necessidade de dolo")) {
+    contradictions.push("dolo_required_but_denied");
+  }
+  return contradictions;
+};
+
+const scoreExplanationCandidate = (dispositivo, text) => {
+  if (!text || !text.trim()) return { score: -100, contradictions: [], blocks: 0 };
+  const contradictions = detectContradictions(dispositivo, text);
+  const blocks = splitIntoBlocks(text).length;
+  let score = 0;
+  if (blocks === 4) score += 3;
+  else if (blocks >= 3) score += 1;
+  score -= contradictions.length * 8;
+  score += Math.min(text.length / 600, 1);
+  return { score, contradictions, blocks };
+};
+
+const applyMergeValidation = (parallelInput, valArr) => {
+  return parallelInput.map((item, idx) => {
     const v = idx < valArr.length ? valArr[idx] : null;
+    const auditText = pickExplanationText(v);
+    const candidates = [
+      { source: "audit", text: auditText },
+      { source: "A", text: item.explicacaoA || "" },
+      { source: "B", text: item.explicacaoB || "" },
+      { source: "C", text: item.explicacaoC || "" },
+    ].map((c) => ({ ...c, metrics: scoreExplanationCandidate(item.dispositivo, c.text) }));
+    candidates.sort((a, b) => b.metrics.score - a.metrics.score);
+    const best = candidates[0];
+    const fusedText = forceFourBlocks(best?.text || "");
+
     // Pena determinística tem prioridade absoluta sobre o que a IA retornou
     const aiPena = v?.pena ?? null;
     const deterministicPena = item._resolvedPenalty || null;
     const finalPena = deterministicPena || aiPena;
     return {
       dispositivo: item.dispositivo,
-      explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || "",
+      explicacao: fusedText || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
       jurisprudencia: v?.jurisprudencia && v.jurisprudencia !== "null" ? v.jurisprudencia : null,
       pena: finalPena,
       fundamentacao: v?.fundamentacao || item.fundamentacao || "",
+      _mergeDebug: {
+        chosenSource: best?.source || "none",
+        candidates: candidates.map((c) => ({
+          source: c.source,
+          score: c.metrics.score,
+          blocks: c.metrics.blocks,
+          contradictions: c.metrics.contradictions,
+        })),
+      },
     };
   });
 };
@@ -373,7 +493,7 @@ const normalizeFullResult = (arr) => arr.map(item => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  HANDLER — SSE Streaming Pipeline (3 chamadas)
+//  HANDLER — SSE Streaming Pipeline (3 explicações paralelas + análise final)
 // ══════════════════════════════════════════════════════════════════════════════
 
 export async function onRequestPost(context) {
@@ -382,7 +502,7 @@ export async function onRequestPost(context) {
   let rateLimitHeaders = {};
   let rateLimitTelemetry = null;
   let keyType = "free";
-  const requestState = { stageBlacklist: {}, explanationAFamily: "", examplesFailures: 0 };
+  const requestState = { stageBlacklist: {}, explanationAFamily: "", explanationFamiliesUsed: new Set(), examplesFailures: 0 };
   try {
     const userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -517,10 +637,12 @@ export async function onRequestPost(context) {
       }
     };
 
-    // ── Pipeline (runs via waitUntil, writes SSE events) ─────────────────────
+    // ── Pipeline (writes SSE events directly to stream writer) ────────────────
     const isDev = keyType === "dev";
-    context.waitUntil((async () => {
+    let streamDoneSent = false;
+    const pipelinePromise = (async () => {
       const logs = [];
+      let streamEndReason = "unknown";
 
       const queueMetric = (status, details = {}) => {
         const providerFinal = details.providerFinal
@@ -549,6 +671,7 @@ export async function onRequestPost(context) {
         await sendEvent({ progress: 5, message: "Iniciando análise dos dispositivos..." });
 
         let result = [];
+        const devDebug = isDev ? { parallel: {}, audit: {}, merge: {} } : null;
 
         try {
           const ramoNormalizado = normalizeRamoInput(materiaFornecida);
@@ -580,12 +703,14 @@ export async function onRequestPost(context) {
 
           if (qwenArr.length === 0) {
             console.log("[explain] Qwen retornou 0 dispositivos");
+            streamEndReason = "empty_result";
             queueMetric("error", {
               errorCode: "empty_result",
               errorMessage: "Nenhum dispositivo identificado",
             });
             await sendEvent({ progress: 100, message: "Nenhum dispositivo encontrado.", result: [] });
             await writer.write(encoder.encode("data: [DONE]\n\n"));
+            streamDoneSent = true;
             await writer.close();
             return;
           }
@@ -616,47 +741,80 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 30, message: `${segmentedArr.length} dispositivos autônomos identificados, gerando explicações...` });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 2 — PARALELA: Gemini + Mistral (duas explicações)
+          //  CHAMADA 2 — PARALELA: três explicações em paralelo (A, B, C)
           // ══════════════════════════════════════════════════════════════════
           const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(segmentedArr, cls) }];
 
-          const [resGemini, resMistral] = await Promise.allSettled([
-            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
-            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, { requiresJson: true }),
+          const [resGemini, resMistral, resThird] = await Promise.allSettled([
+            runStage("explanationA", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              preferredProviders: ["gemini", "openrouter", "groq", "deepseek", "mistral"],
+            }),
+            runStage("explanationB", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              disallowedProviders: ["gemini"],
+              preferredProviders: ["groq", "openrouter", "mistral", "deepseek"],
+            }),
+            runStage("explanationC", explicacaoMsgs, context.env, logs, requestState, {
+              requiresJson: true,
+              disallowedProviders: ["gemini"],
+              preferredProviders: ["openrouter", "mistral", "groq", "deepseek"],
+            }),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
           const mistralArr = resMistral.status === "fulfilled" ? resMistral.value : [];
-
-          console.log(`[explain] Explicação A (Gemini): ${resGemini.status} (${geminiArr.length})`);
-          console.log(`[explain] Explicação B (Mistral): ${resMistral.status} (${mistralArr.length})`);
-
-          // Se ambas falharam, lança erro para cair no fallback total
-          if (geminiArr.length === 0 && mistralArr.length === 0) {
-            throw new Error("Ambas explicações (Gemini + Mistral) falharam");
+          const thirdArr   = resThird.status === "fulfilled"   ? resThird.value   : [];
+          if (devDebug) {
+            devDebug.parallel.raw = {
+              explanationA: geminiArr,
+              explanationB: mistralArr,
+              explanationC: thirdArr,
+            };
           }
 
-          const dualInput = buildDualInput(segmentedArr, geminiArr, mistralArr);
+          console.log(`[explain] Explicação A: ${resGemini.status} (${geminiArr.length})`);
+          console.log(`[explain] Explicação B: ${resMistral.status} (${mistralArr.length})`);
+          console.log(`[explain] Explicação C: ${resThird.status} (${thirdArr.length})`);
 
-          await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
+          // Se todas falharam, lança erro para cair no fallback total
+          if (geminiArr.length === 0 && mistralArr.length === 0 && thirdArr.length === 0) {
+            throw new Error("Todas as explicações paralelas falharam");
+          }
+
+          const parallelInput = buildParallelInput(segmentedArr, geminiArr, mistralArr, thirdArr);
+          if (devDebug) devDebug.parallel.input = parallelInput;
+          const parallelWithText = parallelInput.filter((it) => (it.explicacaoA || it.explicacaoB || it.explicacaoC).trim().length > 0);
+          if (parallelWithText.length === 0) {
+            throw new Error("Explicações paralelas retornaram sem campo de explicação utilizável");
+          }
+
+          await sendEvent({ progress: 55, message: "Três explicações geradas, iniciando fusão e validação..." });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 3 — DeepSeek Reasoner: fusão + validação + jurisprudência
+          //  CHAMADA 3 — Audit validator: fusão + validação + jurisprudência
           // ══════════════════════════════════════════════════════════════════
-          const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
+          const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(parallelInput, cls) }];
           try {
             const valArr = await runStage("audit", valMsgs, context.env, logs, requestState, { requiresJson: true });
-            result = applyMergeValidation(dualInput, valArr);
-          } catch (fusionErr) {
+            if (devDebug) devDebug.audit.output = valArr;
+            result = applyMergeValidation(parallelInput, valArr);
+          } catch {
             console.log(`[explain] Todas fusões falharam, usando melhor explicação disponível`);
             if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
-            result = dualInput.map(d => ({
+            result = parallelInput.map(d => ({
               dispositivo: d.dispositivo,
-              explicacao: d.explicacaoA || d.explicacaoB || "",
+              explicacao: d.explicacaoA || d.explicacaoB || d.explicacaoC || "",
               exemplos: d.exemplos,
               jurisprudencia: null,
               pena: d._resolvedPenalty || null,
               fundamentacao: d.fundamentacao,
+            }));
+          }
+          if (devDebug) {
+            devDebug.merge.decisions = result.map((r) => ({
+              dispositivoPreview: (r.dispositivo || "").slice(0, 120),
+              merge: r._mergeDebug || null,
             }));
           }
 
@@ -674,10 +832,18 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════
           //  HIGIENIZAÇÃO FORTE DA EXPLICAÇÃO
           // ══════════════════════════════════════════════════════════════════
-          result = result.map(it => ({
-            ...it,
-            explicacao: sanitizeExplanationText(it.explicacao, it.dispositivo, cls.ramo)
-          }));
+          result = result.map((it) => {
+            const original = typeof it.explicacao === "string" ? it.explicacao : "";
+            const sanitized = sanitizeExplanationText(original, it.dispositivo, cls.ramo);
+            const hasSanitizedContent = typeof sanitized === "string" && sanitized.trim().length > 0;
+            return {
+              ...it,
+              // Fail-safe: nunca devolve explicação vazia por excesso de sanitização.
+              explicacao: hasSanitizedContent ? sanitized : original,
+            };
+          });
+          // Campo interno de depuração não deve ir para o payload final
+          result = result.map(({ _mergeDebug, ...rest }) => rest);
           console.log(`[explain] Explicações higienizadas (sanitizer aplicado)`);
 
           // ══════════════════════════════════════════════════════════════════
@@ -763,11 +929,17 @@ export async function onRequestPost(context) {
         // ── Resultado final ───────────────────────────────────────────────
         const finalEvt = { progress: 100, message: "Concluído", result };
         queueMetric("success");
-        if (isDev) finalEvt.logs = logs;
+        if (isDev) {
+          finalEvt.logs = logs;
+          finalEvt.debug = devDebug;
+        }
         await sendEvent(finalEvt);
         await writer.write(encoder.encode("data: [DONE]\n\n"));
+        streamDoneSent = true;
+        streamEndReason = "success";
 
       } catch (fatalErr) {
+        streamEndReason = "fatal_error";
         console.error("[explain] Erro fatal no pipeline:", fatalErr);
         queueMetric("error", {
           errorCode: "pipeline_error",
@@ -776,11 +948,29 @@ export async function onRequestPost(context) {
         captureException(context, trace, fatalErr, { stage: "explain-sse-pipeline" });
         logRequest(trace, 500, fatalErr, { stage: "explain-sse-pipeline" });
         try { await sendEvent({ error: fatalErr.message || "Erro interno." }); } catch { /* stream closed */ }
+        if (!streamDoneSent) {
+          try {
+            await writer.write(encoder.encode("data: [DONE]\n\n"));
+            streamDoneSent = true;
+          } catch {
+            // stream já fechada/abortada
+          }
+        }
       } finally {
         keepaliveActive = false;
+        logs.push({
+          stage: "sse",
+          provider: "stream",
+          model: "lifecycle",
+          ok: streamEndReason === "success",
+          reason: streamEndReason,
+          doneSent: streamDoneSent,
+          ts: Date.now(),
+        });
         try { await writer.close(); } catch { /* already closed */ }
       }
-    })());
+    })();
+    pipelinePromise.catch(() => {});
 
     logRequest(trace, 200, null, {
       transport: "sse",
