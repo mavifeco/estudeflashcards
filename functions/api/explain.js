@@ -538,9 +538,10 @@ export async function onRequestPost(context) {
       }
     };
 
-    // ── Pipeline (runs via waitUntil, writes SSE events) ─────────────────────
+    // ── Pipeline (writes SSE events directly to stream writer) ────────────────
     const isDev = keyType === "dev";
-    context.waitUntil((async () => {
+    let streamDoneSent = false;
+    const pipelinePromise = (async () => {
       const logs = [];
 
       const queueMetric = (status, details = {}) => {
@@ -607,6 +608,7 @@ export async function onRequestPost(context) {
             });
             await sendEvent({ progress: 100, message: "Nenhum dispositivo encontrado.", result: [] });
             await writer.write(encoder.encode("data: [DONE]\n\n"));
+            streamDoneSent = true;
             await writer.close();
             return;
           }
@@ -811,6 +813,7 @@ export async function onRequestPost(context) {
         if (isDev) finalEvt.logs = logs;
         await sendEvent(finalEvt);
         await writer.write(encoder.encode("data: [DONE]\n\n"));
+        streamDoneSent = true;
 
       } catch (fatalErr) {
         console.error("[explain] Erro fatal no pipeline:", fatalErr);
@@ -821,11 +824,20 @@ export async function onRequestPost(context) {
         captureException(context, trace, fatalErr, { stage: "explain-sse-pipeline" });
         logRequest(trace, 500, fatalErr, { stage: "explain-sse-pipeline" });
         try { await sendEvent({ error: fatalErr.message || "Erro interno." }); } catch { /* stream closed */ }
+        if (!streamDoneSent) {
+          try {
+            await writer.write(encoder.encode("data: [DONE]\n\n"));
+            streamDoneSent = true;
+          } catch {
+            // stream já fechada/abortada
+          }
+        }
       } finally {
         keepaliveActive = false;
         try { await writer.close(); } catch { /* already closed */ }
       }
-    })());
+    })();
+    pipelinePromise.catch(() => {});
 
     logRequest(trace, 200, null, {
       transport: "sse",

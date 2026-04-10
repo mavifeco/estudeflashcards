@@ -3116,7 +3116,11 @@ export default function App() {
     setLsProgress(0); setLsProgressMsg("");
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 300000);
+    let explainTimedOut = false;
+    const timer = setTimeout(() => {
+      explainTimedOut = true;
+      ctrl.abort();
+    }, 300000);
 
     try {
       let res;
@@ -3164,7 +3168,21 @@ export default function App() {
         let streamDone = false;
 
         while (!streamDone) {
-          const { done, value } = await reader.read();
+          let chunk;
+          try {
+            chunk = await reader.read();
+          } catch (readErr) {
+            const rawMsg = String(readErr?.message || readErr || "");
+            const lower = rawMsg.toLowerCase();
+            if (explainTimedOut) {
+              throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
+            }
+            if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
+              throw new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
+            }
+            throw readErr;
+          }
+          const { done, value } = chunk;
           if (done) break;
 
           buffer += decoder.decode(value, { stream: true });
