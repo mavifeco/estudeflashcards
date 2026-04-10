@@ -326,6 +326,23 @@ ${text}`;
 
 // ── API wrappers orquestrados por functions/_lib/model-orchestrator.js ──
 // ── Merge helpers ─────────────────────────────────────────────────────────────
+const pickExplanationText = (obj) => {
+  if (!obj || typeof obj !== "object") return "";
+  const candidates = [
+    obj.explicacao,
+    obj.explanation,
+    obj.texto,
+    obj.text,
+    obj.resumo,
+    obj.conteudo,
+    obj.content,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim().length > 0) return c.trim();
+  }
+  return "";
+};
+
 const buildParallelInput = (qwenArr, geminiArr, mistralArr, thirdArr) => {
   return qwenArr.map((qItem, idx) => {
     const gItem = idx < geminiArr.length ? geminiArr[idx] : null;
@@ -333,9 +350,9 @@ const buildParallelInput = (qwenArr, geminiArr, mistralArr, thirdArr) => {
     const cItem = idx < thirdArr.length ? thirdArr[idx] : null;
     return {
       dispositivo: qItem.dispositivo,
-      explicacaoA: gItem?.explicacao || "",
-      explicacaoB: mItem?.explicacao || "",
-      explicacaoC: cItem?.explicacao || "",
+      explicacaoA: pickExplanationText(gItem),
+      explicacaoB: pickExplanationText(mItem),
+      explicacaoC: pickExplanationText(cItem),
       exemplos: Array.isArray(qItem.exemplos) ? qItem.exemplos : [],
       fundamentacao: qItem.fundamentacao,
       // Pena determinística da segmentação (prioridade sobre IA)
@@ -353,7 +370,7 @@ const applyMergeValidation = (parallelInput, valArr) => {
     const finalPena = deterministicPena || aiPena;
     return {
       dispositivo: item.dispositivo,
-      explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
+      explicacao: pickExplanationText(v) || item.explicacaoA || item.explicacaoB || item.explicacaoC || "",
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
@@ -644,6 +661,10 @@ export async function onRequestPost(context) {
           }
 
           const parallelInput = buildParallelInput(segmentedArr, geminiArr, mistralArr, thirdArr);
+          const parallelWithText = parallelInput.filter((it) => (it.explicacaoA || it.explicacaoB || it.explicacaoC).trim().length > 0);
+          if (parallelWithText.length === 0) {
+            throw new Error("Explicações paralelas retornaram sem campo de explicação utilizável");
+          }
 
           await sendEvent({ progress: 55, message: "Três explicações geradas, iniciando fusão e validação..." });
 
