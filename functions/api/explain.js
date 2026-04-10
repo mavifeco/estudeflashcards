@@ -543,6 +543,7 @@ export async function onRequestPost(context) {
     let streamDoneSent = false;
     const pipelinePromise = (async () => {
       const logs = [];
+      let streamEndReason = "unknown";
 
       const queueMetric = (status, details = {}) => {
         const providerFinal = details.providerFinal
@@ -602,6 +603,7 @@ export async function onRequestPost(context) {
 
           if (qwenArr.length === 0) {
             console.log("[explain] Qwen retornou 0 dispositivos");
+            streamEndReason = "empty_result";
             queueMetric("error", {
               errorCode: "empty_result",
               errorMessage: "Nenhum dispositivo identificado",
@@ -814,8 +816,10 @@ export async function onRequestPost(context) {
         await sendEvent(finalEvt);
         await writer.write(encoder.encode("data: [DONE]\n\n"));
         streamDoneSent = true;
+        streamEndReason = "success";
 
       } catch (fatalErr) {
+        streamEndReason = "fatal_error";
         console.error("[explain] Erro fatal no pipeline:", fatalErr);
         queueMetric("error", {
           errorCode: "pipeline_error",
@@ -834,6 +838,15 @@ export async function onRequestPost(context) {
         }
       } finally {
         keepaliveActive = false;
+        logs.push({
+          stage: "sse",
+          provider: "stream",
+          model: "lifecycle",
+          ok: streamEndReason === "success",
+          reason: streamEndReason,
+          doneSent: streamDoneSent,
+          ts: Date.now(),
+        });
         try { await writer.close(); } catch { /* already closed */ }
       }
     })();

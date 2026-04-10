@@ -3114,131 +3114,144 @@ export default function App() {
     if (!lsInput.trim() || !lsRamo.trim() || lsLoading) return;
     setLsLoading(true); setLsStatus(null); setLsResult(null); setLsGenStatus(null);
     setLsProgress(0); setLsProgressMsg("");
+    const MAX_ATTEMPTS = 2;
+    let finalError = null;
 
-    const ctrl = new AbortController();
-    let explainTimedOut = false;
-    const timer = setTimeout(() => {
-      explainTimedOut = true;
-      ctrl.abort();
-    }, 300000);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const ctrl = new AbortController();
+      let explainTimedOut = false;
+      const timer = setTimeout(() => {
+        explainTimedOut = true;
+        ctrl.abort();
+      }, 300000);
 
-    try {
-      let res;
       try {
-        res = await fetch("/api/explain", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-          },
-          body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
-        });
+        let res;
+        try {
+          res = await fetch("/api/explain", {
+            method: "POST",
+            signal: ctrl.signal,
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            },
+            body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
+          });
+        } catch (err) {
+          if (err.name === "AbortError") throw new Error("timeout_explain");
+          throw err;
+        }
+
+        if (!res.ok) {
+          let errData;
+          try { errData = await res.json(); } catch { errData = {}; }
+          if (res.status === 429 && errData.limitReached) {
+            setLsStatus({ type: "err", msg: errData.error });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+          if (res.status === 401) {
+            setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+          throw new Error(errData.error || `Erro na API: ${res.status}`);
+        }
+
+        const contentType = res.headers.get("content-type") || "";
+
+        if (contentType.includes("text/event-stream")) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let streamDone = false;
+
+          while (!streamDone) {
+            let chunk;
+            try {
+              chunk = await reader.read();
+            } catch (readErr) {
+              const rawMsg = String(readErr?.message || readErr || "");
+              const lower = rawMsg.toLowerCase();
+              if (explainTimedOut) throw new Error("timeout_explain");
+              if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
+                throw new Error("stream_interrupted");
+              }
+              throw readErr;
+            }
+            const { done, value } = chunk;
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              const payload = line.slice(6).trim();
+              if (payload === "[DONE]") { streamDone = true; break; }
+
+              try {
+                const evt = JSON.parse(payload);
+                if (evt.error) throw new Error(evt.error);
+
+                if (evt.progress !== undefined) {
+                  setLsProgress(evt.progress);
+                  if (evt.message) setLsProgressMsg(evt.message);
+                }
+
+                if (evt.result) {
+                  setLsResult(evt.result.map((item) => ({ id: item.id || mkId(), ...item })));
+                  if (evt.result.length > 0) setGenUsedToday(prev => prev + 1);
+                  setLsStatus({ type: "ok", count: evt.result.length });
+                  if (evt.logs) setDevLogs({ endpoint: "explain", logs: evt.logs, ts: Date.now() });
+                }
+              } catch (parseErr) {
+                if (parseErr.message && !parseErr.message.includes("JSON")) throw parseErr;
+              }
+            }
+          }
+        } else {
+          setGenUsedToday(prev => prev + 1);
+          let parsed;
+          try { parsed = await res.json(); } catch { throw new Error("Resposta inválida da IA. Tente novamente."); }
+
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
+            setLsLoading(false);
+            clearTimeout(timer);
+            return;
+          }
+
+          setLsResult(parsed.map((item) => ({ id: item.id || mkId(), ...item })));
+          setLsStatus({ type: "ok", count: parsed.length });
+        }
+
+        clearTimeout(timer);
+        finalError = null;
+        break;
       } catch (err) {
         clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
-        throw err;
+        const msg = String(err?.message || "");
+        const isRetryableInterruption = msg === "stream_interrupted";
+
+        if (isRetryableInterruption && attempt < MAX_ATTEMPTS) {
+          setLsStatus({ type: "loading", msg: "Conexão instável detectada. Tentando novamente..." });
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          continue;
+        }
+
+        if (msg === "timeout_explain") finalError = new Error("Tempo limite (3min). Tente com menos dispositivos.");
+        else if (msg === "stream_interrupted") finalError = new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
+        else finalError = err;
+        break;
       }
-
-      if (!res.ok) {
-        clearTimeout(timer);
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setLsStatus({ type: "err", msg: errData.error });
-          setLsLoading(false);
-          return;
-        }
-        if (res.status === 401) {
-          setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
-          setLsLoading(false);
-          return;
-        }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
-
-      const contentType = res.headers.get("content-type") || "";
-
-      if (contentType.includes("text/event-stream")) {
-        // ── SSE streaming ──
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let streamDone = false;
-
-        while (!streamDone) {
-          let chunk;
-          try {
-            chunk = await reader.read();
-          } catch (readErr) {
-            const rawMsg = String(readErr?.message || readErr || "");
-            const lower = rawMsg.toLowerCase();
-            if (explainTimedOut) {
-              throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
-            }
-            if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
-              throw new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
-            }
-            throw readErr;
-          }
-          const { done, value } = chunk;
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const payload = line.slice(6).trim();
-            if (payload === "[DONE]") { streamDone = true; break; }
-
-            try {
-              const evt = JSON.parse(payload);
-
-              if (evt.error) throw new Error(evt.error);
-
-              if (evt.progress !== undefined) {
-                setLsProgress(evt.progress);
-                if (evt.message) setLsProgressMsg(evt.message);
-              }
-
-              // Partial updates: keep progress bar moving but don't render incomplete results
-              // Results only shown when evt.result arrives (fully complete)
-
-              if (evt.result) {
-                setLsResult(evt.result.map((item) => ({ id: item.id || mkId(), ...item })));
-                if (evt.result.length > 0) setGenUsedToday(prev => prev + 1);
-                setLsStatus({ type: "ok", count: evt.result.length });
-                if (evt.logs) setDevLogs({ endpoint: "explain", logs: evt.logs, ts: Date.now() });
-              }
-            } catch (parseErr) {
-              if (parseErr.message && !parseErr.message.includes("JSON")) throw parseErr;
-            }
-          }
-        }
-        clearTimeout(timer);
-      } else {
-        // ── Fallback JSON (legacy) ──
-        clearTimeout(timer);
-        setGenUsedToday(prev => prev + 1);
-        let parsed;
-        try { parsed = await res.json(); } catch { throw new Error("Resposta inválida da IA. Tente novamente."); }
-
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-          setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
-          setLsLoading(false);
-          return;
-        }
-
-        setLsResult(parsed.map((item) => ({ id: item.id || mkId(), ...item })));
-        setLsStatus({ type: "ok", count: parsed.length });
-      }
-    } catch (err) {
-      clearTimeout(timer);
-      setLsStatus({ type: "err", msg: err.message || "Erro ao explicar." });
     }
+
+    if (finalError) setLsStatus({ type: "err", msg: finalError.message || "Erro ao explicar." });
     setLsLoading(false);
     setLsProgress(0);
     setLsProgressMsg("");
