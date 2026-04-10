@@ -33,6 +33,17 @@ Backend:
 IA:
 1. Geração de cards em /api/generate.
 2. Explicação de Lei Seca em /api/explain (SSE + pipeline multi-modelo).
+3. Diagrama visual do pipeline em docs/explain-pipeline-diagram.html.
+
+## 1.1) Diagrama de Chamadas do Explain
+
+Arquivo recomendado para manter o diagrama técnico:
+1. docs/explain-pipeline-diagram.html
+
+Motivo:
+1. Mantém o README-DEV legível (sem bloco gigante de HTML/CSS inline).
+2. Permite evoluir visualmente o fluxo sem poluir documentação textual.
+3. Facilita revisão de arquitetura em PRs.
 
 ## 2) Fluxo de Acesso por Tipo de Usuario
 
