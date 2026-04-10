@@ -3115,15 +3115,27 @@ export default function App() {
     setLsLoading(true); setLsStatus(null); setLsResult(null); setLsGenStatus(null);
     setLsProgress(0); setLsProgressMsg("");
     const MAX_ATTEMPTS = 2;
+    const HARD_TIMEOUT_MS = 10 * 60 * 1000; // 10 min (limite absoluto)
+    const IDLE_TIMEOUT_MS = 90 * 1000; // 90s sem atividade de stream
     let finalError = null;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       const ctrl = new AbortController();
-      let explainTimedOut = false;
-      const timer = setTimeout(() => {
-        explainTimedOut = true;
+      let hardTimedOut = false;
+      let idleTimedOut = false;
+      let idleTimer = null;
+      const hardTimer = setTimeout(() => {
+        hardTimedOut = true;
         ctrl.abort();
-      }, 300000);
+      }, HARD_TIMEOUT_MS);
+      const touchActivity = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          idleTimedOut = true;
+          ctrl.abort();
+        }, IDLE_TIMEOUT_MS);
+      };
+      touchActivity();
 
       try {
         let res;
@@ -3139,7 +3151,11 @@ export default function App() {
             body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
           });
         } catch (err) {
-          if (err.name === "AbortError") throw new Error("timeout_explain");
+          if (err.name === "AbortError") {
+            if (hardTimedOut) throw new Error("timeout_hard");
+            if (idleTimedOut) throw new Error("timeout_idle");
+            throw new Error("timeout_explain");
+          }
           throw err;
         }
 
@@ -3149,13 +3165,15 @@ export default function App() {
           if (res.status === 429 && errData.limitReached) {
             setLsStatus({ type: "err", msg: errData.error });
             setLsLoading(false);
-            clearTimeout(timer);
+            clearTimeout(hardTimer);
+            if (idleTimer) clearTimeout(idleTimer);
             return;
           }
           if (res.status === 401) {
             setLsStatus({ type: "err", msg: "Sessão expirada. Faça login novamente para usar a explicação." });
             setLsLoading(false);
-            clearTimeout(timer);
+            clearTimeout(hardTimer);
+            if (idleTimer) clearTimeout(idleTimer);
             return;
           }
           throw new Error(errData.error || `Erro na API: ${res.status}`);
@@ -3176,7 +3194,8 @@ export default function App() {
             } catch (readErr) {
               const rawMsg = String(readErr?.message || readErr || "");
               const lower = rawMsg.toLowerCase();
-              if (explainTimedOut) throw new Error("timeout_explain");
+              if (hardTimedOut) throw new Error("timeout_hard");
+              if (idleTimedOut) throw new Error("timeout_idle");
               if (lower.includes("bodystreambuffer was aborted") || lower.includes("stream") || lower.includes("aborted")) {
                 throw new Error("stream_interrupted");
               }
@@ -3184,6 +3203,7 @@ export default function App() {
             }
             const { done, value } = chunk;
             if (done) break;
+            touchActivity();
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split("\n");
@@ -3222,7 +3242,8 @@ export default function App() {
           if (!Array.isArray(parsed) || parsed.length === 0) {
             setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
             setLsLoading(false);
-            clearTimeout(timer);
+            clearTimeout(hardTimer);
+            if (idleTimer) clearTimeout(idleTimer);
             return;
           }
 
@@ -3230,11 +3251,13 @@ export default function App() {
           setLsStatus({ type: "ok", count: parsed.length });
         }
 
-        clearTimeout(timer);
+        clearTimeout(hardTimer);
+        if (idleTimer) clearTimeout(idleTimer);
         finalError = null;
         break;
       } catch (err) {
-        clearTimeout(timer);
+        clearTimeout(hardTimer);
+        if (idleTimer) clearTimeout(idleTimer);
         const msg = String(err?.message || "");
         const isRetryableInterruption = msg === "stream_interrupted";
 
@@ -3244,7 +3267,9 @@ export default function App() {
           continue;
         }
 
-        if (msg === "timeout_explain") finalError = new Error("Tempo limite (3min). Tente com menos dispositivos.");
+        if (msg === "timeout_hard") finalError = new Error("Tempo limite máximo (10min). Tente dividir o texto em partes menores.");
+        else if (msg === "timeout_idle") finalError = new Error("Sem atividade de processamento por 90s. Tente novamente.");
+        else if (msg === "timeout_explain") finalError = new Error("Tempo limite. Tente com menos dispositivos.");
         else if (msg === "stream_interrupted") finalError = new Error("A conexão da explicação foi interrompida. Tente novamente em alguns segundos.");
         else finalError = err;
         break;
