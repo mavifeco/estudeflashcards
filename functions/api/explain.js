@@ -681,10 +681,16 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════
           //  HIGIENIZAÇÃO FORTE DA EXPLICAÇÃO
           // ══════════════════════════════════════════════════════════════════
-          result = result.map(it => ({
-            ...it,
-            explicacao: sanitizeExplanationText(it.explicacao, it.dispositivo, cls.ramo)
-          }));
+          result = result.map((it) => {
+            const original = typeof it.explicacao === "string" ? it.explicacao : "";
+            const sanitized = sanitizeExplanationText(original, it.dispositivo, cls.ramo);
+            const hasSanitizedContent = typeof sanitized === "string" && sanitized.trim().length > 0;
+            return {
+              ...it,
+              // Fail-safe: nunca devolve explicação vazia por excesso de sanitização.
+              explicacao: hasSanitizedContent ? sanitized : original,
+            };
+          });
           console.log(`[explain] Explicações higienizadas (sanitizer aplicado)`);
 
           // ══════════════════════════════════════════════════════════════════
