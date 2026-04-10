@@ -66,6 +66,16 @@ export const STAGE_PIPELINE = {
             { provider: "deepseek", model: "deepseek-chat" }
         ]
     },
+    explanationC: {
+        pool: [
+            { provider: "openrouter", model: "google/gemma-4-31b-it:free" }
+        ],
+        backups: [
+            { provider: "groq", model: "llama-3.3-70b-versatile" },
+            { provider: "mistral", model: "mistral-small-latest" },
+            { provider: "deepseek", model: "deepseek-chat" }
+        ]
+    },
     audit: {
         pool: [
             { provider: "deepseek", model: "deepseek-reasoner" }
@@ -187,7 +197,7 @@ async function triggerApiCall(modelInfo, modelId, apiKey, messages, temp, maxTok
         if (res.status === 400 && String(url).includes("groq.com")) throw new Error("failed_to_generate_json");
         if (!res.ok) {
             let desc = "";
-            try { const errText = await res.text(); desc = errText.substring(0,100); }catch(e){}
+            try { const errText = await res.text(); desc = errText.substring(0,100); } catch { desc = ""; }
             if (res.status >= 500) throw new Error("provider_internal_error");
             throw new Error("HTTP_" + res.status + " " + desc.replace(/\n/g, ' '));
         }
@@ -265,12 +275,16 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             continue;
         }
         
-        if (requestState.explanationAFamily === provider && (stageName === "explanationB")) {
-            // Conta quantas opções restam que não são dessa família para não jogar fora a última opção se precisarmos MUITO
-            const alternatives = order.filter(opt => opt.provider !== requestState.explanationAFamily);
-            if (alternatives.length > 0) {
-                if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
-                continue;
+        const isParallelExplanationStage = stageName === "explanationA" || stageName === "explanationB" || stageName === "explanationC";
+        if (isParallelExplanationStage) {
+            if (!requestState.explanationFamiliesUsed) requestState.explanationFamiliesUsed = new Set();
+            if (requestState.explanationFamiliesUsed.has(provider)) {
+                // Evita usar o mesmo provider em explicações paralelas quando há alternativas viáveis
+                const alternatives = order.filter(opt => opt.provider !== provider);
+                if (alternatives.length > 0) {
+                    if (logs) logs.push({ stage: stageName, provider, model, ok: false, skip: "same_family_already_used_in_parallel_stage", ts: Date.now(), attempt });
+                    continue;
+                }
             }
         }
 
@@ -293,7 +307,10 @@ export async function runStage(stageName, messages, env, logs, requestState, opt
             const maxTokens = options.maxTokens || 5000;
             let result = await triggerApiCall(modelInfo, model, apiKey, messages, temp, maxTokens, requiresJson);
             
-            if (stageName === "explanationA") requestState.explanationAFamily = provider;
+            if (isParallelExplanationStage) {
+                requestState.explanationAFamily = requestState.explanationAFamily || provider;
+                requestState.explanationFamiliesUsed.add(provider);
+            }
             
             if (logs) logs.push({ stage: stageName, provider, model, ok: true, duration: Date.now() - startTs, attempt, ts: Date.now() });
             if (logs) logs.push({ stage: stageName, provider: "stage-summary", model: "summary", ok: true, stageAttempts: attempt, failures: attempt - 1, successAttempt: attempt, ts: Date.now() });
