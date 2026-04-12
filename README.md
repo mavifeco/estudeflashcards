@@ -1,4 +1,7 @@
 # EstudeFlashcards
+<!-- README.md
+	Documento de apresentação do projeto. Cabeçalho adicionado automaticamente.
+-->
 
 Plataforma de estudo jurídico com IA para transformar leitura passiva em revisão ativa, com foco em retenção de longo prazo, rotina diária e ganho real de desempenho em provas.
 

@@ -5,6 +5,29 @@ Gerado em: 2026-04-12
 Este indexador lista arquivos com base no cabeçalho presente em cada módulo e descreve a função exata e a lógica de funcionamento.
 
 ---
+## src (selecionados)
+- Função exata: Componente raiz React — gerencia UI pós-login, estado global, modais e integra hooks de estado.
+- Lógica de funcionamento:
+  - Lazy-load de `LoginScreen` e composição de componentes (ModalBase, FlashCard, CardFormModal).
+  - Importa hooks (`useCards`, `usePersist`, `useStats`, `useStudy`, `useWindowWidth`) e utilitários de `utils/appCore`.
+  - Orquestra persistência, sincronização e handlers de revisão (SRS).
+- Nome: `src/main.jsx`
+- Função exata: Entrada da aplicação — monta React DOM, injeta `GoogleOAuthProvider`, importa estilos principais.
+- Nome: `src/LoginScreen.jsx`
+- Função exata: Tela de login/landing com fluxo OAuth; fornece CTAs, hero e cards de demonstração.
+- Nome: `src/mockAuth.js`
+- Função exata: Mock de fetch para desenvolvimento: retorna respostas simuladas para `/api/auth/login`, `/api/generate` e `/api/explain`.
+- Nome: `src/utils/appCore.js`
+- Função exata: Utilitários de domínio (SRS, cálculo de próxima revisão, parse de cards, store local, helpers de data e theme).
+- `src/hooks/useStudy.js`: Monta fila de estudo (focus queue) priorizando erros e filtros por matéria/subcategoria.
+- `src/hooks/useWindowWidth.js`: Hook utilitário com debounce para largura da janela.
+- `src/.gitignore`: Regras de ignore específicas da pasta `src` (node_modules, .env, dist).
+
+---
+Observações:
+- Esta seção cobre os arquivos textuais presentes em `src`. Arquivos binários (ex: `hero.png`) não foram modificados.
+- Se quiser que eu adicione cabeçalhos inline/more detalhados em arquivos específicos (ex: `App.jsx` ou hooks), diga quais e eu aplico.
+
 
 ## functions/api (selecionados)
 

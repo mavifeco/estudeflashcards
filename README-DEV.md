@@ -1,4 +1,7 @@
 # README-DEV
+<!-- README-DEV
+	Manual técnico-operacional do projeto. Cabeçalho adicionado automaticamente.
+-->
 
 Manual tecnico-operacional completo do projeto.
 

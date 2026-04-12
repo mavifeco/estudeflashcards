@@ -1,3 +1,8 @@
+// vite.config.js
+// Configuração do Vite para build do frontend (React + optimizações).
+// Define chunks, minificador e opções de build para produção.
+// Cabeçalho adicionado automaticamente.
+
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 

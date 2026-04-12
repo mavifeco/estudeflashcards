@@ -1,3 +1,7 @@
+// src/mockAuth.js
+// Mock de autenticação usado em desenvolvimento (DEV only).
+// Intercepta chamadas `fetch` para rotas de API (ex: /api/auth/login, /api/generate, /api/explain)
+// e fornece respostas fake para facilitar testes locais sem backend.
 export function setupMockAuth() {
   const originalFetch = window.fetch
 

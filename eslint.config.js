@@ -1,3 +1,8 @@
+// eslint.config.js
+// Configuração ESLint (flat config) do projeto — define regras, plugins
+// e opções de parser para os arquivos JavaScript/JSX usados pelo frontend.
+// Cabeçalho adicionado automaticamente.
+
 import js from '@eslint/js'
 import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'

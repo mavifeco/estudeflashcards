@@ -1,3 +1,7 @@
+# Project root .gitignore
+# Ignore patterns for repository root (local dev artifacts, builds, logs).
+# Cabeçalho adicionado automaticamente.
+
 # Logs
 logs
 *.log
