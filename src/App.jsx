@@ -4530,7 +4530,21 @@ export default function App() {
                   <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
                     <button onClick={() => setDevLogsExpanded(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.95rem" }} title="Expandir painel">{devLogsExpanded ? "🗗" : "🗖"}</button>
                     <button onClick={() => setDevLogsShowAll(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Mostrar todos os textos">{devLogsShowAll ? "Ocultar textos" : "Mostrar tudo"}</button>
-                    <button onClick={async () => { setAiOpsSummary(null); try { await fetch('/api/metrics/reset', { method: 'POST', credentials: 'include' }); } catch (e) { /* ignore */ } }} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Zerar estatísticas">Zerar</button>
+                    <button onClick={async () => {
+                      try {
+                        const res = await fetch('/api/metrics/reset', { method: 'POST', credentials: 'include' });
+                        if (!res.ok) throw new Error('reset failed');
+                        const s = await fetch('/api/metrics/summary?windowHours=24', { credentials: 'include' });
+                        if (s.ok) {
+                          const data = await s.json();
+                          setAiOpsSummary(data);
+                        } else {
+                          setAiOpsSummary(null);
+                        }
+                      } catch (e) {
+                        setAiOpsSummary(null);
+                      }
+                    }} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Zerar estatísticas">Zerar</button>
                     <button onClick={() => setShowLogsPanel(false)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.85rem" }}>✕</button>
                   </div>
                 </div>

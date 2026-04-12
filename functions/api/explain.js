@@ -47,6 +47,12 @@ const SYS = "Você é um professor de direito brasileiro, especialista em todas 
 const SYS_EXTRACTION = SYS;
 const SYS_FUSION = "Você é um Especialista em Doutrina Jurídica. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos de texto retorne conteúdo em texto puro (sem markdown/HTML). NÃO exponha raciocínio, cadeia-de-pensamento ou comentários sobre A/B/modelos. Foque na fusão analítica e na produção do objeto JSON solicitado.";
 
+// DeepSeek provider defaults (used as model names / endpoints in calls below).
+// These are safe defaults; deployments may override behaviors via provider keys.
+const DS_URL = "https://api.deepseek.com/chat/completions";
+const DS_CHAT = "deepseek-chat";
+const DS_REASONER = "deepseek-reasoner";
+
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
 REGRAS DE GRANULARIDADE — aplique com rigor:
