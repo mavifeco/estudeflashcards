@@ -1,3 +1,8 @@
+// Entitlements API endpoint:
+// - GET: retorna entitlements (enforced vs simulated) para o usuário autenticado.
+// - POST: endpoint admin para definir/remover overrides de entitlement (protegido por x-admin-secret).
+// - Integra com: ../_lib/entitlements.js (resolveUserEntitlements, setEntitlementOverride, removeEntitlementOverride).
+// - Persistência: `user_entitlement_overrides` em D1/SQLite.
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 import {

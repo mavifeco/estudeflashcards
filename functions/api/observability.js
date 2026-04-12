@@ -1,3 +1,7 @@
+// Observability utilities:
+// - Request tracing, structured logging, Sentry envelope building, and helper `trackedJson` to return responses.
+// - Exports: `createRequestTrace`, `setTraceUserId`, `withRequestIdHeader`, `logRequest`, `captureException`, `trackedJson`.
+// - Uso: importado por handlers para instrumentação e captura de erros; agendas uploads com `context.waitUntil` quando disponível.
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",

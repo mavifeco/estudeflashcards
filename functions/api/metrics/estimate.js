@@ -1,3 +1,6 @@
+// Metrics estimate API:
+// - GET: retorna estimativas de latência/tempo para endpoints de IA (p50/p90/avg) usando `getAiEstimateSummary`.
+// - Uso: autorizado para usuários autenticados; útil para ajustar UX e informar tempos esperados.
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { getAiEstimateSummary } from "../../_lib/ai-metrics.js";

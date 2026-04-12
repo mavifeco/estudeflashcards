@@ -1,3 +1,7 @@
+// AI metrics admin API:
+// - GET: painel operacional de IA para administradores (p50/p90/avg, providers, erros recentes).
+// - Autenticação: header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
+// - Usa: ../../_lib/ai-metrics.js (getAiOperationsSummary).
 import { createRequestTrace, trackedJson } from "../observability.js";
 import { getAiOperationsSummary } from "../../_lib/ai-metrics.js";
 

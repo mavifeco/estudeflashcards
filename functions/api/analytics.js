@@ -1,3 +1,7 @@
+// Analytics utilities:
+// - Persiste eventos analíticos em `analytics_events` (id, user_id, event_name, event_ts, once_key, metadata).
+// - Exporta: `trackEvent(context, {userId, eventName, metadata})` e `trackEventOnce(...)`.
+// - Respeita consentimento via cookie `analytics_consent=granted` e offloads gravações com `context.waitUntil` quando disponível.
 let analyticsSchemaReadyPromise = null;
 
 function getCookieValue(request, name) {

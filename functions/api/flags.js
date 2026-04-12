@@ -1,3 +1,7 @@
+// Feature Flags API:
+// - GET: retorna flags resolvidas por tipo de chave e overrides do usuário.
+// - POST: admin define override de flag por usuário (cabeçalho `x-admin-secret`).
+// - Persiste overrides em `user_feature_flags` via D1/SQLite.
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 

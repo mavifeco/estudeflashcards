@@ -6,6 +6,107 @@ Este indexador lista arquivos com base no cabeçalho presente em cada módulo e 
 
 ---
 
+## functions/api (selecionados)
+
+### functions/api/activate.js
+- Nome: `functions/api/activate.js`
+- Função exata: Endpoints de ativação de chaves (GET/POST/DELETE) — consulta status, vincula e invalida chaves de ativação para o usuário autenticado.
+- Lógica de funcionamento:
+  - `onRequestGet`: lê `activation_keys` e `generation_log` para devolver tipo da chave, limite diário, uso do dia e data de expiração (paid/test têm 365 dias).
+  - `onRequestPost`: valida formato da chave, verifica conflitos, vincula a chave ao usuário, atualiza `activated_at`, e registra eventos analíticos (trackEvent/trackEventOnce).
+  - `onRequestDelete`: marca a chave como `deleted` e desvincula do usuário.
+
+### functions/api/explain.js
+- Nome: `functions/api/explain.js`
+- Função exata: Endpoint SSE POST que recebe dispositivos legais e produz explicações estruturadas via pipeline multi-provider de IA.
+- Lógica de funcionamento:
+  - Orquestra chamadas a provedores (Groq/OpenRouter, Mistral, Gemini, DeepSeek) com failover e parsing robusto de JSON retornado.
+  - Implementa prompts sofisticados, regras de granularidade e fusão das respostas.
+  - Captura métricas via `recordAiRequestMetric` e avalia rate-limit antes de executar.
+
+### functions/api/entitlements.js
+- Nome: `functions/api/entitlements.js`
+- Função exata: Endpoint para inspeção e administração de entitlements — GET retorna snapshot; POST aplica/removem overrides (admin).
+- Lógica de funcionamento:
+  - `onRequestGet`: invoca `resolveUserEntitlements` do `_lib/entitlements` para retornar enforced vs simulated e diferenças.
+  - `onRequestPost`: protegido por `x-admin-secret` (ENTITLEMENTS_ADMIN_SECRET); aceita `userId`, `entitlementKey` e `entitlementValue` ou `remove=true` para manipular overrides.
+
+### functions/api/flags.js
+- Nome: `functions/api/flags.js`
+- Função exata: API para resolução de feature flags por usuário (GET) e administração de overrides (POST).
+- Lógica de funcionamento:
+  - Resolve flags padrão por `keyType` e aplica overrides armazenados em `user_feature_flags`.
+  - POST exige cabeçalho `x-admin-secret` (FEATURE_FLAGS_ADMIN_SECRET) e persiste overrides com `INSERT ... ON CONFLICT`.
+
+### functions/api/generate.js
+- Nome: `functions/api/generate.js`
+- Função exata: Endpoint POST para geração de flashcards via IA (DeepSeek por padrão), com regras de prompt, limites diários e rate-limiting.
+- Lógica de funcionamento:
+  - Valida autenticação e limites diários (activation_keys + generation_log).
+  - Avalia rate-limit via `_lib/rate-limit.evaluateRateLimit` e pode bloquear (mode=enforce) ou apenas monitorar.
+  - Faz chamada ao provider DeepSeek, parseia JSON, persiste contagem diária e grava métricas via `recordAiRequestMetric`.
+
+### functions/api/observability.js
+- Nome: `functions/api/observability.js`
+- Função exata: Helpers de instrumentação — cria traços de requisição, logging estruturado, captura de exceções (Sentry envelope) e `trackedJson` para respostas instrumentadas.
+- Lógica de funcionamento:
+  - `createRequestTrace` cria objeto trace com `requestId` e timestamps.
+  - `logRequest` grava JSON com latência e dados relevantes; `captureException` manda envelope ao Sentry se `SENTRY_DSN` configurado.
+  - `trackedJson` registra logs e erros e retorna `Response` com `X-Request-Id`.
+
+### functions/api/sync.js
+- Nome: `functions/api/sync.js`
+- Função exata: Endpoints GET/POST para sincronizar estado completo do usuário (persistência simples em `app_state`).
+- Lógica de funcionamento:
+  - GET: retorna `app_state` por chave `state-${userId}` (JSON único).
+  - POST: valida JSON e persiste via `INSERT OR REPLACE` em `app_state` (limite de payload 5MB).
+
+### functions/api/analytics.js
+- Nome: `functions/api/analytics.js`
+- Função exata: Persiste eventos analíticos com suporte a `once_key` e consentimento via cookie.
+- Lógica de funcionamento:
+  - `trackEvent` e `trackEventOnce` gravam em `analytics_events` usando `INSERT OR IGNORE`; `trackEventOnce` usa índice único em `once_key`.
+  - Respeita cookie `analytics_consent=granted` para gravação.
+
+### functions/api/billing/webhook.js
+- Nome: `functions/api/billing/webhook.js`
+- Função exata: Recebe webhooks do Stripe, valida assinatura e atualiza `billing_events` / `billing_subscriptions`.
+- Lógica de funcionamento:
+  - Verifica `STRIPE_WEBHOOK_SECRET` (ou permite inseguro se configurado), parseia payload, normaliza evento via `_lib/billing.normalizeStripeEvent`, grava evento e aplica `upsertSubscription` quando vinculado a `userId`.
+
+### functions/api/billing/status.js
+- Nome: `functions/api/billing/status.js`
+- Função exata: Endpoint GET que retorna se billing está configurado e o estado da assinatura do usuário (modo sombra).
+
+### functions/api/billing/checkout.js
+- Nome: `functions/api/billing/checkout.js`
+- Função exata: Cria sessão de Checkout no Stripe e registra intenção de assinatura (shadow mode suportado).
+- Lógica de funcionamento:
+  - Chama API Stripe (`/v1/checkout/sessions`) com `STRIPE_SECRET_KEY`, persiste `upsertSubscription` com status `checkout_started`.
+
+### functions/api/v1/openapi.js
+- Nome: `functions/api/v1/openapi.js`
+- Função exata: Endpoint que serve o contrato OpenAPI v1 em JSON para documentação das rotas.
+
+### functions/api/metrics/summary.js
+- Nome: `functions/api/metrics/summary.js`
+- Função exata: Endpoint GET que retorna resumo operacional das métricas de IA para usuários autenticados (p50/p90, successRate, providers, erros recentes).
+  - Usa `getAiOperationsSummary` do `_lib/ai-metrics`.
+
+### functions/api/metrics/export.js
+- Nome: `functions/api/metrics/export.js`
+- Função exata: Endpoint admin que exporta métricas `ai_request_metrics` em CSV, filtrável por janela e provider.
+- Autenticação via header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
+
+### functions/api/metrics/estimate.js
+- Nome: `functions/api/metrics/estimate.js`
+- Função exata: Endpoint GET que retorna estimativas de latência/tempo (p50/p90/avg) por endpoint usando `_lib/ai-metrics`.
+
+### functions/api/metrics/ai.js
+- Nome: `functions/api/metrics/ai.js`
+- Função exata: Painel operacional de IA para administradores (acesso via `x-admin-secret`) — devolve `getAiOperationsSummary`.
+
+
 ## functions/_lib/ai-metrics.js
 - Nome: `functions/_lib/ai-metrics.js`
 - Função exata: Coleta, persiste e sumariza métricas de requisições a provedores de IA (latência, providers usados, status/erros).

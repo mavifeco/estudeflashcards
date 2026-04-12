@@ -1,3 +1,7 @@
+// Billing webhook endpoint:
+// - POST: recebe eventos do Stripe, valida assinatura (STRIPE_WEBHOOK_SECRET) e persiste eventos/assinaturas.
+// - Usa: ../../_lib/billing.js (ensureBillingSchema, normalizeStripeEvent, saveBillingEvent, upsertSubscription, verifyStripeSignature).
+// - Suporta modo sombra via BILLING_SHADOW_MODE e permite webhooks inseguros quando BILLING_ALLOW_INSECURE_WEBHOOK=1.
 import { createRequestTrace, trackedJson } from "../observability.js";
 import {
   ensureBillingSchema,

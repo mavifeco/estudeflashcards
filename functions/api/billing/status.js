@@ -1,3 +1,6 @@
+// Billing status API:
+// - GET: retorna status de assinatura do usuário, indicativo de `shadowMode` e se o billing está configurado.
+// - Uso: consulta `getUserSubscription` em ../../_lib/billing.js.
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { getUserSubscription } from "../../_lib/billing.js";

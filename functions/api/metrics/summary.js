@@ -1,3 +1,7 @@
+// Metrics summary API:
+// - GET: retorna um resumo operacional das requisições de IA para usuários autenticados
+//   (endpoints, p50/p90/avg, successRate, providers e erros recentes).
+// - Usa: ../../_lib/ai-metrics.js (getAiOperationsSummary).
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { getAiOperationsSummary } from "../../_lib/ai-metrics.js";

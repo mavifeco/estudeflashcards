@@ -1,3 +1,6 @@
+// OpenAPI spec endpoint:
+// - GET: retorna o contrato OpenAPI v1 em JSON descrevendo as rotas públicas e schemas.
+// - Uso: útil para documentação automatizada e ferramentas de cliente.
 import { createRequestTrace, trackedJson } from "../observability.js";
 
 const OPENAPI_SPEC = {

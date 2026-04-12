@@ -1,3 +1,7 @@
+// Metrics CSV export (admin):
+// - GET: retorna CSV com linhas da tabela `ai_request_metrics` filtrável por janela, provider e limite.
+// - Autenticação: header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
+// - Uso: útil para análises offline, auditoria e exportação rápida de métricas.
 import { createRequestTrace, trackedJson } from "../observability.js";
 
 function isAdminAuthorized(context) {

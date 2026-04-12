@@ -1,3 +1,6 @@
+// Billing checkout API:
+// - POST: cria sessão de Checkout no Stripe e registra intenção de assinatura via `upsertSubscription`.
+// - Requer `STRIPE_SECRET_KEY` no ambiente; opera em modo sombra quando `BILLING_SHADOW_MODE` está habilitado.
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { upsertSubscription } from "../../_lib/billing.js";
