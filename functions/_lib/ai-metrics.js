@@ -1,3 +1,7 @@
+// Coleta, persiste e sumariza métricas de requisições a provedores de IA
+// (latência, providers usados, status/erros). Objetivo: fornecer dados
+// operacionais e diagnósticos úteis para desenvolvedores — com escrita
+// tolerante em ambientes serverless e consultas otimizadas via índices.
 let aiMetricsSchemaReadyPromise = null;
 
 function percentile(values, p) {
@@ -19,6 +23,7 @@ function normalizeProviderName(name) {
 export async function ensureAiMetricsSchema(context) {
   if (!aiMetricsSchemaReadyPromise) {
     aiMetricsSchemaReadyPromise = (async () => {
+      // Table
       await context.env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS ai_request_metrics (
           id TEXT PRIMARY KEY,
@@ -36,6 +41,17 @@ export async function ensureAiMetricsSchema(context) {
           created_at TEXT NOT NULL
         )`
       ).run();
+
+      // Useful indexes for common queries (time windows, endpoint aggregation, provider lookup)
+      await context.env.DB.prepare(
+        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_created_at ON ai_request_metrics(created_at)`
+      ).run();
+      await context.env.DB.prepare(
+        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_endpoint_created_at ON ai_request_metrics(endpoint, created_at DESC)`
+      ).run();
+      await context.env.DB.prepare(
+        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_provider_final ON ai_request_metrics(provider_final)`
+      ).run();
     })().catch((err) => {
       aiMetricsSchemaReadyPromise = null;
       throw err;
@@ -46,44 +62,54 @@ export async function ensureAiMetricsSchema(context) {
 }
 
 export async function recordAiRequestMetric(context, metric) {
-  await ensureAiMetricsSchema(context);
-
+  // Ensure schema exists, then insert. When running under Cloudflare Workers
+  // we prefer offloading the actual DB write via `context.waitUntil` to
+  // avoid adding latency to the request path.
   const createdAt = metric.createdAt || new Date().toISOString();
   const providersJson = JSON.stringify(Array.isArray(metric.providers) ? metric.providers : []);
 
-  await context.env.DB.prepare(
-    `INSERT INTO ai_request_metrics (
-      id,
-      endpoint,
-      status,
-      user_id,
-      key_type,
-      mode,
-      request_id,
-      duration_ms,
-      provider_final,
-      providers_json,
-      error_code,
-      error_message,
-      created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      metric.id || crypto.randomUUID(),
-      metric.endpoint,
-      metric.status,
-      metric.userId || null,
-      metric.keyType || null,
-      metric.mode || null,
-      metric.requestId || null,
-      Math.max(0, Number(metric.durationMs) || 0),
-      metric.providerFinal || null,
-      providersJson,
-      metric.errorCode || null,
-      metric.errorMessage || null,
-      createdAt
+  const dbOp = ensureAiMetricsSchema(context).then(() =>
+    context.env.DB.prepare(
+      `INSERT INTO ai_request_metrics (
+        id,
+        endpoint,
+        status,
+        user_id,
+        key_type,
+        mode,
+        request_id,
+        duration_ms,
+        provider_final,
+        providers_json,
+        error_code,
+        error_message,
+        created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run();
+      .bind(
+        metric.id || crypto.randomUUID(),
+        metric.endpoint,
+        metric.status,
+        metric.userId || null,
+        metric.keyType || null,
+        metric.mode || null,
+        metric.requestId || null,
+        Math.max(0, Number(metric.durationMs) || 0),
+        metric.providerFinal || null,
+        providersJson,
+        metric.errorCode || null,
+        metric.errorMessage || null,
+        createdAt
+      )
+      .run()
+  ).catch(() => {});
+
+  if (typeof context.waitUntil === "function") {
+    try { context.waitUntil(dbOp); } catch { /* best effort */ }
+    return;
+  }
+
+  await dbOp;
 }
 
 async function fetchRecentMetrics(context, windowHours = 24) {
