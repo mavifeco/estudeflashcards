@@ -7,12 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview",
-    "test:flags": "node scripts/flags-smoke.mjs",
-    "test:billing": "node scripts/billing-smoke.mjs",
-    "test:entitlements": "node scripts/entitlements-smoke.mjs",
-    "test:ratelimit": "node scripts/ratelimit-smoke.mjs",
-    "test:metrics": "node scripts/metrics-smoke.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.4",

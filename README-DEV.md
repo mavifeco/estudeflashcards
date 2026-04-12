@@ -398,6 +398,22 @@ Subir ambiente local:
 2. npm run dev
 
 Validar rapidamente antes de commit:
+
+## Nota sobre variáveis de ambiente e `.env`
+
+- O arquivo `.env` contendo chaves sensíveis foi removido do repositório. Use `.env.example` como modelo para criar seu ambiente local.
+- Para criar o arquivo localmente:
+
+	```bash
+	cp .env.example .env
+	# editar .env com suas chaves locais (NÃO commitar)
+	```
+
+- Para deployment em Cloudflare Workers, defina os segredos no painel/CLI com os mesmos nomes usados no código (ex.: DEEPSEEK_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, OPENROUTER_API_KEY). Não deixe chaves em arquivos versionados.
+
+- Os smoke tests foram removidos do repositório e das entradas de `package.json`. Se quiser restaurá-los no futuro, reintroduza os scripts em `scripts/` e adicione as entradas em `package.json`.
+
+Siga estas orientações sempre que for trabalhar com segredos locais ou publicar o projeto.
 1. npm run build
 2. npm run test:flags
 3. npm run test:billing
