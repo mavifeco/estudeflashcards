@@ -1,10 +1,17 @@
+// Billing utilities:
+// - manage billing_subscriptions and billing_events tables in D1/SQLite
+// - normalize provider webhook events (Stripe) and extract user references
+// - verify webhook signatures (timing-safe) and provide upsert/get helpers
+// Intended to be used from server-side endpoints (webhooks/admin) via context.env.DB.
 const encoder = new TextEncoder();
 
 let billingSchemaReadyPromise = null;
 
 function isoFromUnix(unixSec) {
-  if (!unixSec || Number.isNaN(Number(unixSec))) return null;
-  return new Date(Number(unixSec) * 1000).toISOString();
+  if (unixSec === null || unixSec === undefined) return null;
+  const n = Number(unixSec);
+  if (!Number.isFinite(n)) return null;
+  return new Date(n * 1000).toISOString();
 }
 
 function pickPlanCode(obj = {}) {
