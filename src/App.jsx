@@ -2592,6 +2592,13 @@ export default function App() {
   // ── Dev-only logs ──
   const [devLogs, setDevLogs] = useState(null);
   const [showLogsPanel, setShowLogsPanel] = useState(false);
+  const [devLogsExpanded, setDevLogsExpanded] = useState(false);
+  const [devLogsShowAll, setDevLogsShowAll] = useState(false);
+  const [openDevLogMap, setOpenDevLogMap] = useState({});
+
+  const toggleDevLogOpen = useCallback((i) => {
+    setOpenDevLogMap(prev => ({ ...prev, [i]: !prev[i] }));
+  }, []);
 
   // ── Scroll-to-top ──
   const [scrolled, setScrolled] = useState(false);
@@ -4492,7 +4499,7 @@ export default function App() {
         )}
 
         {/* ── Dev-only combined Log Panel ── */}
-        {canAccessBeta && (aiOpsSummary || devLogs) && (
+        {keyType === "dev" && (aiOpsSummary || devLogs) && (
           <>
             <button
               onClick={() => setShowLogsPanel(v => !v)}
@@ -4504,14 +4511,14 @@ export default function App() {
                 display: "flex", alignItems: "center", justifyContent: "center",
                 boxShadow: "0 2px 10px rgba(0,0,0,0.2)",
               }}
-              title="Logs de IA e debug"
+              title="Logs de IA e debug (dev only)"
             >
               🧾
             </button>
             {showLogsPanel && (
               <div style={{
-                position: "fixed", bottom: "3.8rem", right: "1rem", zIndex: 900,
-                width: isMobile ? "calc(100vw - 2rem)" : "460px", maxHeight: "55vh",
+                position: "fixed", bottom: devLogsExpanded ? "2rem" : "3.8rem", right: "1rem", zIndex: 900,
+                width: isMobile ? "calc(100vw - 2rem)" : (devLogsExpanded ? "calc(100vw - 4rem)" : "460px"), maxHeight: devLogsExpanded ? "85vh" : "55vh",
                 background: C.card, border: `1px solid ${C.border}`, borderRadius: "14px",
                 boxShadow: "0 6px 24px rgba(0,0,0,0.26)", overflowY: "auto",
                 color: C.text,
@@ -4520,7 +4527,11 @@ export default function App() {
                   <span style={{ fontFamily: "'Inter', sans-serif", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim }}>
                     Logs unificados
                   </span>
-                  <button onClick={() => setShowLogsPanel(false)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.85rem" }}>✕</button>
+                  <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
+                    <button onClick={() => setDevLogsExpanded(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.95rem" }} title="Expandir painel">{devLogsExpanded ? "🗗" : "🗖"}</button>
+                    <button onClick={() => setDevLogsShowAll(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Mostrar todos os textos">{devLogsShowAll ? "Ocultar textos" : "Mostrar tudo"}</button>
+                    <button onClick={() => setShowLogsPanel(false)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.85rem" }}>✕</button>
+                  </div>
                 </div>
 
                 {aiOpsSummary && (
@@ -4574,12 +4585,22 @@ export default function App() {
                         <div style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
                           <span style={{ fontSize: "0.78rem", lineHeight: 1 }}>{log.ok ? "✅" : "❌"}</span>
                           <div style={{ flex: 1 }}>
-                            <div style={{ color: C.text, fontSize: "0.82rem", marginBottom: "0.15rem" }}>
-                              <span style={{ color: C.gold, fontWeight: 700 }}>{log.provider}</span>
-                              <span style={{ color: C.textDim }}> · {log.model}</span>
-                              {log.step && <span style={{ color: C.textDim }}> · {log.step}</span>}
+                            <div style={{ color: C.text, fontSize: "0.82rem", marginBottom: "0.15rem", display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <div>
+                                <span style={{ color: C.gold, fontWeight: 700 }}>{log.provider}</span>
+                                <span style={{ color: C.textDim }}> · {log.model}</span>
+                                {log.step && <span style={{ color: C.textDim }}> · {log.step}</span>}
+                              </div>
+                              <div>
+                                <button onClick={() => toggleDevLogOpen(i)} style={{ background: 'none', border: 'none', color: C.textFaint, cursor: 'pointer', fontSize: '0.78rem', marginRight: '0.4rem' }}>{openDevLogMap[i] || devLogsShowAll ? 'Ocultar' : 'Ver'}</button>
+                              </div>
                             </div>
                             {log.error && <div style={{ color: C.red, fontSize: "0.74rem", marginTop: "0.1rem" }}>{log.error}</div>}
+                            {(devLogsShowAll || openDevLogMap[i]) && (
+                              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.78rem', marginTop: '0.45rem', background: C.surface, padding: '0.6rem', borderRadius: '8px', overflowX: 'auto', maxHeight: devLogsExpanded ? '50vh' : '18vh' }}>
+                                {log.raw || log.text || JSON.stringify(log, null, 2)}
+                              </pre>
+                            )}
                           </div>
                         </div>
                       </div>

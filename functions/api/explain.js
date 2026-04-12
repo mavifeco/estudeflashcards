@@ -388,7 +388,7 @@ const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxToken
     const raw = json.choices?.[0]?.message?.content || "[]";
     let parsed;
     try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
-    return Array.isArray(parsed) ? parsed : [parsed];
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
   } catch (e) {
     clearTimeout(timer);
     if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
@@ -400,8 +400,8 @@ const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxToken
 const callQwen = async (messages, env, logs = null, step = "") => {
   // 1. Groq — qwen/qwen3-32b (rápido, gratuito)
   try {
-    const r = await callApi(GROQ_URL, QWEN_GROQ, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(GROQ_URL, QWEN_GROQ, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
+    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: false, error: e.message, step, ts: Date.now() });
@@ -409,8 +409,8 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 
   // 2. OpenRouter — qwen/qwen3-235b-a22b-2507 (melhor qualidade)
   try {
-    const r = await callApi(OR_URL, QWEN_OR, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(OR_URL, QWEN_OR, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
+    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: false, error: e.message, step, ts: Date.now() });
@@ -420,8 +420,8 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 
   // 3. Mistral Medium
   try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
+    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
@@ -429,8 +429,8 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 
   // 4. Mistral Small
   try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
+    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
@@ -438,8 +438,8 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 
   // 5. Gemini
   try {
-    const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
+    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
@@ -447,8 +447,8 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 
   // 6. DeepSeek Chat — último recurso absoluto
   try {
-    const r = await callApi(DS_URL, DS_CHAT, env.DEEPSEEK_API_KEY, messages);
-    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(DS_URL, DS_CHAT, env.DEEPSEEK_API_KEY, messages);
+    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: e.message, step, ts: Date.now() });
@@ -459,9 +459,9 @@ const callQwen = async (messages, env, logs = null, step = "") => {
 // ── Failover Gemini: Gemini 2.5 Flash → Mistral → Qwen ──────────────
 const callGemini = async (messages, env, logs = null, step = "exp.A") => {
   try {
-    const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
+    const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
     console.log("[explain] Gemini 2.5 Flash: sucesso");
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
+    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e1) {
     console.log(`[explain] Gemini falhou (${e1.message}), tentando Mistral como backup`);
@@ -474,16 +474,16 @@ const callGemini = async (messages, env, logs = null, step = "exp.A") => {
 const callMistral = async (messages, env, logs = null, step = "exp.B", skipGemini = false) => {
   // 1. Mistral Medium
   try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 8000, 50000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 8000, 50000);
+    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
   }
   // 2. Mistral Small
   try {
-    const r = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 45000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now() });
+    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 45000);
+    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now(), raw });
     return r;
   } catch (e) {
     if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
@@ -491,8 +491,8 @@ const callMistral = async (messages, env, logs = null, step = "exp.B", skipGemin
   // 3. Gemini (salvo se já falhou e pulamos a etapa)
   if (!skipGemini) {
     try {
-      const r = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
-      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now() });
+      const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
+      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
       return r;
     } catch (e) {
       if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
@@ -780,33 +780,33 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           try {
-            const valArr = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
+            const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
             console.log("[explain] DeepSeek Reasoner (fusão+validação): sucesso");
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now() });
+            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
             result = applyMergeValidation(dualInput, valArr);
           } catch (reasonerErr) {
             console.log(`[explain] Reasoner falhou (${reasonerErr.message}), tentando DeepSeek Chat`);
             if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerErr.message, step: "fusão", ts: Date.now() });
             try {
-              const valArr = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
+              const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
               console.log("[explain] DeepSeek Chat (backup fusão): sucesso");
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now() });
+              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
               result = applyMergeValidation(dualInput, valArr);
             } catch (chatErr) {
               console.log(`[explain] DeepSeek Chat fusão falhou (${chatErr.message}), tentando Gemini`);
               if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
               try {
-                const valArr = await callApi(GEMINI_URL, GEMINI_MODEL, context.env.GEMINI_API_KEY, valMsgs, 0.3);
+                const { parsed: valArr, raw: valRaw } = await callApi(GEMINI_URL, GEMINI_MODEL, context.env.GEMINI_API_KEY, valMsgs, 0.3);
                 console.log("[explain] Gemini (backup fusão): sucesso");
-                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step: "fusão", ts: Date.now() });
+                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
                 result = applyMergeValidation(dualInput, valArr);
               } catch (geminiErr) {
                 console.log(`[explain] Gemini fusão falhou (${geminiErr.message}), tentando Mistral`);
                 if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: geminiErr.message, step: "fusão", ts: Date.now() });
                 try {
-                  const valArr = await callApi(MISTRAL_URL, MISTRAL_MODEL, context.env.MISTRAL_API_KEY, valMsgs, 0.3);
+                  const { parsed: valArr, raw: valRaw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, context.env.MISTRAL_API_KEY, valMsgs, 0.3);
                   console.log("[explain] Mistral (backup fusão): sucesso");
-                  if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step: "fusão", ts: Date.now() });
+                  if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
                   result = applyMergeValidation(dualInput, valArr);
                 } catch (mistralFusErr) {
                   console.log(`[explain] Mistral fusão falhou (${mistralFusErr.message}), tentando Qwen`);
@@ -841,9 +841,9 @@ export async function onRequestPost(context) {
 
           const fbMsgs = [{ role: "system", content: SYS }, { role: "user", content: fullFallbackPrompt(inputText) }];
           try {
-            const fbArr = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs);
+            const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs);
             result = normalizeFullResult(fbArr);
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now() });
+            if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
           } catch (fbErr) {
             if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
             throw fbErr;
