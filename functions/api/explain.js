@@ -53,6 +53,30 @@ const DS_URL = "https://api.deepseek.com/chat/completions";
 const DS_CHAT = "deepseek-chat";
 const DS_REASONER = "deepseek-reasoner";
 
+// ── URLs e Modelos ─────────────────────────────────────────────────────────
+const GROQ_URL    = "https://api.groq.com/openai/v1/chat/completions";
+const OR_URL      = "https://openrouter.ai/api/v1/chat/completions";
+const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
+const GEMINI_URL  = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+const QWEN_OR           = "openai/gpt-oss-120b:free";
+const QWEN_OR_NEXT      = "qwen/qwen3-next-80b-a3b-instruct:free";
+const META_LLAMA_INSTRUCT = "meta-llama/llama-3.3-70b-instruct:free";
+const QWEN_GROQ         = "qwen/qwen3-32b";
+const GROQ_OPENAI_OSS   = "openai/gpt-oss-120b";
+const LLAMA_VERSATILE   = "llama-3.3-70b-versatile";
+const MISTRAL_MODEL     = "mistral-medium-latest";
+const MISTRAL_BACKUP1   = "mistral-small-latest";
+const MISTRAL_LARGE     = "mistral-large-latest";
+const MISTRAL_SMALL     = "mistral-small-latest";
+const MISTRAL_NEMO      = "open-mistral-nemo";
+const GEMINI_MODELS     = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
+];
+
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
 REGRAS DE GRANULARIDADE — aplique com rigor:
