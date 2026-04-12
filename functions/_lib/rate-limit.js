@@ -1,3 +1,16 @@
+// Rate limit utilities:
+// - Implementa contadores de taxa (rate limiting) por escopo (`user`/`ip`) e `endpoint` usando D1/SQLite.
+// - Fornece `evaluateRateLimit(context, {...})` que calcula a janela, incrementa contadores
+//   (via `INSERT ... ON CONFLICT`), e retorna um objeto com `mode`, `exceeded`, `shouldBlock`,
+//   `bypass`, `keyType`, `headers` e `telemetry` úteis para os endpoints server-side.
+// - Tabela usada: `rate_limit_counters` com PRIMARY KEY(scope, scope_id, endpoint, window_start).
+// - Configuração: `RATE_LIMIT_MODE` define `monitor` (não bloqueia) ou `enforce` (bloqueia quando excedido).
+// - `evaluateRateLimit` aceita chaves para obter limites via ambiente (`envWindowKey`, `envIpLimitKey`).
+// - Nota: `dev` keyType tem bypass automático; `getClientIp` tenta cabeçalhos CF/Forwarded/Real-IP.
+// - Uso recomendado: chamar `evaluateRateLimit` no início do handler e, se `shouldBlock` for true,
+//   retornar 429/403 conforme política.
+// - Sugestão: considerar índices adicionais ou compactação/rollup se o tráfego gerar muitos contadores antigos.
+
 let rateLimitSchemaReadyPromise = null;
 
 function parsePositiveInt(value, fallback) {

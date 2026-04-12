@@ -51,3 +51,19 @@ Este indexador lista arquivos com base no cabeçalho presente em cada módulo e 
 Observações:
 - Este índice deve ser mantido conforme novos arquivos recebem cabeçalhos semelhantes. Você pediu que eu vá adicionando aos poucos — atualmente incluí `ai-metrics`, `billing` e `entitlements`.
 - Sugestão futura: gerar automaticamente este arquivo a partir de um script que leia os 3 primeiros comentários de cada módulo e atualize o índice.
+
+---
+
+## functions/_lib/rate-limit.js
+- Nome: `functions/_lib/rate-limit.js`
+- Função exata: Implementa contadores de rate limiting por escopo (`user`/`ip`) e endpoint; avalia limites e retorna cabeçalhos e telemetria para uso em handlers.
+- Lógica de funcionamento:
+  - `ensureRateLimitSchema(context)`: cria a tabela `rate_limit_counters` com PRIMARY KEY (`scope`, `scope_id`, `endpoint`, `window_start`).
+  - `bumpCounter(context, {scope, scopeId, endpoint, windowStart})`: insere ou atualiza (incrementa) o contador para a janela atual usando `INSERT ... ON CONFLICT ... DO UPDATE` e retorna o novo valor.
+  - `getRateLimitMode(context)`: lê `RATE_LIMIT_MODE` (valores `monitor` ou `enforce`).
+  - `evaluateRateLimit(context, {...})`: fluxo principal — normaliza `keyType`, calcula janela (`windowStart`) baseado em `windowSeconds`, aplica bypass para `dev`, incrementa contadores para usuário e IP (quando aplicáveis), compõe cabeçalhos `X-RateLimit-*` e retorna estrutura com `exceeded`, `shouldBlock`, `headers` e `telemetry` com dados de contagem/limites.
+  - Utilitários: `parsePositiveInt`, `normalizeKeyType`, `getClientIp` (lê `CF-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`).
+  - Configuração via ambiente: `RATE_LIMIT_MODE`; `evaluateRateLimit` consulta chaves passadas (`envWindowKey`, `envIpLimitKey`) para valores por ambiente.
+  - Uso esperado: chamadores devem verificar `shouldBlock` e responder apropriamente (por exemplo 429) quando `mode` é `enforce`.
+
+---
