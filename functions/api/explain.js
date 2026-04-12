@@ -65,11 +65,25 @@ const GEMINI_URL  = "https://generativelanguage.googleapis.com/v1beta/openai/cha
 
 const QWEN_GROQ      = "qwen/qwen3-32b";                  // Groq, 131K ctx — melhor qualidade p/ exemplos
 const QWEN_OR        = "openai/gpt-oss-120b:free";        // free on OpenRouter — testado jul/2025
+const QWEN_OR_NEXT   = "qwen/qwen3-next-80b-a3b-instruct:free";
+const META_LLAMA_INSTRUCT = "meta-llama/llama-3.3-70b-instruct:free";
+const GROQ_OPENAI_OSS = "openai/gpt-oss-120b";
+const LLAMA_VERSATILE = "llama-3.3-70b-versatile";
 const MISTRAL_MODEL  = "mistral-medium-latest";            // Mistral API — equilíbrio velocidade/qualidade
 const MISTRAL_BACKUP1 = "mistral-small-latest";            // Mistral API backup — testado jul/2025
 const DS_CHAT        = "deepseek-chat";
 const DS_REASONER    = "deepseek-reasoner";
-const GEMINI_MODEL   = "gemini-2.5-flash";
+// Gemini variants (Google API)
+const GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
+];
+// Mistral variants for pragmatic explanations
+const MISTRAL_LARGE = "mistral-large-latest";
+const MISTRAL_SMALL = "mistral-small-latest";
+const MISTRAL_NEMO  = "open-mistral-nemo";
 
 // ── Prompt de sistema ─────────────────────────────────────────────────────────
 const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.)."; 
@@ -103,7 +117,7 @@ NUNCA gere objetos separados para:
 Se o texto não contiver nenhum dispositivo legal identificável, retorne: []`;
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  CHAMADA 1 — Qwen: Dispositivo + Exemplos Práticos
+//  CHAMADA 1 — Dispositivos: OpenRouter → GROQ → Mistral (extração de dispositivos + exemplos)
 // ══════════════════════════════════════════════════════════════════════════════
 
 const qwenUserPrompt = (text, cls = {}) => {
@@ -229,7 +243,22 @@ const normalizeRamoInput = (value) => {
 //  CHAMADA 2 — Mistral: Explicação Completa (didática, densa)
 // ══════════════════════════════════════════════════════════════════════════════
 
-const mistralExplicacaoPrompt = (items, cls = {}) => {
+const teoricoExplicacaoPrompt = (items, cls = {}) => {
+  const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
+  const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
+  const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
+  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo `explicacao` (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+};
+
+const pragmaticoExplicacaoPrompt = (items, cls = {}) => {
+  const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
+  const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
+  const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
+  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nMapeie todas as exceções, condições especiais e hipóteses que afastam a aplicação desta regra.\n\nDescreva as consequências jurídicas e os efeitos práticos da aplicação desta lei no mundo real.\n\nNão foque na teoria básica, vá direto para as entrelinhas e consequências práticas. Não se preocupe com formatação.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo `explicacao` (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+};
+
+// (mistralExplicacaoPrompt renamed/removed — we now use two separate prompts)
+const mistralExplicacaoPrompt = pragmaticoExplicacaoPrompt;
   const list = items.map((it, i) => {
     return `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`;
   }).join("\n\n");
@@ -276,61 +305,43 @@ const mergeValidatePrompt = (items, cls = {}) => {
     const exArr = Array.isArray(it.exemplos) ? it.exemplos : [];
     return `--- Dispositivo ${i + 1} ---
 DISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}
-EXPLICAÇÃO A (Gemini): ${it.explicacaoA || "(não disponível)"}
-EXPLICAÇÃO B (Mistral): ${it.explicacaoB || "(não disponível)"}
+EXPLICAÇÃO TEÓRICA (A): ${it.explicacaoA || "(não disponível)"}
+EXPLICAÇÃO PRÁTICA E EXCEÇÕES (B): ${it.explicacaoB || "(não disponível)"}
 EXEMPLOS: ${exArr.map((ex, j) => `\n  ${j + 1}. ${ex}`).join("")}`;
   }).join("\n\n");
+
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nCONTEXTO DO RAMO (${cls.ramo.toUpperCase()}):${contextoRamo}\n` : "";
   const penaField = cls.tem_pena
     ? `- Extraia a descrição da pena (quando houver previsão expressa no dispositivo) e retorne-a como string no campo "pena". Se não houver pena, retorne null.`
     : `- O campo "pena" deve ser SEMPRE null neste ramo — não existe pena privativa de liberdade ou multa penal aplicável.`;
 
-  return `Você receberá dispositivos legais, cada um com DUAS explicações independentes (A e B) geradas por modelos diferentes.
+  return `Você é um Especialista em Doutrina Jurídica atuando como editor-chefe de um sistema de ensino.
+Sua missão é realizar a FUSÃO ANALÍTICA de duas explicações (A e B) para criar o texto definitivo sobre o dispositivo legal.
 
-Para CADA dispositivo, gere um único objeto final com os campos obrigatórios indicados abaixo.
 ${ramoSection}
-REGRA CRÍTICA — O CAMPO "explicacao" É UM TEXTO FINAL PARA O LEITOR:
-- NUNCA mencione "Explicação A", "Explicação B", "o modelo anterior", "Gemini", "Mistral" ou qualquer fonte.
-- NUNCA inclua comparações entre fontes: frases como "A incorretamente...", "B omitiu...", "diferentemente de A..." são proibidas.
-- NUNCA exponha seu raciocínio de validação, processo de fusão ou meta-comentários sobre as explicações recebidas.
-- Se B estava errado, simplesmente escreva a versão correta — sem mencionar o erro de B.
-- Imagine que o leitor nunca viu as explicações A e B. O texto deve ser autocontido e direto.
 
-REGRAS GERAIS DE FUSÃO:
-- Combine o melhor das duas explicações: preserve detalhes corretos de A e B; corrija erros factuais ou jurídicos silenciosamente.
-- NÃO resuma nem encurte: a explicação final deve ser tão completa ou mais completa que as originais.
-- Quando o dispositivo contém itens enumerados (incisos, alíneas, parágrafos), a explicação final DEVE definir e explicar CADA item individualmente. Se uma das explicações omitiu algum item, complete com base no texto legal e seu conhecimento jurídico.
+INSTRUÇÕES DE SAÍDA (JSON ESTRUTURADO — OBRIGATÓRIO):
+Retorne APENAS um array JSON, sem texto adicional.
 
-FORMATAÇÃO DOS CAMPOS "explicacao" E "exemplos" — TEXTO PURO OBRIGATÓRIO: Sem negrito (**palavra** ou <strong>), sem itálico (*palavra* ou <em>), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Termos em latim sem delimitadores. Parágrafos separados apenas por linha em branco. EXCEÇÃO: o campo "dispositivo" (gerado pelo Qwen) já chega com negrito nos marcadores hierárquicos — preserve-o como está, não remova.
+Cada item do array deve ter a estrutura exata abaixo:
+{
+  "explicacao": {
+    "sintese": "string (2–3 frases, texto puro)",
+    "detalhamento": "string (explique cada inciso/alínea/parágrafo; use conectivos)",
+    "excecoes_limites": "string or null (2–4 frases)",
+    "consequencias": "string (2–4 frases)"
+  },
+  "pena": "string or null",
+  "jurisprudencia": "string or null",
+  "fundamentacao": "string"
+}
 
-ESTRUTURA OBRIGATÓRIA DA EXPLICAÇÃO (campo "explicacao"):
-- EXATAMENTE 4 blocos separados por UMA linha em branco. Blocos 1, 3 e 4 com 2–4 frases cada. O bloco 2 (detalhamento) pode ser mais extenso quando necessário para cobrir todos os itens enumerados do dispositivo.
-- Quando o dispositivo contém itens enumerados, a explicação final DEVE definir e explicar CADA item individualmente. Se uma das explicações omitiu algum item, complete com base no texto legal e seu conhecimento jurídico.
-- O campo "explicacao" NÃO deve conter a pena textual; a pena deve ser colocada no campo separado "pena".
-
-CAMPO "pena":
-${penaField}
-- O campo "explicacao" NÃO pode repetir o conteúdo do campo "pena".
-
-CAMPO "jurisprudencia":
-- Inclua súmulas vinculantes, súmulas do STF, STJ ou TST e teses de repercussão geral diretamente relacionadas ao dispositivo. Para cada entrada, cite o número, o tribunal e o enunciado resumido.
-- Ao final, inclua também a fundamentação legal (artigos de lei e CF aplicáveis), separada por ponto-e-vírgula.
-- Formato: "Súmula 685 do STF: É inconstitucional toda modalidade de provimento... | Lei 8.112/1990, art. 11; CF/88, art. 37, II."
-- Retorne null SOMENTE se genuinamente não houver nenhuma súmula ou tese relevante para o tema.
-
-CAMPO "fundamentacao":
-- Preserve o campo "fundamentacao" enviado originalmente pelo Qwen (quando disponível). Se a validação trouxer uma fundamentação mais precisa, use-a; caso contrário, mantenha a fundamentacao original.
-
-Retorne um array JSON NA MESMA ORDEM:
-[
-  {
-    "explicacao": "explicação fundida, com EXATAMENTE 4 blocos (2–4 frases cada)",
-    "pena": "Descrição textual da pena ou null",
-    "jurisprudencia": "Súmula X do STF: ... | Súmula Y do STJ: ... ou null",
-    "fundamentacao": "Texto da fundamentação (preservar o original quando aplicável)"
-  }
-]
+REGRAS:
+- Strings devem ser texto puro (sem markdown ou HTML).
+- Se um subcampo não se aplica, retorne null para esse subcampo.
+- Não exponha raciocínio, cadeia-de-pensamento, ou mencione A/B/modelos.
+- Formule com precisão doutrinária e prioridade à letra da lei quando existir conflito.
 
 ${list}`;
 };
@@ -396,27 +407,33 @@ const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxToken
   }
 };
 
-// ── Failover Qwen: Groq → OpenRouter → Mistral M → Mistral S → Gemini → DeepSeek ──
-const callQwen = async (messages, env, logs = null, step = "") => {
-  // 1. Groq — qwen/qwen3-32b (rápido, gratuito)
-  try {
-    const { parsed: r, raw } = await callApi(GROQ_URL, QWEN_GROQ, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Groq", model: QWEN_GROQ, ok: false, error: e.message, step, ts: Date.now() });
+// ── Failover Qwen: OpenRouter(group) → GROQ(group) → Mistral M → Mistral S → Gemini → DeepSeek ──
+const callDispositivos = async (messages, env, logs = null, step = "") => {
+  // 1. OpenRouter group — tentar estes modelos em ordem (via OpenRouter API)
+  const openRouterModels = [QWEN_OR, QWEN_OR_NEXT, META_LLAMA_INSTRUCT];
+  for (const model of openRouterModels) {
+    try {
+      const { parsed: r, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
+      if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
+      return r;
+    } catch (e) {
+      if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
+    }
   }
 
-  // 2. OpenRouter — qwen/qwen3-235b-a22b-2507 (melhor qualidade)
-  try {
-    const { parsed: r, raw } = await callApi(OR_URL, QWEN_OR, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "OpenRouter", model: QWEN_OR, ok: false, error: e.message, step, ts: Date.now() });
+  // 2. GROQ group — se OpenRouter (todos) falharem, tentar via GROQ API nesta ordem
+  const groqModels = [GROQ_OPENAI_OSS, LLAMA_VERSATILE, QWEN_GROQ];
+  for (const model of groqModels) {
+    try {
+      const { parsed: r, raw } = await callApi(GROQ_URL, model, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
+      if (logs) logs.push({ provider: "Groq", model, ok: true, step, ts: Date.now(), raw });
+      return r;
+    } catch (e) {
+      if (logs) logs.push({ provider: "Groq", model, ok: false, error: e.message, step, ts: Date.now() });
+    }
   }
 
-  console.log("[explain] Groq/OpenRouter falharam, tentando Mistral...");
+  console.log("[explain] OpenRouter/Groq falharam, tentando Mistral...");
 
   // 3. Mistral Medium
   try {
@@ -436,13 +453,12 @@ const callQwen = async (messages, env, logs = null, step = "") => {
     if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
   }
 
-  // 5. Gemini
+  // 5. Gemini (variant chain via callGemini)
   try {
-    const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
-    return r;
+    const r = await callGemini(messages, env, logs, step);
+    if (Array.isArray(r) && r.length) return r;
   } catch (e) {
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
+    if (logs) logs.push({ provider: "Gemini", model: "gemini-chain", ok: false, error: e.message, step, ts: Date.now() });
   }
 
   // 6. DeepSeek Chat — último recurso absoluto
@@ -456,50 +472,63 @@ const callQwen = async (messages, env, logs = null, step = "") => {
   }
 };
 
-// ── Failover Gemini: Gemini 2.5 Flash → Mistral → Qwen ──────────────
+// ── Failover Gemini: tentar múltiplas variantes Gemini via Google API, depois OpenRouter
 const callGemini = async (messages, env, logs = null, step = "exp.A") => {
-  try {
-    const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
-    console.log("[explain] Gemini 2.5 Flash: sucesso");
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e1) {
-    console.log(`[explain] Gemini falhou (${e1.message}), tentando Mistral como backup`);
-    if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e1.message, step, ts: Date.now() });
-    return await callMistral(messages, env, logs, step, true);
+  // 1. Gemini variants (Google API)
+  for (const model of GEMINI_MODELS) {
+    try {
+      const { parsed: r, raw } = await callApi(GEMINI_URL, model, env.GEMINI_API_KEY, messages);
+      if (logs) logs.push({ provider: "Gemini", model, ok: true, step, ts: Date.now(), raw });
+      return r;
+    } catch (e) {
+      if (logs) logs.push({ provider: "Gemini", model, ok: false, error: e.message, step, ts: Date.now() });
+    }
   }
+
+  // 2. OpenRouter fallback (se todas as variantes Gemini falharem)
+  const openRouterModels = [QWEN_OR, QWEN_OR_NEXT, META_LLAMA_INSTRUCT];
+  for (const model of openRouterModels) {
+    try {
+      const { parsed: r, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
+      if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
+      return r;
+    } catch (e) {
+      if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
+    }
+  }
+
+  // Nada funcionou — devolve array vazio para o pipeline paralelizado lidar com a falta
+  return [];
 };
 
 // ── Failover Mistral: Medium → Small → Gemini? → Qwen(OR→Groq→...) → DeepSeek ─────────────────────────
-const callMistral = async (messages, env, logs = null, step = "exp.B", skipGemini = false) => {
-  // 1. Mistral Medium
-  try {
-    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 8000, 50000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-  }
-  // 2. Mistral Small
-  try {
-    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 45000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
-  }
-  // 3. Gemini (salvo se já falhou e pulamos a etapa)
-  if (!skipGemini) {
+const callMistral = async (messages, env, logs = null, step = "exp.B") => {
+  // 1. Mistral Large / primary variants
+  const mistralModels = [MISTRAL_LARGE, MISTRAL_SMALL, MISTRAL_NEMO];
+  for (const model of mistralModels) {
     try {
-      const { parsed: r, raw } = await callApi(GEMINI_URL, GEMINI_MODEL, env.GEMINI_API_KEY, messages);
-      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step, ts: Date.now(), raw });
+      const { parsed: r, raw } = await callApi(MISTRAL_URL, model, env.MISTRAL_API_KEY, messages, 0.4, 8000, 50000);
+      if (logs) logs.push({ provider: "Mistral", model, ok: true, step, ts: Date.now(), raw });
       return r;
     } catch (e) {
-      if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: e.message, step, ts: Date.now() });
+      if (logs) logs.push({ provider: "Mistral", model, ok: false, error: e.message, step, ts: Date.now() });
     }
   }
-  // 4. Qwen via OpenRouter/Groq
-  return await callQwen(messages, env, logs, step);
+
+  // 2. GROQ fallback group (se Mistral falhar)
+  const groqModels = [GROQ_OPENAI_OSS, LLAMA_VERSATILE, QWEN_GROQ];
+  for (const model of groqModels) {
+    try {
+      const { parsed: r, raw } = await callApi(GROQ_URL, model, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
+      if (logs) logs.push({ provider: "Groq", model, ok: true, step, ts: Date.now(), raw });
+      return r;
+    } catch (e) {
+      if (logs) logs.push({ provider: "Groq", model, ok: false, error: e.message, step, ts: Date.now() });
+    }
+  }
+
+  // 3. Último recurso: tentar extração generalizada (callDispositivos) que inclui OpenRouter/Groq/DeepSeek
+  return await callDispositivos(messages, env, logs, step);
 };
 
 // ── Merge helpers ─────────────────────────────────────────────────────────────
@@ -520,9 +549,31 @@ const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
 const applyMergeValidation = (dualInput, valArr) => {
   return dualInput.map((item, idx) => {
     const v = idx < valArr.length ? valArr[idx] : null;
+    let explicacao_text = "";
+    let explicacao_struct = null;
+
+    if (v && v.explicacao) {
+      if (typeof v.explicacao === 'object') {
+        explicacao_struct = v.explicacao;
+        const parts = [
+          v.explicacao.sintese || "",
+          v.explicacao.detalhamento || "",
+          v.explicacao.excecoes_limites || "",
+          v.explicacao.consequencias || "",
+        ].filter(Boolean);
+        explicacao_text = parts.join("\n\n");
+      } else {
+        explicacao_text = v.explicacao;
+      }
+    } else {
+      // fallback to provided A or B raw texts
+      explicacao_text = item.explicacaoA || item.explicacaoB || "";
+    }
+
     return {
       dispositivo: item.dispositivo,
-      explicacao: v?.explicacao || item.explicacaoA || item.explicacaoB || "",
+      explicacao: explicacao_text,
+      explicacao_struct: explicacao_struct,
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
         : [],
@@ -538,6 +589,7 @@ const normalizeFullResult = (arr) => arr.map(item => {
   return {
     dispositivo: item.dispositivo || "",
     explicacao: item.explicacao || item.traducao || "",
+    explicacao_struct: null,
     exemplos: Array.isArray(item.exemplos) ? item.exemplos : [],
     jurisprudencia: item.jurisprudencia && item.jurisprudencia !== "null" ? item.jurisprudencia : null,
     pena: item.pena ?? null,
@@ -734,7 +786,7 @@ export async function onRequestPost(context) {
           //  CHAMADA 1 — Qwen: dispositivos + exemplos práticos
           // ══════════════════════════════════════════════════════════════════════════
           const qwenMsgs = [{ role: "system", content: SYS }, { role: "user", content: qwenUserPrompt(inputText, cls) }];
-          const qwenArr = await callQwen(qwenMsgs, context.env, logs, "step 1");
+          const qwenArr = await callDispositivos(qwenMsgs, context.env, logs, "step 1");
 
           if (qwenArr.length === 0) {
             console.log("[explain] Qwen retornou 0 dispositivos");
@@ -750,25 +802,26 @@ export async function onRequestPost(context) {
 
           await sendEvent({ progress: 30, message: "Dispositivos identificados e exemplos gerados" });
 
-          // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 2 — PARALELA: Gemini + Mistral (duas explicações)
-          // ══════════════════════════════════════════════════════════════════
-          const explicacaoMsgs = [{ role: "system", content: SYS }, { role: "user", content: mistralExplicacaoPrompt(qwenArr, cls) }];
+          // ══════════════════════════════════════════════════════════════════════════
+          //  CHAMADA 2 — PARALELA: Explicação A (Teórico via Gemini) + Explicação B (Pragmático via Mistral)
+          // ══════════════════════════════════════════════════════════════════════════
+          const msgsA = [{ role: "system", content: SYS }, { role: "user", content: teoricoExplicacaoPrompt(qwenArr, cls) }];
+          const msgsB = [{ role: "system", content: SYS }, { role: "user", content: pragmaticoExplicacaoPrompt(qwenArr, cls) }];
 
           const [resGemini, resMistral] = await Promise.allSettled([
-            callGemini(explicacaoMsgs, context.env, logs),
-            callMistral(explicacaoMsgs, context.env, logs),
+            callGemini(msgsA, context.env, logs),
+            callMistral(msgsB, context.env, logs),
           ]);
 
           const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
           const mistralArr = resMistral.status === "fulfilled" ? resMistral.value : [];
 
-          console.log(`[explain] Explicação A (Gemini): ${resGemini.status} (${geminiArr.length})`);
-          console.log(`[explain] Explicação B (Mistral): ${resMistral.status} (${mistralArr.length})`);
+          console.log(`[explain] Explicação A (Gemini-chain): ${resGemini.status} (${geminiArr.length})`);
+          console.log(`[explain] Explicação B (Mistral-chain): ${resMistral.status} (${mistralArr.length})`);
 
           // Se ambas falharam, lança erro para cair no fallback total
           if (geminiArr.length === 0 && mistralArr.length === 0) {
-            throw new Error("Ambas explicações (Gemini + Mistral) falharam");
+            throw new Error("Ambas explicações (A + B) falharam");
           }
 
           const dualInput = buildDualInput(qwenArr, geminiArr, mistralArr);
@@ -796,13 +849,16 @@ export async function onRequestPost(context) {
               console.log(`[explain] DeepSeek Chat fusão falhou (${chatErr.message}), tentando Gemini`);
               if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
               try {
-                const { parsed: valArr, raw: valRaw } = await callApi(GEMINI_URL, GEMINI_MODEL, context.env.GEMINI_API_KEY, valMsgs, 0.3);
-                console.log("[explain] Gemini (backup fusão): sucesso");
-                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
-                result = applyMergeValidation(dualInput, valArr);
+                const valArr = await callGemini(valMsgs, context.env, logs, "fusão");
+                if (Array.isArray(valArr) && valArr.length) {
+                  console.log("[explain] Gemini-chain (backup fusão): sucesso");
+                  result = applyMergeValidation(dualInput, valArr);
+                } else {
+                  throw new Error("Gemini-chain retornou vazio");
+                }
               } catch (geminiErr) {
-                console.log(`[explain] Gemini fusão falhou (${geminiErr.message}), tentando Mistral`);
-                if (logs) logs.push({ provider: "Gemini", model: GEMINI_MODEL, ok: false, error: geminiErr.message, step: "fusão", ts: Date.now() });
+                console.log(`[explain] Gemini-chain fusão falhou (${geminiErr.message}), tentando Mistral`);
+                if (logs) logs.push({ provider: "Gemini", model: "gemini-chain", ok: false, error: geminiErr.message, step: "fusão", ts: Date.now() });
                 try {
                   const { parsed: valArr, raw: valRaw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, context.env.MISTRAL_API_KEY, valMsgs, 0.3);
                   console.log("[explain] Mistral (backup fusão): sucesso");
@@ -812,7 +868,7 @@ export async function onRequestPost(context) {
                   console.log(`[explain] Mistral fusão falhou (${mistralFusErr.message}), tentando Qwen`);
                   if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: mistralFusErr.message, step: "fusão", ts: Date.now() });
                   try {
-                    const valArr = await callQwen(valMsgs, context.env, logs, "fusão");
+                    const valArr = await callDispositivos(valMsgs, context.env, logs, "fusão");
                     console.log("[explain] Qwen (backup fusão): sucesso");
                     result = applyMergeValidation(dualInput, valArr);
                   } catch {
