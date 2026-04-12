@@ -240,6 +240,7 @@ const mistralExplicacaoPrompt = pragmaticoExplicacaoPrompt;
 // ══════════════════════════════════════════════════════════════════════════════
 
 const mergeValidatePrompt = (items, cls = {}) => {
+  const N = Array.isArray(items) ? items.length : 0;
   const list = items.map((it, i) => {
     const exArr = Array.isArray(it.exemplos) ? it.exemplos : [];
     return `--- Dispositivo ${i + 1} ---
@@ -855,7 +856,7 @@ export async function onRequestPost(context) {
 
           const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
           try {
-            const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs);
+            const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs, 0.4, 8000, 60000);
             result = normalizeFullResult(fbArr);
             if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
           } catch (fbErr) {
