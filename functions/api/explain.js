@@ -16,77 +16,36 @@ import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 // Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
 // múltiplos blocos de código e formatação inesperada do modelo
 const extractJson = (str) => {
-  // 1. Remove tags <think> de modelos de raciocínio
-  let s = str.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-  // 2. Tenta parse direto
-  try { return JSON.parse(s); } catch { /* continua */ }
-  // 3. Remove code fences e tenta de novo
-  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/m, "").trim();
-  try { return JSON.parse(s); } catch { /* continua */ }
-  // 4. Extrai o primeiro bloco [...] ou {...} da string (ignora texto ao redor)
-  const arrMatch = s.match(/(\[[\s\S]*\])/);
-  if (arrMatch) { try { return JSON.parse(arrMatch[1]); } catch { /* continua */ } }
-  const objMatch = s.match(/(\{[\s\S]*\})/);
-  if (objMatch) { try { return JSON.parse(objMatch[1]); } catch { /* continua */ } }
-  // 5. Sanitiza chars de controle dentro de strings JSON (Mistral retorna newlines literais)
-  const sanitize = (t) => {
-    let r = ""; let inStr = false; let esc = false;
-    for (const ch of t) {
-      if (esc) { r += ch; esc = false; continue; }
-      if (ch === "\\" && inStr) { r += ch; esc = true; continue; }
-      if (ch === '"') { r += ch; inStr = !inStr; continue; }
-      if (inStr && ch === "\n") { r += "\\n"; continue; }
-      if (inStr && ch === "\r") { r += "\\r"; continue; }
-      if (inStr && ch === "\t") { r += "\\t"; continue; }
-      r += ch;
-    }
-    return r;
-  };
-  const san = sanitize(s);
-  try { return JSON.parse(san); } catch { /* continua */ }
-  const sanArr = san.match(/(\[[\s\S]*\])/);
-  if (sanArr) { try { return JSON.parse(sanArr[1]); } catch { /* continua */ } }
-  // 6. Reparo de JSON truncado (resposta cortada por limite de tokens)
-  const suffixes = ['"}]', '"}', '"]}', '"]', ']'];
-  for (const sfx of suffixes) { try { return JSON.parse(san + sfx); } catch { /* continua */ } }
-  const partialArr = san.match(/(\[[\s\S]*)/);
-  if (partialArr) {
-    for (const sfx of suffixes) { try { return JSON.parse(partialArr[1] + sfx); } catch { /* continua */ } }
+  const safe = (s) => (s || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/m, "").trim();
+  let s = safe(str);
+  try { return JSON.parse(s); } catch { }
+  // procura primeiro bloco JSON (array ou objeto)
+  const arrMatch = s.match(/(\[[\s\S]*\])/) || s.match(/(\{[\s\S]*\})/);
+  if (arrMatch) {
+    try { return JSON.parse(arrMatch[1]); } catch { }
   }
-  throw new Error("JSON inválido retornado pelo modelo");
+  // tentativas de sanitização simples
+  const sanitize = (text) => {
+    if (!text) return null;
+    let t = text.replace(/\r\n/g, "\n");
+    t = t.replace(/[\x00-\x1F]+/g, "");
+    const m = t.match(/(\[[\s\S]*\])/) || t.match(/(\{[\s\S]*\})/);
+    if (m) {
+      try { return JSON.parse(m[1]); } catch { }
+    }
+    // last resort: try replacing single quotes with double quotes
+    try {
+      const attempt = t.replace(/([\s,\{\[]|^)'([^']*)'(?=\s*[:,\]}]|$)/g, '$1"$2"').replace(/\"/g, '"');
+      return JSON.parse(attempt);
+    } catch { return null; }
+  };
+  return sanitize(s) || null;
 };
-
-// ── URLs e Modelos ────────────────────────────────────────────────────────────
-const GROQ_URL    = "https://api.groq.com/openai/v1/chat/completions";
-const OR_URL      = "https://openrouter.ai/api/v1/chat/completions";
-const DS_URL      = "https://api.deepseek.com/chat/completions";
-const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
-const GEMINI_URL  = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-
-const QWEN_GROQ      = "qwen/qwen3-32b";                  // Groq, 131K ctx — melhor qualidade p/ exemplos
-const QWEN_OR        = "openai/gpt-oss-120b:free";        // free on OpenRouter — testado jul/2025
-const QWEN_OR_NEXT   = "qwen/qwen3-next-80b-a3b-instruct:free";
-const META_LLAMA_INSTRUCT = "meta-llama/llama-3.3-70b-instruct:free";
-const GROQ_OPENAI_OSS = "openai/gpt-oss-120b";
-const LLAMA_VERSATILE = "llama-3.3-70b-versatile";
-const MISTRAL_MODEL  = "mistral-medium-latest";            // Mistral API — equilíbrio velocidade/qualidade
-const MISTRAL_BACKUP1 = "mistral-small-latest";            // Mistral API backup — testado jul/2025
-const DS_CHAT        = "deepseek-chat";
-const DS_REASONER    = "deepseek-reasoner";
-// Gemini variants (Google API)
-const GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite-preview",
-];
-// Mistral variants for pragmatic explanations
-const MISTRAL_LARGE = "mistral-large-latest";
-const MISTRAL_SMALL = "mistral-small-latest";
-const MISTRAL_NEMO  = "open-mistral-nemo";
-
-// ── Prompt de sistema ─────────────────────────────────────────────────────────
 const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.)."; 
+
+// System prompts split by phase: extração (dispositivo/exemplos) vs. fusão/validação
+const SYS_EXTRACTION = SYS;
+const SYS_FUSION = "Você é um Especialista em Doutrina Jurídica. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos de texto retorne conteúdo em texto puro (sem markdown/HTML). NÃO exponha raciocínio, cadeia-de-pensamento ou comentários sobre A/B/modelos. Foque na fusão analítica e na produção do objeto JSON solicitado.";
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
@@ -114,7 +73,15 @@ NUNCA gere objetos separados para:
 - Incisos que apenas exemplificam ou listam hipóteses do caput.
 - Alíneas que subdividem um inciso já tratado como objeto único.
 
-Se o texto não contiver nenhum dispositivo legal identificável, retorne: []`;
+Se o texto não contiver nenhum dispositivo legal identificável, retorne: []
+
+EXCEÇÕES (OBRIGATÓRIAS) — ajuste automático para artigos com estrutura processual/administrativa:
+- Quando o artigo tiver 3 ou mais parágrafos numerados (§), gere SEMPRE um objeto por parágrafo numerado, mesmo que o parágrafo não constitua um instituto jurídico autônomo. Parágrafos numerados em leis processuais e administrativas costumam criar efeitos processuais ou de eficácia distintos que merecem explicação individual.
+
+- Quando o caput terminar com ":" e listar incisos, gere UM OBJETO por inciso (não um único objeto para o caput + todos os incisos). Cada objeto do inciso deve incluir o caput como contexto, usando [...] para abreviar o restante do caput quando necessário.
+
+Essas exceções prevalecem sobre o teste rápido acima quando aplicáveis.
+`;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  CHAMADA 1 — Dispositivos: OpenRouter → GROQ → Mistral (extração de dispositivos + exemplos)
@@ -244,17 +211,19 @@ const normalizeRamoInput = (value) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 const teoricoExplicacaoPrompt = (items, cls = {}) => {
-  const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
+  const N = Array.isArray(items) ? items.length : 0;
+  const list = items.map((it, i) => `--- Dispositivo ${i + 1} de ${N} ---\n${(it.dispositivo || "").slice(0, 300)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nCRÍTICO: O array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
 };
 
 const pragmaticoExplicacaoPrompt = (items, cls = {}) => {
-  const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
+  const N = Array.isArray(items) ? items.length : 0;
+  const list = items.map((it, i) => `--- Dispositivo ${i + 1} de ${N} ---\n${(it.dispositivo || "").slice(0, 300)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nMapeie todas as exceções, condições especiais e hipóteses que afastam a aplicação desta regra.\n\nDescreva as consequências jurídicas e os efeitos práticos da aplicação desta lei no mundo real.\n\nNão foque na teoria básica, vá direto para as entrelinhas e consequências práticas. Não se preocupe com formatação.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nATENÇÃO CRÍTICA: Suas explicações devem ser ESPECÍFICAS ao texto do dispositivo fornecido. NÃO mencione princípios jurídicos genéricos (legalidade, impessoalidade, moralidade, etc.) SALVO se eles estiverem explicitamente citados ou forem consequência direta do texto. NÃO fale sobre "poder de polícia", "controle judicial do mérito" ou "ato administrativo" se essas expressões não aparecerem no dispositivo.\n\nPara cada dispositivo, responda objetivamente: O que exatamente este texto proíbe, permite ou exige? Quando esta regra NÃO se aplica? Qual é a consequência prática de descumpri-la ou aplicá-la?\n\nCRÍTICO: O array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
 };
 
 // (mistralExplicacaoPrompt renamed/removed — we now use two separate prompts)
@@ -287,6 +256,8 @@ ${ramoSection}
 
 INSTRUÇÕES DE SAÍDA (JSON ESTRUTURADO — OBRIGATÓRIO):
 Retorne APENAS um array JSON, sem texto adicional.
+
+INSTRUÇÃO CRÍTICA DE CONTAGEM: O array de saída deve conter EXATAMENTE ${N} objetos — um para cada dispositivo recebido, na mesma ordem. Se recebeu ${N} dispositivos, retorne ${N} objetos. NÃO combine ou divida objetos.
 
 Cada item do array deve ter a estrutura exata abaixo:
 {
@@ -471,7 +442,8 @@ const callMistral = async (messages, env, logs = null, step = "exp.B") => {
   const mistralModels = [MISTRAL_LARGE, MISTRAL_SMALL, MISTRAL_NEMO];
   for (const model of mistralModels) {
     try {
-      const { parsed: r, raw } = await callApi(MISTRAL_URL, model, env.MISTRAL_API_KEY, messages, 0.4, 8000, 50000);
+      const timeoutMs = model === MISTRAL_LARGE ? 90000 : 50000;
+      const { parsed: r, raw } = await callApi(MISTRAL_URL, model, env.MISTRAL_API_KEY, messages, 0.4, 8000, timeoutMs);
       if (logs) logs.push({ provider: "Mistral", model, ok: true, step, ts: Date.now(), raw });
       return r;
     } catch (e) {
@@ -497,15 +469,29 @@ const callMistral = async (messages, env, logs = null, step = "exp.B") => {
 
 // ── Merge helpers ─────────────────────────────────────────────────────────────
 const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
-  return qwenArr.map((qItem, idx) => {
-    const gItem = idx < geminiArr.length ? geminiArr[idx] : null;
-    const mItem = idx < mistralArr.length ? mistralArr[idx] : null;
+  const maxLen = Math.max(
+    Array.isArray(qwenArr) ? qwenArr.length : 0,
+    Array.isArray(geminiArr) ? geminiArr.length : 0,
+    Array.isArray(mistralArr) ? mistralArr.length : 0
+  );
+
+  const getDispositivo = (idx) => {
+    if (qwenArr?.[idx]?.dispositivo) return qwenArr[idx].dispositivo;
+    if (geminiArr?.[idx]?.dispositivo) return geminiArr[idx].dispositivo;
+    if (mistralArr?.[idx]?.dispositivo) return mistralArr[idx].dispositivo;
+    return `Dispositivo ${idx + 1}`;
+  };
+
+  return Array.from({ length: maxLen }, (_, idx) => {
+    const qItem = qwenArr?.[idx] || null;
+    const gItem = geminiArr?.[idx] || null;
+    const mItem = mistralArr?.[idx] || null;
     return {
-      dispositivo: qItem.dispositivo,
+      dispositivo: getDispositivo(idx),
       explicacaoA: gItem?.explicacao || "",
       explicacaoB: mItem?.explicacao || "",
-      exemplos: Array.isArray(qItem.exemplos) ? qItem.exemplos : [],
-      fundamentacao: qItem.fundamentacao,
+      exemplos: Array.isArray(qItem?.exemplos) ? qItem.exemplos : (gItem?.exemplos || mItem?.exemplos || []),
+      fundamentacao: qItem?.fundamentacao || gItem?.fundamentacao || mItem?.fundamentacao || "",
     };
   });
 };
@@ -749,7 +735,7 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 1 — Qwen: dispositivos + exemplos práticos
           // ══════════════════════════════════════════════════════════════════════════
-          const qwenMsgs = [{ role: "system", content: SYS }, { role: "user", content: qwenUserPrompt(inputText, cls) }];
+          const qwenMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: qwenUserPrompt(inputText, cls) }];
           const qwenArr = await callDispositivos(qwenMsgs, context.env, logs, "step 1");
 
           if (qwenArr.length === 0) {
@@ -769,8 +755,8 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 2 — PARALELA: Explicação A (Teórico via Gemini) + Explicação B (Pragmático via Mistral)
           // ══════════════════════════════════════════════════════════════════════════
-          const msgsA = [{ role: "system", content: SYS }, { role: "user", content: teoricoExplicacaoPrompt(qwenArr, cls) }];
-          const msgsB = [{ role: "system", content: SYS }, { role: "user", content: pragmaticoExplicacaoPrompt(qwenArr, cls) }];
+          const msgsA = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: teoricoExplicacaoPrompt(qwenArr, cls) }];
+          const msgsB = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: pragmaticoExplicacaoPrompt(qwenArr, cls) }];
 
           const [resGemini, resMistral] = await Promise.allSettled([
             callGemini(msgsA, context.env, logs),
@@ -795,23 +781,25 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════
           //  CHAMADA 3 — DeepSeek Reasoner: fusão + validação + jurisprudência
           // ══════════════════════════════════════════════════════════════════
-          const valMsgs = [{ role: "system", content: SYS }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
+          const valMsgs = [{ role: "system", content: SYS_FUSION }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           try {
-            const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
-            console.log("[explain] DeepSeek Reasoner (fusão+validação): sucesso");
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
+            // Use DeepSeek Chat as primary fusor (mais rápido e robusto)
+            const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3, 8000, 20000);
+            console.log("[explain] DeepSeek Chat (fusão+validação): sucesso");
+            if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
             result = applyMergeValidation(dualInput, valArr);
-          } catch (reasonerErr) {
-            console.log(`[explain] Reasoner falhou (${reasonerErr.message}), tentando DeepSeek Chat`);
-            if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerErr.message, step: "fusão", ts: Date.now() });
+          } catch (chatErr) {
+            console.log(`[explain] DeepSeek Chat falhou (${chatErr.message}), tentando DeepSeek Reasoner`);
+            if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
             try {
-              const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3);
-              console.log("[explain] DeepSeek Chat (backup fusão): sucesso");
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
+              // Reasoner as fallback with larger timeout
+              const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3, 8000, 60000);
+              console.log("[explain] DeepSeek Reasoner (backup fusão): sucesso");
+              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
               result = applyMergeValidation(dualInput, valArr);
-            } catch (chatErr) {
-              console.log(`[explain] DeepSeek Chat fusão falhou (${chatErr.message}), tentando Gemini`);
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
+            } catch (reasonerErr) {
+              console.log(`[explain] Reasoner falhou (${reasonerErr.message}), tentando Gemini`);
+              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerErr.message, step: "fusão", ts: Date.now() });
               try {
                 const valArr = await callGemini(valMsgs, context.env, logs, "fusão");
                 if (Array.isArray(valArr) && valArr.length) {
@@ -859,7 +847,7 @@ export async function onRequestPost(context) {
           console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando DeepSeek fallback total`);
           await sendEvent({ progress: 50, message: "Recalculando via modelo principal..." });
 
-          const fbMsgs = [{ role: "system", content: SYS }, { role: "user", content: fullFallbackPrompt(inputText) }];
+          const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
           try {
             const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs);
             result = normalizeFullResult(fbArr);
