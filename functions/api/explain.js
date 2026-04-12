@@ -284,6 +284,9 @@ REGRAS:
 - Se um subcampo não se aplica, retorne null para esse subcampo.
 - Não exponha raciocínio, cadeia-de-pensamento, ou mencione A/B/modelos.
 - Formule com precisão doutrinária e prioridade à letra da lei quando existir conflito.
+ - Formule com precisão doutrinária e prioridade à letra da lei quando existir conflito.
+
+${penaField}
 
 ${list}`;
 };
