@@ -256,7 +256,7 @@ export async function onRequestPost(context) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${context.env.VITE_DEEPSEEK_KEY}`,
+        Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
       },
       body: JSON.stringify(bodyIA),
     });
