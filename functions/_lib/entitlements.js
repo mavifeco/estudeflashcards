@@ -1,3 +1,11 @@
+// Entitlements utilities:
+// - Centraliza regras de permissões e limites por plano (generate/explain/beta/priority).
+// - Resolve entitlements combinando: activation keys (chaves de ativação), billing (assinaturas), e overrides manuais.
+// - Exporta: `resolveUserEntitlements`, `setEntitlementOverride`, `removeEntitlementOverride`, `isEntitlementsShadowMode`.
+// - Persistência: cria/usa a tabela `user_entitlement_overrides` em D1/SQLite via `context.env.DB`.
+// Uso: endpoints server-side (webhooks, admin) devem chamar `resolveUserEntitlements(context, userId)`
+//       para obter a visão atual das permissões do usuário (enforced vs simulated) e `setEntitlementOverride`
+//       para ajustes manuais por usuário.
 import { ensureBillingSchema, getUserSubscription } from "./billing.js";
 
 const ENTITLEMENTS_BY_PLAN = {
