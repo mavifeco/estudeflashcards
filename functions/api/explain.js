@@ -247,54 +247,18 @@ const teoricoExplicacaoPrompt = (items, cls = {}) => {
   const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo `explicacao` (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
 };
 
 const pragmaticoExplicacaoPrompt = (items, cls = {}) => {
   const list = items.map((it, i) => `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nMapeie todas as exceções, condições especiais e hipóteses que afastam a aplicação desta regra.\n\nDescreva as consequências jurídicas e os efeitos práticos da aplicação desta lei no mundo real.\n\nNão foque na teoria básica, vá direto para as entrelinhas e consequências práticas. Não se preocupe com formatação.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo `explicacao` (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nMapeie todas as exceções, condições especiais e hipóteses que afastam a aplicação desta regra.\n\nDescreva as consequências jurídicas e os efeitos práticos da aplicação desta lei no mundo real.\n\nNão foque na teoria básica, vá direto para as entrelinhas e consequências práticas. Não se preocupe com formatação.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
 };
 
 // (mistralExplicacaoPrompt renamed/removed — we now use two separate prompts)
 const mistralExplicacaoPrompt = pragmaticoExplicacaoPrompt;
-  const list = items.map((it, i) => {
-    return `--- Dispositivo ${i + 1} ---\n${(it.dispositivo || "").slice(0, 500)}`;
-  }).join("\n\n");
-  const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
-  const ramoSection = cls.ramo ? `\nCONTEXTO DO RAMO (${cls.ramo.toUpperCase()}):${contextoRamo}\n` : "";
-  const penaRule = cls.tem_pena
-    ? "- Quando houver previsão de pena, mencione de forma genérica 'penas previstas (ver campo pena)' no quarto bloco — nunca repita a pena textual."
-    : "- NÃO mencione pena privativa de liberdade nem multa penal neste contexto — o ramo identificado não prevê isso.";
-
-  return `Para cada dispositivo abaixo, escreva uma EXPLICAÇÃO ESTRUTURADA em EXATAMENTE 4 blocos separados por UMA linha em branco.
-
-Regras estritas para a explicação:
-- A explicação deve conter EXATAMENTE 4 blocos (não mais, não menos), separados entre si por UMA linha em branco (\n\n).
-- Não use listas com bullets, nenhum título de seção, nem subtítulos — apenas texto corrido.
-- O bloco 2 pode ser mais extenso quando necessário para cobrir todos os itens enumerados do dispositivo.
-${penaRule}
-
-Os 4 blocos devem obedecer à seguinte ordem e função:
-1) Síntese curta (2–3 frases): resumo direto do que o dispositivo determina, em linguagem clara e acessível.
-2) Detalhamento dos elementos (sem limite rígido de frases — use tantas quantas necessário): descreva o conteúdo normativo em profundidade. Quando o dispositivo ENUMERA incisos, alíneas ou modalidades, explique CADA UM individualmente — defina o que significa, quando se aplica e como se distingue dos demais. NÃO basta citar nomes ou listar termos: o estudante deve entender o conceito e a função de cada item sem precisar consultar a lei. Se o artigo lista 7 modalidades, TODAS as 7 devem ser definidas. Para dispositivos sem enumeração, descreva os requisitos, sujeitos e condições de aplicação.
-3) Exceções e condições (2–4 frases): indique exceções, condições especiais, hipóteses que afastam a aplicação e a relação com dispositivos próximos.
-4) Consequências (2–4 frases): descreva as consequências jurídicas e efeitos práticos; NÃO repita a pena textual (veja regra acima).
-
-Adote tom de professor: claro, didático, preciso. Adapte-se ao ramo do direito quando necessário. Não invente fatos nem jurisprudência.
-FORMATAÇÃO DO CAMPO "explicacao" — TEXTO PURO OBRIGATÓRIO: Sem negrito (**palavra** ou <strong>), sem itálico (*palavra* ou <em>), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Termos em latim sem delimitadores. Parágrafos separados apenas por linha em branco.
-
-${ramoSection}
-Retorne um array JSON NA MESMA ORDEM dos dispositivos recebidos:
-[
-  {
-    "explicacao": "Texto da explicação com EXATAMENTE 4 blocos separados por uma linha em branco. Cada bloco com 2–4 frases."
-  }
-]
-
-${list}`;
-};
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  CHAMADA 3 — DeepSeek Reasoner: Fusão + Validação + Jurisprudência
