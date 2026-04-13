@@ -820,52 +820,26 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 3 — FUSÃO + VALIDAÇÃO: ordem preferencial de modelos
-          //  Preferência: DeepSeek Reasoner -> DeepSeek Chat -> OpenRouter -> Gemini -> Mistral -> Qwen
+          //  CHAMADA 3 — FUSÃO + VALIDAÇÃO: OpenRouter only
+          //  Ordem final: x-ai/grok-4.1-fast -> deepseek/deepseek-r1 -> deepseek/deepseek-chat
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS_FUSION }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           try {
             let fused = null;
-            // 1) DeepSeek Reasoner (primary, long timeout)
-            try {
-              const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3, 8000, 60000);
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
-              console.log("[explain] DeepSeek Reasoner (fusão+validação): sucesso");
-              fused = applyMergeValidation(dualInput, valArr);
-            } catch (reasonerErr) {
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerErr.message, step: "fusão", ts: Date.now() });
-              console.log(`[explain] DeepSeek Reasoner falhou (${reasonerErr.message})`);
-            }
-
-            // 2) DeepSeek Chat
-            if (!fused) {
+            // 1) OpenRouter chain
+            for (const model of OPENROUTER_FUS_MODELS) {
               try {
-                const { parsed: valArr, raw: valRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, valMsgs, 0.3, 8000, 20000);
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
-                console.log("[explain] DeepSeek Chat (fusão+validação): sucesso");
+                const { parsed: valArr, raw: valRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, valMsgs, 0.3, 8000, 20000);
+                if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
+                console.log(`[explain] OpenRouter (${model}) (fusão): sucesso`);
                 fused = applyMergeValidation(dualInput, valArr);
-              } catch (chatErr) {
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatErr.message, step: "fusão", ts: Date.now() });
-                console.log(`[explain] DeepSeek Chat falhou (${chatErr.message})`);
+                break;
+              } catch (orErr) {
+                if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orErr.message, step: "fusão", ts: Date.now() });
+                console.log(`[explain] OpenRouter (${model}) falhou (${orErr.message})`);
               }
             }
-
-            // 3) OpenRouter chain
-            if (!fused) {
-              for (const model of OPENROUTER_FUS_MODELS) {
-                try {
-                  const { parsed: valArr, raw: valRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, valMsgs, 0.3, 8000, 20000);
-                  if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
-                  console.log(`[explain] OpenRouter (${model}) (fusão): sucesso`);
-                  fused = applyMergeValidation(dualInput, valArr);
-                  break;
-                } catch (orErr) {
-                  if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orErr.message, step: "fusão", ts: Date.now() });
-                  console.log(`[explain] OpenRouter (${model}) falhou (${orErr.message})`);
-                }
-              }
-            }
-            // If still not fused, respect policy: DO NOT call any models beyond DeepSeek/OpenRouter.
+            // If still not fused, fallback to raw dualInput without any further model calls.
             if (!fused) {
               if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
               fused = dualInput.map(d => ({
@@ -880,48 +854,33 @@ export async function onRequestPost(context) {
 
             result = fused || [];
           } catch (pipeErr) {
-            // ── Fallback total: tentar DeepSeek Reasoner -> DeepSeek Chat -> OpenRouter chain
-            console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando DeepSeek fallback total`);
+            // ── Fallback total: OpenRouter only
+            console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando fallback total via OpenRouter`);
             await sendEvent({ progress: 50, message: "Recalculando via modelo principal..." });
             const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
             try {
-              try {
-                const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                result = normalizeFullResult(fbArr);
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-              } catch (reasonerFbErr) {
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerFbErr.message, step: "fallback-total", ts: Date.now() });
+              let fbResult = null;
+              for (const model of OPENROUTER_FUS_MODELS) {
                 try {
-                  const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                  result = normalizeFullResult(fbArr);
-                  if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-                } catch (chatFbErr) {
-                  if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatFbErr.message, step: "fallback-total", ts: Date.now() });
-                  let fbSuccess = false;
-                  for (const model of OPENROUTER_FUS_MODELS) {
-                    try {
-                      const { parsed: fbArr, raw: fbRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                      result = normalizeFullResult(fbArr);
-                      if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-                      fbSuccess = true;
-                      break;
-                    } catch (orFbErr) {
-                      if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orFbErr.message, step: "fallback-total", ts: Date.now() });
-                    }
-                  }
-                  if (!fbSuccess) {
-                    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatFbErr.message, step: "fallback-total", ts: Date.now() });
-                    throw chatFbErr;
-                  }
+                  const { parsed: fbArr, raw: fbRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, fbMsgs, 0.4, 8000, 60000);
+                  fbResult = normalizeFullResult(fbArr);
+                  if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
+                  break;
+                } catch (orFbErr) {
+                  if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orFbErr.message, step: "fallback-total", ts: Date.now() });
                 }
               }
-              if (!result) result = [];
-              if (logs && Array.isArray(result)) logs.push({ provider: "DeepSeek", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
+              if (!fbResult) {
+                if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fallback-total", ts: Date.now() });
+                fbResult = [];
+              }
+              result = fbResult;
+              if (logs && Array.isArray(result)) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
             } catch (fbErr) {
-              if (logs) logs.push({ provider: "DeepSeek", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
+              if (logs) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
               throw fbErr;
             }
-            console.log(`[explain] DeepSeek fallback total: sucesso (${result.length} dispositivos)`);
+            console.log(`[explain] OpenRouter fallback total: sucesso (${result.length} dispositivos)`);
           }
 
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
