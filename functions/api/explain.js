@@ -80,6 +80,9 @@ const GEMINI_MODELS     = [
 // Modelos OpenRouter específicos para fusão/backup (ordem desejada)
 const OPENROUTER_FUS_MODELS = [
   "x-ai/grok-4.1-fast",
+  "openai/gpt-oss-120b:free",
+  "stepfun/step-3.5-flash",
+  "openai/gpt-oss-120b",
   "deepseek/deepseek-r1",
   "deepseek/deepseek-chat",
 ];
@@ -821,7 +824,7 @@ export async function onRequestPost(context) {
 
           // ══════════════════════════════════════════════════════════════════
           //  CHAMADA 3 — FUSÃO + VALIDAÇÃO: OpenRouter only
-          //  Ordem final: x-ai/grok-4.1-fast -> deepseek/deepseek-r1 -> deepseek/deepseek-chat
+          //  Ordem final: x-ai/grok-4.1-fast -> openai/gpt-oss-120b:free -> stepfun/step-3.5-flash -> openai/gpt-oss-120b -> deepseek/deepseek-r1 -> deepseek/deepseek-chat
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS_FUSION }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           try {
