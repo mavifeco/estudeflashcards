@@ -13,39 +13,98 @@ import {
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 
-// Extrai o primeiro array JSON válido da resposta — sobrevive a texto extra,
-// múltiplos blocos de código e formatação inesperada do modelo
+// Extrai o primeiro JSON válido da resposta com heurística previsível:
+// tenta o conteúdo inteiro, depois o primeiro bloco JSON balanceado, e por fim
+// uma sanitização leve de aspas simples.
 const extractJson = (str) => {
-  const safe = (s) => (s || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/m, "").trim();
-  let s = safe(str);
-  try { return JSON.parse(s); } catch { }
-  // procura primeiro bloco JSON (array ou objeto)
-  const arrMatch = s.match(/(\[[\s\S]*\])/) || s.match(/(\{[\s\S]*\})/);
-  if (arrMatch) {
-    try { return JSON.parse(arrMatch[1]); } catch { }
-  }
-  // tentativas de sanitização simples
-  const sanitize = (text) => {
+  const stripPresentation = (s = "") => s
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```(?:json)?/gi, "")
+    .trim();
+
+  const normalizeJsonText = (text = "") => text
+    .replace(/\r\n/g, "\n")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .trim();
+
+  const tryParse = (text) => {
     if (!text) return null;
-    let t = text.replace(/\r\n/g, "\n");
-    t = t.replace(/[\x00-\x1F]+/g, "");
-    const m = t.match(/(\[[\s\S]*\])/) || t.match(/(\{[\s\S]*\})/);
-    if (m) {
-      try { return JSON.parse(m[1]); } catch { }
-    }
-    // last resort: try replacing single quotes with double quotes
     try {
-      const attempt = t.replace(/([\s,\{\[]|^)'([^']*)'(?=\s*[:,\]}]|$)/g, '$1"$2"').replace(/\"/g, '"');
-      return JSON.parse(attempt);
-    } catch { return null; }
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   };
-  return sanitize(s) || null;
+
+  const findBalancedSegment = (text, start) => {
+    const opening = text[start];
+    const closing = opening === "[" ? "]" : "}";
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = start; i < text.length; i += 1) {
+      const ch = text[i];
+
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === "\"") {
+          inString = false;
+        }
+        continue;
+      }
+
+      if (ch === "\"") {
+        inString = true;
+        continue;
+      }
+
+      if (ch === opening) depth += 1;
+      if (ch === closing) {
+        depth -= 1;
+        if (depth === 0) return text.slice(start, i + 1);
+      }
+    }
+
+    return null;
+  };
+
+  const tryParseFirstBalanced = (text) => {
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch !== "[" && ch !== "{") continue;
+      const candidate = findBalancedSegment(text, i);
+      if (!candidate) continue;
+      const parsed = tryParse(candidate);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  };
+
+  const clean = normalizeJsonText(stripPresentation(str || ""));
+  const direct = tryParse(clean);
+  if (direct != null) return direct;
+
+  const balanced = tryParseFirstBalanced(clean);
+  if (balanced != null) return balanced;
+
+  const singleQuoteSanitized = clean.replace(/([\s,\{\[]|^)'([^'\n\r]*)'(?=\s*[:,\]}]|$)/g, '$1"$2"');
+  const singleQuoteDirect = tryParse(singleQuoteSanitized);
+  if (singleQuoteDirect != null) return singleQuoteDirect;
+
+  return tryParseFirstBalanced(singleQuoteSanitized);
 };
 const SYS = "Você é um professor de direito brasileiro, especialista em todas as áreas (penal, civil, constitucional, administrativo, tributário, trabalhista, etc.). Sua missão é ensinar de forma clara, didática e precisa. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos 'explicacao' e 'exemplos' use texto absolutamente puro (sem asteriscos, negrito, itálico, HTML ou markdown). No campo 'dispositivo', use **negrito** apenas nos marcadores hierárquicos (Art., §, I, II, a), b), etc.)."; 
 
-// System prompts split by phase: extração (dispositivo/exemplos) vs. fusão/validação
-const SYS_EXTRACTION = SYS;
-const SYS_FUSION = "Você é um Especialista em Doutrina Jurídica. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos de texto retorne conteúdo em texto puro (sem markdown/HTML). NÃO exponha raciocínio, cadeia-de-pensamento ou comentários sobre A/B/modelos. Foque na fusão analítica e na produção do objeto JSON solicitado.";
+// System prompts separados por etapa para reduzir vazamento de instruções.
+const SYS_STRUCTURE = `${SYS} Nesta etapa, extraia apenas a estrutura legal e a fundamentação objetiva de cada dispositivo.`;
+const SYS_EXAMPLES = `${SYS} Nesta etapa, gere apenas o campo "exemplos" de cada dispositivo, em texto puro, sem comentários adicionais.`;
+const SYS_EXPLANATION = `${SYS} Nesta etapa, gere apenas o campo "explicacao" de cada dispositivo, em texto puro, sem outros campos.`;
+const SYS_FUSION = "Você é um Especialista em Doutrina Jurídica. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos de texto retorne conteúdo em texto puro (sem markdown/HTML). NÃO exponha raciocínio, cadeia-de-pensamento ou comentários sobre A/B/modelos. Preserve a fundamentação legal objetiva quando ela já for fornecida. Foque na fusão analítica e na produção do objeto JSON solicitado.";
+const SYS_FALLBACK = `${SYS} Nesta etapa de contingência, gere o objeto final completo de cada dispositivo com máxima fidelidade à lei seca, sem comentários fora do JSON.`;
 
 // ── URLs e Modelos ─────────────────────────────────────────────────────────
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -63,7 +122,7 @@ const GOOGLE_PRIMARY_MODELS = [
   "gemma-4-26b-a4b-it",
 ];
 
-const OPENROUTER_EXPLICACAO_B_MODELS = [
+const OPENROUTER_EXPLICACAO_TECNICA_MODELS = [
   "deepseek/deepseek-v3.2",
   "x-ai/grok-4.1-fast",
 ];
@@ -194,45 +253,38 @@ ${list}`;
 // ── Contexto dinâmico por ramo ────────────────────────────────────────────────
 const CONTEXTO_RAMO = {
   penal: `
-    - Identifique: tipo objetivo, tipo subjetivo, sujeitos, bem jurídico protegido.
-    - Extraia a pena em campo separado "pena".
-    - Mencione se é crime de ação pública ou privada, consumado/tentado.
-    - Relacione com causas de aumento/diminuição no mesmo artigo.`,
+    - Identifique, apenas se o texto permitir: núcleo da conduta, sujeitos, objeto jurídico e pena expressamente prevista.
+    - Se o próprio dispositivo trouxer qualificadoras, causas de aumento ou diminuição, explique-as.
+    - Não acrescente classificação doutrinária não sustentada pelo texto.`,
 
   constitucional: `
     - NÃO existe "pena" neste contexto. Omita qualquer referência.
-    - Identifique: natureza da norma (princípio, regra, garantia, direito fundamental).
-    - Mencione eficácia (plena, contida, limitada) quando relevante.
-    - Relacione com o bloco de constitucionalidade e eventuais ADIs/ADCs do STF.
-    - Explique aplicabilidade direta vs. necessidade de regulamentação.
-    - Quando o dispositivo for uma alínea ou inciso, explique como ele se diferencia das demais alíneas/incisos do mesmo artigo (ex: jus soli vs. jus sanguinis; critérios alternativos de aquisição de direito).`,
+    - Identifique a natureza da regra apenas quando isso decorrer do próprio texto.
+    - Explique o alcance imediato do dispositivo e eventuais condições de aplicação sem trazer precedentes ou controle abstrato não mencionado.`,
 
   tributário: `
     - NÃO existe "pena criminal" neste contexto (multas são sanções administrativas).
-    - Identifique: hipótese de incidência, base de cálculo, alíquota, sujeitos.
-    - Mencione princípios aplicáveis (legalidade, anterioridade, etc.).
-    - Diferencie imunidade, isenção e não-incidência se o texto tocar nesses conceitos.`,
+    - Identifique, se o texto trouxer, hipótese de incidência, sujeitos, base de cálculo, alíquota, imunidade, isenção ou não incidência.
+    - Não acrescente princípios tributários genéricos quando não forem necessários para entender o dispositivo.`,
 
   trabalhista: `
     - NÃO existe "pena privativa de liberdade" neste contexto.
-    - Identifique: direito do empregado, obrigação do empregador, prazo, exceções.
-    - Mencione se a regra é derrogável por convenção/acordo coletivo (reforma trabalhista).
-    - Relacione com OJs e Súmulas do TST quando relevante.`,
+    - Identifique direito, obrigação, prazo, condição e exceção expressamente presentes no texto.
+    - Não mencione OJs, Súmulas ou reforma trabalhista se isso não for indispensável para interpretar o dispositivo.`,
 
   civil: `
     - NÃO existe "pena" neste contexto. Sanções são cíveis (nulidade, indenização, etc.).
-    - Identifique: natureza jurídica do instituto, requisitos, efeitos, prazo prescricional/decadencial.
-    - Diferencie nulidade absoluta de relativa quando aplicável.`,
+    - Identifique natureza do instituto, requisitos, efeitos e prazos apenas quando o texto permitir.
+    - Diferencie conceitos próximos somente se isso ajudar a compreender o alcance do dispositivo.`,
 
   administrativo: `
     - Sanções são administrativas, não penais.
-    - Identifique: competência, ato administrativo, poder exercido, controle judicial.
-    - Mencione princípios da administração pública aplicáveis.`,
+    - Identifique os sujeitos alcançados, o vínculo com a administração, a atuação exigida e o alcance do controle sobre recursos ou funções públicas.
+    - Não introduza poderes administrativos, princípios ou controle judicial genéricos se não forem consequência direta do texto.`,
 
   processual: `
-    - Identifique: fase processual, legitimidade, prazo, recurso cabível.
-    - Mencione se a regra é de processo civil ou penal.
-    - Explique consequências processuais do descumprimento.`,
+    - Identifique fase processual, legitimidade, prazo, ônus e consequência processual quando isso decorrer do dispositivo.
+    - Não acrescente recurso cabível ou procedimento não mencionado no texto.`,
 
   misto: `
     - Trate cada dimensão separadamente na explicação.
@@ -242,16 +294,22 @@ const CONTEXTO_RAMO = {
 
 const getContextoRamo = (ramo) => CONTEXTO_RAMO[ramo] || CONTEXTO_RAMO.misto;
 
+const normalizeSearchText = (value) => (value || "")
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase()
+  .trim();
+
 const normalizeRamoInput = (value) => {
-  const txt = (value || "").toLowerCase();
-  if (txt.includes("direito penal") || txt.includes("penal") || txt.includes("criminal")) return "penal";
+  const txt = normalizeSearchText(value);
+  if (txt.includes("direito processual civil") || txt.includes("processual civil") || txt.includes("processo civil")) return "processual";
+  if (txt.includes("direito processual penal") || txt.includes("processual penal") || txt.includes("processo penal")) return "processual";
   if (txt.includes("direito constitucional") || txt.includes("constitucional")) return "constitucional";
   if (txt.includes("direito administrativo") || txt.includes("administrativo")) return "administrativo";
-  if (txt.includes("direito tributário") || txt.includes("tribut")) return "tributário";
+  if (txt.includes("direito tributario") || txt.includes("tribut")) return "tributário";
   if (txt.includes("direito trabalhista") || txt.includes("trabalh")) return "trabalhista";
-  if (txt.includes("direito processual civil") || txt.includes("processual civil")) return "processual";
-  if (txt.includes("direito processual penal") || txt.includes("processual penal")) return "processual";
-  if (txt.includes("direito civil") || txt.includes(" civil")) return "civil";
+  if (txt.includes("direito penal") || txt.includes("penal") || txt.includes("criminal")) return "penal";
+  if (txt.includes("direito civil") || txt === "civil" || txt.endsWith(" civil")) return "civil";
   return "misto";
 };
 
@@ -259,27 +317,66 @@ const normalizeRamoInput = (value) => {
 //  CHAMADAS 2 E 3 — Explicações A/B
 // ══════════════════════════════════════════════════════════════════════════════
 
-const teoricoExplicacaoPrompt = (items, cls = {}) => {
+const tecnicaExplicacaoPrompt = (items, cls = {}) => {
   const N = Array.isArray(items) ? items.length : 0;
   const list = items.map((it, i) => `--- Dispositivo ${i + 1} de ${N} ---\n${(it.dispositivo || "").slice(0, 300)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um professor de direito detalhista. Analise o artigo de lei fornecido e gere um material preparatório focado na compreensão textual e teórica.\n\nFaça uma síntese direta do que o dispositivo determina.\n\nDestrinche cada elemento do artigo. Se houver incisos, alíneas ou modalidades, explique cada um individualmente, definindo o que significa e quando se aplica, para que o aluno não precise ler a lei original para entender o conceito.\n\nNão se preocupe com formatação, apenas gere o conteúdo mais rico e didático possível.\n\nCRÍTICO: O array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
+  return `Você é um jurista e professor de direito extremamente técnico. Sua tarefa é produzir a EXPLICAÇÃO TÉCNICA do dispositivo legal, com rigor conceitual, precisão terminológica e aderência estrita à lei seca.
+
+CRÍTICO: o array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima, na mesma ordem. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.
+
+RETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).
+
+${ramoSection}
+REGRAS PARA A EXPLICAÇÃO TÉCNICA:
+- Priorize a letra da lei. Não invente elementos não contidos no dispositivo.
+- Explique com precisão: conceito jurídico central, sujeitos abrangidos, objeto da norma, pressupostos de incidência, alcance, limites e efeitos.
+- Se houver incisos, alíneas, parágrafos ou hipóteses distintas, destrinche cada um deles de modo explícito.
+- Diferencie o que está incluído, o que está excluído e o que depende de condição específica.
+- Quando útil, esclareça distinções técnicas próximas, mas sem transformar a resposta em aula genérica de princípios.
+- NÃO mencione princípios, poderes administrativos, doutrina ou controle judicial se não forem consequência direta e necessária do texto legal.
+- NÃO invente jurisprudência.
+- NÃO reproduza o dispositivo inteiro; explique-o.
+- Profundidade mínima: redija uma explicação densa, em texto corrido, com cerca de 180 a 320 palavras por dispositivo.
+- Linguagem: técnica, clara e precisa, como em material de revisão avançada para concurso.
+- Formatação: texto puro, sem markdown, bullets ou numeração.
+
+DISPOSITIVOS:
+${list}`;
 };
 
-const pragmaticoExplicacaoPrompt = (items, cls = {}) => {
+const feynmanExplicacaoPrompt = (items, cls = {}) => {
   const N = Array.isArray(items) ? items.length : 0;
   const list = items.map((it, i) => `--- Dispositivo ${i + 1} de ${N} ---\n${(it.dispositivo || "").slice(0, 300)}`).join("\n\n");
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
-  return `Você é um advogado prático e direto. Analise o texto de lei fornecido focando exclusivamente nos seus limites, exceções e aplicação real.\n\nATENÇÃO CRÍTICA: Suas explicações devem ser ESPECÍFICAS ao texto do dispositivo fornecido. NÃO mencione princípios jurídicos genéricos (legalidade, impessoalidade, moralidade, etc.) SALVO se eles estiverem explicitamente citados ou forem consequência direta do texto. NÃO fale sobre "poder de polícia", "controle judicial do mérito" ou "ato administrativo" se essas expressões não aparecerem no dispositivo.\n\nPara cada dispositivo, responda objetivamente: O que exatamente este texto proíbe, permite ou exige? Quando esta regra NÃO se aplica? Qual é a consequência prática de descumpri-la ou aplicá-la?\n\nCRÍTICO: O array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.\n\nRETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).\n\n${ramoSection}\nDISPOSITIVOS:\n${list}`;
-};
+  return `Você é um professor excelente em ensinar pelo método Feynman. Sua tarefa é produzir uma EXPLICAÇÃO DIDÁTICA DE ESTUDO: simples, intuitiva e fácil de memorizar, mas sem trair a precisão da lei.
 
-// (mistralExplicacaoPrompt renamed/removed — we now use two separate prompts)
-const mistralExplicacaoPrompt = pragmaticoExplicacaoPrompt;
+CRÍTICO: o array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima, na mesma ordem. Se recebeu ${N} dispositivos, retorne ${N} objetos. Não gere mais, não gere menos.
+
+RETORNE APENAS UM ARRAY JSON onde cada item é um objeto com o campo "explicacao" (string).
+
+${ramoSection}
+REGRAS PARA A EXPLICAÇÃO FEYNMAN:
+- Explique como se estivesse ensinando um aluno inteligente que ainda está consolidando a base.
+- Comece deixando claro, em linguagem simples, qual é a ideia central da norma.
+- Em seguida, explique passo a passo o que a regra quer dizer, quando ela se aplica e quando ela não se aplica.
+- Simplifique o vocabulário jurídico sempre que possível, mas sem perder o sentido técnico.
+- Se houver incisos, alíneas ou parágrafos, ajude o aluno a visualizar a lógica entre eles.
+- Destaque erros de compreensão comuns e pontos em que o estudante normalmente se confunde.
+- Pode usar comparações simples e discretas para facilitar a compreensão, mas sem infantilizar o texto.
+- NÃO invente jurisprudência.
+- NÃO transforme a resposta em conversa coloquial demais.
+- Profundidade mínima: redija uma explicação desenvolvida, em texto corrido, com cerca de 160 a 280 palavras por dispositivo.
+- Formatação: texto puro, sem markdown, bullets ou numeração.
+
+DISPOSITIVOS:
+${list}`;
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  CHAMADA 3 — DeepSeek Reasoner: Fusão + Validação + Jurisprudência
+//  CHAMADA 5 — Análise final / fusão / validação
 // ══════════════════════════════════════════════════════════════════════════════
 
 const mergeValidatePrompt = (items, cls = {}) => {
@@ -288,8 +385,9 @@ const mergeValidatePrompt = (items, cls = {}) => {
     const exArr = Array.isArray(it.exemplos) ? it.exemplos : [];
     return `--- Dispositivo ${i + 1} ---
 DISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}
-EXPLICAÇÃO TEÓRICA (A): ${it.explicacaoA || "(não disponível)"}
-EXPLICAÇÃO PRÁTICA E EXCEÇÕES (B): ${it.explicacaoB || "(não disponível)"}
+FUNDAMENTAÇÃO LEGAL ORIGINAL: ${it.fundamentacao || "(não disponível)"}
+EXPLICAÇÃO TÉCNICA (A): ${it.explicacaoA || "(não disponível)"}
+EXPLICAÇÃO FEYNMAN (B): ${it.explicacaoB || "(não disponível)"}
 EXEMPLOS: ${exArr.map((ex, j) => `\n  ${j + 1}. ${ex}`).join("")}`;
   }).join("\n\n");
 
@@ -300,7 +398,7 @@ EXEMPLOS: ${exArr.map((ex, j) => `\n  ${j + 1}. ${ex}`).join("")}`;
     : `- O campo "pena" deve ser SEMPRE null neste ramo — não existe pena privativa de liberdade ou multa penal aplicável.`;
 
   return `Você é um Especialista em Doutrina Jurídica atuando como editor-chefe de um sistema de ensino.
-Sua missão é realizar a FUSÃO ANALÍTICA de duas explicações (A e B) para criar o texto definitivo sobre o dispositivo legal.
+Sua missão é realizar a FUSÃO ANALÍTICA da lei seca com duas explicações complementares — uma TÉCNICA (A) e uma DIDÁTICA no estilo FEYNMAN (B) — para criar o texto definitivo sobre o dispositivo legal.
 
 ${ramoSection}
 
@@ -312,10 +410,10 @@ INSTRUÇÃO CRÍTICA DE CONTAGEM: O array de saída deve conter EXATAMENTE ${N} 
 Cada item do array deve ter a estrutura exata abaixo:
 {
   "explicacao": {
-    "sintese": "string (2–3 frases, texto puro)",
-    "detalhamento": "string (explique cada inciso/alínea/parágrafo; use conectivos)",
-    "excecoes_limites": "string or null (2–4 frases)",
-    "consequencias": "string (2–4 frases)"
+    "sintese": "string (3–5 frases, texto puro, apresentando a ideia central com clareza e precisão)",
+    "detalhamento": "string (explicação rica, aprofundada e didática; destrinche termos, hipóteses, incisos, alíneas e condições relevantes)",
+    "excecoes_limites": "string or null (explique quando a regra não se aplica, onde estão seus limites e quais confusões devem ser evitadas)",
+    "consequencias": "string (mostre os efeitos jurídicos e práticos da incidência ou do descumprimento da norma)"
   },
   "pena": "string or null",
   "jurisprudencia": "string or null",
@@ -326,8 +424,12 @@ REGRAS:
 - Strings devem ser texto puro (sem markdown ou HTML).
 - Se um subcampo não se aplica, retorne null para esse subcampo.
 - Não exponha raciocínio, cadeia-de-pensamento, ou mencione A/B/modelos.
-- Formule com precisão doutrinária e prioridade à letra da lei quando existir conflito.
- - Formule com precisão doutrinária e prioridade à letra da lei quando existir conflito.
+- A LEI SECA é a fonte prioritária. Se houver tensão entre A e B, a letra do dispositivo prevalece.
+- Use A para garantir rigor técnico e use B para ganhar clareza pedagógica.
+- A explicação final deve ficar mais rica do que A e mais precisa do que B.
+- No campo "fundamentacao", preserve a FUNDAMENTAÇÃO LEGAL ORIGINAL do item, sem substituir por princípios, doutrina ou comentários abstratos.
+- Não invente jurisprudência; se não tiver segurança, retorne null.
+- O detalhamento deve ser substancial, explicando a lógica da norma e não apenas reescrevendo sua conclusão.
 
 ${penaField}
 
@@ -335,16 +437,23 @@ ${list}`;
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  FALLBACK TOTAL — DeepSeek Chat gera tudo sozinho
+//  FALLBACK TOTAL — Geração integral por cadeia curta de contingência
 // ══════════════════════════════════════════════════════════════════════════════
 
-const fullFallbackPrompt = (text) => `Dado os dispositivos legais abaixo, retorne um array JSON.
+const fullFallbackPrompt = (text, cls = {}) => {
+  const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
+  const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
+  const penaField = cls.tem_pena
+    ? `- Se houver pena expressamente prevista no dispositivo, retorne-a no campo "pena". Se não houver, retorne null.`
+    : `- O campo "pena" deve ser null, salvo se o próprio texto legal trouxer sanção penal expressa.`;
+
+  return `Dado os dispositivos legais abaixo, retorne um array JSON.
 Para CADA dispositivo identificado, gere um objeto com TODOS estes campos:
 
 [
   {
     "dispositivo": "Transcrição do dispositivo COM a hierarquia completa do artigo-mãe usando [...] para abreviar trechos intermediários. Ex: Art. 12. São brasileiros: [...] I - natos: [...] a) os nascidos na República...",
-    "explicacao": "Explicação completa e didática, sem limite de tamanho. Tom de professor em sala de aula. Contextualize onde o dispositivo se insere, explique cada elemento, use analogias, mencione evolução histórica quando relevante. Parágrafos fluidos, sem bullets nem asteriscos.",
+    "explicacao": "Explicação consolidada, rica e precisa, em texto corrido. Priorize a lei seca, destrinche os elementos da norma, mostre sujeitos, condições, alcance, limites, efeitos e consequências práticas. Se houver hipóteses distintas, explique cada uma com clareza, sem inventar doutrina ou jurisprudência.",
     "exemplos": [
       "STRING de texto puro, parágrafo único narrativo de 60–120 palavras. Narre a situação e explique no mesmo parágrafo se a regra se aplica ou não e o motivo. NUNCA retorne objeto {}, campos separados ou JSON dentro do array."
     ],
@@ -353,6 +462,17 @@ Para CADA dispositivo identificado, gere um objeto com TODOS estes campos:
     "fundamentacao": "Ex: Art. 312, Código Penal."
   }
 ]
+
+${ramoSection}
+REGRAS PARA A EXPLICAÇÃO — OBRIGATÓRIO:
+- A lei seca é a fonte prioritária.
+- Explique a lógica da norma, não apenas sua conclusão.
+- Mostre expressamente o que está incluído, o que está excluído e o que depende de condição.
+- Se houver incisos, alíneas ou parágrafos relevantes, destrinche-os.
+- Não invente jurisprudência, evolução histórica, analogias extensas ou princípios genéricos se isso não for indispensável para compreender o texto.
+- Linguagem: técnica, clara e didática, em texto puro.
+
+${penaField}
 
 REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
 - Gere de 2 a 5 exemplos cobrindo todas as hipóteses do dispositivo.
@@ -367,6 +487,7 @@ ${GRANULARIDADE}
 
 DISPOSITIVOS:
 ${text}`;
+};
 
 // ── Chamadas genéricas a provider ────────────────────────────────────────────
 const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxTokens = 5000, timeoutMs = 35000) => {
@@ -527,7 +648,7 @@ const callExemplos = async (messages, env, logs = null, step = "exemplos") => {
   }
 };
 
-const callExplicacaoA = async (messages, env, logs = null, step = "exp.A") => {
+const callExplicacaoFeynman = async (messages, env, logs = null, step = "exp.B") => {
   try {
     return await callGoogleChain(GOOGLE_PRIMARY_MODELS, messages, env, logs, step, {
       temperature: 0.4,
@@ -543,9 +664,9 @@ const callExplicacaoA = async (messages, env, logs = null, step = "exp.A") => {
   }
 };
 
-const callExplicacaoB = async (messages, env, logs = null, step = "exp.B") => {
+const callExplicacaoTecnica = async (messages, env, logs = null, step = "exp.A") => {
   try {
-    return await callOpenRouterChain(OPENROUTER_EXPLICACAO_B_MODELS, messages, env, logs, step, {
+    return await callOpenRouterChain(OPENROUTER_EXPLICACAO_TECNICA_MODELS, messages, env, logs, step, {
       temperature: 0.4,
       maxTokens: 8000,
       timeoutMs: (model) => model === "deepseek/deepseek-v3.2" ? 60000 : 30000,
@@ -581,12 +702,28 @@ const callFullFallback = async (messages, env, logs = null, step = "fallback-tot
 };
 
 // ── Merge helpers ─────────────────────────────────────────────────────────────
-const buildDualInput = (estruturaArr, exemplosArr, explicacaoAArr, explicacaoBArr) => {
+const normalizeStageResults = (arr, expectedLen, step, logs = null) => {
+  if (!Array.isArray(arr) || arr.length === 0) return [];
+  if (arr.length !== expectedLen) {
+    if (logs) logs.push({
+      provider: "validation",
+      model: "cardinality-check",
+      ok: false,
+      step,
+      error: `Retornou ${arr.length}/${expectedLen} itens`,
+      ts: Date.now(),
+    });
+    return [];
+  }
+  return arr;
+};
+
+const buildDualInput = (estruturaArr, exemplosArr, explicacaoTecnicaArr, explicacaoFeynmanArr) => {
   const maxLen = Math.max(
     Array.isArray(estruturaArr) ? estruturaArr.length : 0,
     Array.isArray(exemplosArr) ? exemplosArr.length : 0,
-    Array.isArray(explicacaoAArr) ? explicacaoAArr.length : 0,
-    Array.isArray(explicacaoBArr) ? explicacaoBArr.length : 0
+    Array.isArray(explicacaoTecnicaArr) ? explicacaoTecnicaArr.length : 0,
+    Array.isArray(explicacaoFeynmanArr) ? explicacaoFeynmanArr.length : 0
   );
 
   const getDispositivo = (idx) => {
@@ -597,14 +734,14 @@ const buildDualInput = (estruturaArr, exemplosArr, explicacaoAArr, explicacaoBAr
   return Array.from({ length: maxLen }, (_, idx) => {
     const estruturaItem = estruturaArr?.[idx] || null;
     const exemplosItem = exemplosArr?.[idx] || null;
-    const explicacaoAItem = explicacaoAArr?.[idx] || null;
-    const explicacaoBItem = explicacaoBArr?.[idx] || null;
+    const explicacaoTecnicaItem = explicacaoTecnicaArr?.[idx] || null;
+    const explicacaoFeynmanItem = explicacaoFeynmanArr?.[idx] || null;
     return {
       dispositivo: getDispositivo(idx),
-      explicacaoA: explicacaoAItem?.explicacao || "",
-      explicacaoB: explicacaoBItem?.explicacao || "",
+      explicacaoA: explicacaoTecnicaItem?.explicacao || "",
+      explicacaoB: explicacaoFeynmanItem?.explicacao || "",
       exemplos: Array.isArray(exemplosItem?.exemplos) ? exemplosItem.exemplos : [],
-      fundamentacao: estruturaItem?.fundamentacao || explicacaoAItem?.fundamentacao || explicacaoBItem?.fundamentacao || "",
+      fundamentacao: estruturaItem?.fundamentacao || "",
     };
   });
 };
@@ -642,7 +779,7 @@ const applyMergeValidation = (dualInput, valArr) => {
         : [],
       jurisprudencia: v?.jurisprudencia && v.jurisprudencia !== "null" ? v.jurisprudencia : null,
       pena: v?.pena ?? null,
-      fundamentacao: v?.fundamentacao || item.fundamentacao || "",
+      fundamentacao: item.fundamentacao || v?.fundamentacao || "",
     };
   });
 };
@@ -661,7 +798,7 @@ const normalizeFullResult = (arr) => arr.map(item => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  HANDLER — SSE Streaming Pipeline (3 chamadas)
+//  HANDLER — SSE Streaming Pipeline (5 etapas + contingência)
 // ══════════════════════════════════════════════════════════════════════════════
 
 export async function onRequestPost(context) {
@@ -679,6 +816,9 @@ export async function onRequestPost(context) {
     }
 
     // ── Verificação de limite diário ─────────────────────────────────────────
+    // LIMITS controla elegibilidade diária do produto.
+    // evaluateRateLimit controla rajadas de uso por janela curta, mesmo quando
+    // o plano não tem direito diário ao recurso.
     const LIMITS = { dev: null, test: 3, paid: 1, free: 0 };
     const todayBR = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
@@ -848,7 +988,7 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 1 — Estrutura
           // ══════════════════════════════════════════════════════════════════════════
-          const estruturaMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: estruturaUserPrompt(inputText, cls) }];
+          const estruturaMsgs = [{ role: "system", content: SYS_STRUCTURE }, { role: "user", content: estruturaUserPrompt(inputText, cls) }];
           const estruturaArr = await callEstrutura(estruturaMsgs, context.env, logs, "estrutura");
 
           if (estruturaArr.length === 0) {
@@ -868,8 +1008,9 @@ export async function onRequestPost(context) {
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 2 — Exemplos
           // ══════════════════════════════════════════════════════════════════════════
-          const exemplosMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: exemplosUserPrompt(estruturaArr, cls) }];
-          const exemplosArr = await callExemplos(exemplosMsgs, context.env, logs, "exemplos");
+          const exemplosMsgs = [{ role: "system", content: SYS_EXAMPLES }, { role: "user", content: exemplosUserPrompt(estruturaArr, cls) }];
+          const exemplosRaw = await callExemplos(exemplosMsgs, context.env, logs, "exemplos");
+          const exemplosArr = normalizeStageResults(exemplosRaw, estruturaArr.length, "exemplos", logs);
 
           if (exemplosArr.length !== estruturaArr.length) {
             throw new Error(`Exemplos retornaram ${exemplosArr.length}/${estruturaArr.length} itens`);
@@ -878,30 +1019,32 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 35, message: "Estrutura e exemplos gerados" });
 
           // ══════════════════════════════════════════════════════════════════════════
-          //  CHAMADAS 3 E 4 — PARALELAS: Explicação A + Explicação B
+          //  CHAMADAS 3 E 4 — PARALELAS: A técnica + B Feynman
           // ══════════════════════════════════════════════════════════════════════════
-          const msgsA = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: teoricoExplicacaoPrompt(estruturaArr, cls) }];
-          const msgsB = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: pragmaticoExplicacaoPrompt(estruturaArr, cls) }];
+          const msgsA = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: tecnicaExplicacaoPrompt(estruturaArr, cls) }];
+          const msgsB = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: feynmanExplicacaoPrompt(estruturaArr, cls) }];
 
-          const [resExplicacaoA, resExplicacaoB] = await Promise.allSettled([
-            callExplicacaoA(msgsA, context.env, logs),
-            callExplicacaoB(msgsB, context.env, logs),
+          const [resTecnica, resFeynman] = await Promise.allSettled([
+            callExplicacaoTecnica(msgsA, context.env, logs, "exp.A"),
+            callExplicacaoFeynman(msgsB, context.env, logs, "exp.B"),
           ]);
 
-          const explicacaoAArr = resExplicacaoA.status === "fulfilled" ? resExplicacaoA.value : [];
-          const explicacaoBArr = resExplicacaoB.status === "fulfilled" ? resExplicacaoB.value : [];
+          const explicacaoTecnicaRaw = resTecnica.status === "fulfilled" ? resTecnica.value : [];
+          const explicacaoFeynmanRaw = resFeynman.status === "fulfilled" ? resFeynman.value : [];
+          const explicacaoTecnicaArr = normalizeStageResults(explicacaoTecnicaRaw, estruturaArr.length, "exp.A", logs);
+          const explicacaoFeynmanArr = normalizeStageResults(explicacaoFeynmanRaw, estruturaArr.length, "exp.B", logs);
 
-          console.log(`[explain] Explicação A: ${resExplicacaoA.status} (${explicacaoAArr.length})`);
-          console.log(`[explain] Explicação B: ${resExplicacaoB.status} (${explicacaoBArr.length})`);
+          console.log(`[explain] Explicação A técnica: ${resTecnica.status} (${explicacaoTecnicaArr.length})`);
+          console.log(`[explain] Explicação B Feynman: ${resFeynman.status} (${explicacaoFeynmanArr.length})`);
 
           // Se ambas falharam, lança erro para cair no fallback total
-          if (explicacaoAArr.length === 0 && explicacaoBArr.length === 0) {
+          if (explicacaoTecnicaArr.length === 0 && explicacaoFeynmanArr.length === 0) {
             throw new Error("Ambas explicações (A + B) falharam");
           }
 
-          const dualInput = buildDualInput(estruturaArr, exemplosArr, explicacaoAArr, explicacaoBArr);
+          const dualInput = buildDualInput(estruturaArr, exemplosArr, explicacaoTecnicaArr, explicacaoFeynmanArr);
 
-          await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
+          await sendEvent({ progress: 55, message: "Explicações técnica e Feynman geradas, iniciando consolidação..." });
 
           // ══════════════════════════════════════════════════════════════════
           //  CHAMADA 5 — ANÁLISE FINAL / FUSÃO
@@ -909,8 +1052,11 @@ export async function onRequestPost(context) {
           const valMsgs = [{ role: "system", content: SYS_FUSION }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
           let fused = null;
           try {
-            const valArr = await callFinalAnalysis(valMsgs, context.env, logs, "fusão");
-            fused = applyMergeValidation(dualInput, valArr);
+            const valRaw = await callFinalAnalysis(valMsgs, context.env, logs, "fusão");
+            const valArr = normalizeStageResults(valRaw, dualInput.length, "fusão", logs);
+            if (valArr.length === dualInput.length) {
+              fused = applyMergeValidation(dualInput, valArr);
+            }
           } catch (analysisErr) {
             console.log(`[explain] Análise final falhou (${analysisErr.message}), usando merge cru`);
           }
@@ -931,11 +1077,11 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
 
         } catch (pipeErr) {
-          // ── Fallback total: análise final gera tudo sozinha ─────────────────
+          // ── Fallback total: trilha curta de contingência gera o resultado final ──
           console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando fallback total`);
-          await sendEvent({ progress: 50, message: "Recalculando via modelo principal..." });
+          await sendEvent({ progress: 50, message: "Recalculando via trilha de contingência..." });
 
-          const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
+          const fbMsgs = [{ role: "system", content: SYS_FALLBACK }, { role: "user", content: fullFallbackPrompt(inputText, cls) }];
           try {
             result = await callFullFallback(fbMsgs, context.env, logs, "fallback-total");
             if (logs && Array.isArray(result)) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
