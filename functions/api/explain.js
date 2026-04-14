@@ -335,6 +335,9 @@ REGRAS PARA A EXPLICAÇÃO TÉCNICA:
 - Se houver incisos, alíneas, parágrafos ou hipóteses distintas, destrinche cada um deles de modo explícito.
 - Diferencie o que está incluído, o que está excluído e o que depende de condição específica.
 - Quando útil, esclareça distinções técnicas próximas, mas sem transformar a resposta em aula genérica de princípios.
+- Não apresente como certeza classificações interpretativas que não estejam expressas no texto, como: rol taxativo, rol exemplificativo, equiparação jurídica plena, natureza exaustiva, vedação implícita absoluta ou exclusão categórica de hipóteses não mencionadas.
+- Se houver espaço para dúvida interpretativa, prefira formulação prudente e descritiva, como "o texto indica", "o dispositivo exige", "a redação sugere" ou "a norma alcança, ao menos, as hipóteses expressamente previstas".
+- Não trate consequência mediata de todo o regime jurídico como se fosse consequência imediata do dispositivo, salvo quando essa ligação for direta e segura.
 - NÃO mencione princípios, poderes administrativos, doutrina ou controle judicial se não forem consequência direta e necessária do texto legal.
 - NÃO invente jurisprudência.
 - NÃO reproduza o dispositivo inteiro; explique-o.
@@ -365,7 +368,9 @@ REGRAS PARA A EXPLICAÇÃO FEYNMAN:
 - Simplifique o vocabulário jurídico sempre que possível, mas sem perder o sentido técnico.
 - Se houver incisos, alíneas ou parágrafos, ajude o aluno a visualizar a lógica entre eles.
 - Destaque erros de compreensão comuns e pontos em que o estudante normalmente se confunde.
-- Pode usar comparações simples e discretas para facilitar a compreensão, mas sem infantilizar o texto.
+- Pode usar comparações simples e discretas para facilitar a compreensão, mas sem slogans, frases de efeito, metáforas expansivas ou imagens retóricas que façam o texto parecer mais categórico do que a lei permite.
+- Não use exemplos hipotéticos dentro da própria explicação; os exemplos já serão tratados em etapa separada.
+- Quando houver zona de incerteza interpretativa, explique com linguagem simples, porém prudente, sem transformar leitura possível em verdade absoluta.
 - NÃO invente jurisprudência.
 - NÃO transforme a resposta em conversa coloquial demais.
 - Profundidade mínima: redija uma explicação desenvolvida, em texto corrido, com cerca de 160 a 280 palavras por dispositivo.
@@ -430,6 +435,11 @@ REGRAS:
 - No campo "fundamentacao", preserve a FUNDAMENTAÇÃO LEGAL ORIGINAL do item, sem substituir por princípios, doutrina ou comentários abstratos.
 - Não invente jurisprudência; se não tiver segurança, retorne null.
 - O detalhamento deve ser substancial, explicando a lógica da norma e não apenas reescrevendo sua conclusão.
+- Não transforme inferências interpretativas em afirmações categóricas quando elas não decorrerem claramente do texto.
+- Evite rótulos classificatórios fortes sem apoio textual expresso, como "rol taxativo", "rol exemplificativo", "equiparação plena", "lista fechada", "vedação absoluta" ou fórmulas equivalentes.
+- Se a lei apenas sujeita alguém a determinado regime ou sanção, não reescreva isso como mudança completa de status jurídico, salvo quando o próprio texto fizer essa equiparação.
+- Em "consequencias", priorize o efeito normativo imediato do dispositivo. Não liste sanções específicas, regimes paralelos ou efeitos acessórios que não estejam diretamente ancorados no texto analisado.
+- Quando mencionar limites, prefira dizer o que o dispositivo claramente exige ou não exige; não exclua de modo categórico hipóteses que dependam de interpretação adicional.
 
 ${penaField}
 
