@@ -241,8 +241,11 @@ REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
   Errado: {"situacao":"...","aplicacao":"..."}
   Correto: "Caio, empresário, ofereceu R$ 50 mil a Semprônio alegando ter influência sobre o fiscal. A regra se aplica porque..."
 - Use nomes fictícios (Caio, Mévia, Tício, Semprônio, Lúcia, Públia, Quinto) e situações realistas do cotidiano.
-- Os exemplos devem cobrir situações em que a regra SE APLICA e situações em que NÃO se aplica.
-- Para cada exemplo, narre a situação e explique no mesmo parágrafo o PORQUÊ da regra se aplicar ou não.
+- Sempre que o texto permitir com segurança, inclua ao menos um exemplo de incidência clara e um de não incidência clara.
+- Se o dispositivo não permitir construir com segurança um exemplo de não incidência clara, use um caso limítrofe ou de insuficiência de elementos e diga expressamente que a conclusão depende de dado adicional.
+- Só diga que a regra "não se aplica" quando faltar um requisito textual indispensável ou quando a própria redação excluir a hipótese com nitidez.
+- Evite fatos ambíguos, contraditórios ou excessivamente interpretativos. O exemplo deve ilustrar a lei, não forçar uma tese.
+- Para cada exemplo, narre a situação e explique no mesmo parágrafo o porquê da incidência, da não incidência ou da necessidade de elementos adicionais.
 - Se o dispositivo tem alíneas/incisos com hipóteses distintas, crie pelo menos um exemplo para cada hipótese.
 - FORMATAÇÃO DOS EXEMPLOS: texto puro obrigatório — sem asteriscos, negrito, itálico, markdown ou HTML.
 
@@ -334,9 +337,12 @@ REGRAS PARA A EXPLICAÇÃO TÉCNICA:
 - Explique com precisão: conceito jurídico central, sujeitos abrangidos, objeto da norma, pressupostos de incidência, alcance, limites e efeitos.
 - Se houver incisos, alíneas, parágrafos ou hipóteses distintas, destrinche cada um deles de modo explícito.
 - Diferencie o que está incluído, o que está excluído e o que depende de condição específica.
+- Ao apontar hipótese de não incidência ou de exclusão, faça isso apenas quando faltar requisito textual indispensável ou quando a redação realmente autorizar essa negativa.
 - Quando útil, esclareça distinções técnicas próximas, mas sem transformar a resposta em aula genérica de princípios.
 - Não apresente como certeza classificações interpretativas que não estejam expressas no texto, como: rol taxativo, rol exemplificativo, equiparação jurídica plena, natureza exaustiva, vedação implícita absoluta ou exclusão categórica de hipóteses não mencionadas.
 - Se houver espaço para dúvida interpretativa, prefira formulação prudente e descritiva, como "o texto indica", "o dispositivo exige", "a redação sugere" ou "a norma alcança, ao menos, as hipóteses expressamente previstas".
+- Não converta redações abertas em fronteiras rígidas nem transforme conceitos amplos em listas fechadas sem apoio textual expresso.
+- Se o dispositivo for predominantemente conceitual, definidor, competencial ou organizatório, priorize alcance, critérios e enquadramento; não antecipe um catálogo de sanções ou efeitos mediatos do regime inteiro.
 - Não trate consequência mediata de todo o regime jurídico como se fosse consequência imediata do dispositivo, salvo quando essa ligação for direta e segura.
 - NÃO mencione princípios, poderes administrativos, doutrina ou controle judicial se não forem consequência direta e necessária do texto legal.
 - NÃO invente jurisprudência.
@@ -371,6 +377,8 @@ REGRAS PARA A EXPLICAÇÃO FEYNMAN:
 - Pode usar comparações simples e discretas para facilitar a compreensão, mas sem slogans, frases de efeito, metáforas expansivas ou imagens retóricas que façam o texto parecer mais categórico do que a lei permite.
 - Não use exemplos hipotéticos dentro da própria explicação; os exemplos já serão tratados em etapa separada.
 - Quando houver zona de incerteza interpretativa, explique com linguagem simples, porém prudente, sem transformar leitura possível em verdade absoluta.
+- Quando mencionar hipótese de não incidência, só faça isso se a negativa estiver claramente apoiada no texto ou na ausência inequívoca de requisito essencial. Se houver dúvida, diga que a conclusão depende de elemento adicional.
+- Em dispositivos conceituais, definidores, competenciais ou organizatórios, explique principalmente quem, o quê, quando e em que condições a norma alcança, sem inflar consequências sancionatórias não descritas.
 - NÃO invente jurisprudência.
 - NÃO transforme a resposta em conversa coloquial demais.
 - Profundidade mínima: redija uma explicação desenvolvida, em texto corrido, com cerca de 160 a 280 palavras por dispositivo.
@@ -435,11 +443,17 @@ REGRAS:
 - No campo "fundamentacao", preserve a FUNDAMENTAÇÃO LEGAL ORIGINAL do item, sem substituir por princípios, doutrina ou comentários abstratos.
 - Não invente jurisprudência; se não tiver segurança, retorne null.
 - O detalhamento deve ser substancial, explicando a lógica da norma e não apenas reescrevendo sua conclusão.
+- Antes de escrever, identifique a natureza predominante do dispositivo: conceitual/definidor, procedimental, sancionatório, competencial/organizatório ou material de obrigação/direito. A redação final deve respeitar essa natureza.
+- Em dispositivos conceituais ou definidores, foque em enquadramento, alcance, sujeitos, critérios e limites. Nesse caso, "consequencias" deve tratar do efeito normativo imediato do enquadramento, e não de um catálogo amplo de sanções.
+- Em dispositivos procedimentais, "consequencias" deve descrever o efeito processual ou procedimental imediato, sem resumir abstratamente todo o sistema.
+- Em dispositivos sancionatórios, só detalhe sanções específicas quando elas estiverem expressas ou diretamente ancoradas no próprio texto.
+- Em dispositivos competenciais ou organizatórios, foque em atribuições, deveres, limites de atuação e efeitos imediatos da distribuição normativa.
 - Não transforme inferências interpretativas em afirmações categóricas quando elas não decorrerem claramente do texto.
 - Evite rótulos classificatórios fortes sem apoio textual expresso, como "rol taxativo", "rol exemplificativo", "equiparação plena", "lista fechada", "vedação absoluta" ou fórmulas equivalentes.
 - Se a lei apenas sujeita alguém a determinado regime ou sanção, não reescreva isso como mudança completa de status jurídico, salvo quando o próprio texto fizer essa equiparação.
 - Em "consequencias", priorize o efeito normativo imediato do dispositivo. Não liste sanções específicas, regimes paralelos ou efeitos acessórios que não estejam diretamente ancorados no texto analisado.
 - Quando mencionar limites, prefira dizer o que o dispositivo claramente exige ou não exige; não exclua de modo categórico hipóteses que dependam de interpretação adicional.
+- Em "excecoes_limites", só afirme não incidência categórica quando o próprio texto excluir a hipótese ou quando faltar requisito textual indispensável.
 
 ${penaField}
 
@@ -479,6 +493,8 @@ REGRAS PARA A EXPLICAÇÃO — OBRIGATÓRIO:
 - Explique a lógica da norma, não apenas sua conclusão.
 - Mostre expressamente o que está incluído, o que está excluído e o que depende de condição.
 - Se houver incisos, alíneas ou parágrafos relevantes, destrinche-os.
+- Se o dispositivo for conceitual, definidor, competencial ou organizatório, priorize alcance, enquadramento, sujeitos, critérios e limites, evitando inflar consequências mediatas do regime jurídico.
+- Só trate hipótese de não incidência como certa quando faltar requisito textual indispensável ou quando a própria redação excluir a hipótese com nitidez.
 - Não invente jurisprudência, evolução histórica, analogias extensas ou princípios genéricos se isso não for indispensável para compreender o texto.
 - Linguagem: técnica, clara e didática, em texto puro.
 
@@ -490,7 +506,9 @@ REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
 - NUNCA retorne objetos, chaves {}, campos "situacao"/"aplicacao"/"fundamento" ou qualquer estrutura JSON dentro do array.
   Errado:  {"situacao": "...", "aplicacao": "..."}
   Correto: "Caio, auditor fiscal, recebeu de Tício a promessa de R$ 30 mil para emitir certidão falsa. A regra se aplica porque..."
-- Inclua tanto situações em que a regra SE APLICA quanto situações em que NÃO se aplica, narrando o motivo no mesmo parágrafo.
+- Sempre que o texto permitir com segurança, inclua ao menos um exemplo de incidência clara e um de não incidência clara.
+- Se não for possível construir com segurança um exemplo de não incidência clara, use um caso limítrofe e diga que a conclusão depende de elemento adicional.
+- Só diga que a regra não se aplica quando faltar requisito textual indispensável ou quando a própria redação excluir a hipótese com nitidez.
 - FORMATAÇÃO: Sem asteriscos, sem negrito, sem itálico, sem markdown. Texto puro.
 
 ${GRANULARIDADE}
@@ -728,6 +746,122 @@ const normalizeStageResults = (arr, expectedLen, step, logs = null) => {
   return arr;
 };
 
+const normalizePlainText = (value = "") => String(value || "").replace(/\s+/g, " ").trim();
+
+const splitSentences = (value = "") => normalizePlainText(value)
+  .split(/(?<=[.!?])\s+/)
+  .map((part) => part.trim())
+  .filter(Boolean);
+
+const inferNormativeProfile = (value = "") => {
+  const txt = normalizeSearchText(value);
+  if (/\bpara os efeitos\b|\bconsideram-se\b|\bconsidera-se\b|\bentende-se\b|\bdefine-se\b|\bconceitua-se\b|\bsao considerados\b|\be considerado\b/.test(txt)) return "conceitual";
+  if (/\bprazo\b|\brecurso\b|\bcontestacao\b|\bcitacao\b|\bintimacao\b|\baudiencia\b|\bprocedimento\b|\bprocesso\b|\bpeticao\b|\bonus\b/.test(txt)) return "processual";
+  if (/\bpena\b|\bsancoes\b|\bsancao\b|\bmulta\b|\breclusao\b|\bdetencao\b|\bpunid[oa]\b|\bsujeita-se as sancoes\b|\bsujeitam-se as sancoes\b/.test(txt)) return "sancionatorio";
+  if (/\bcompete\b|\bcompetencia\b|\bincumbe\b|\bcabe a\b|\batribuicao\b|\batribui-se\b|\bsera exercid[ao]\b/.test(txt)) return "organizatorio";
+  return "geral";
+};
+
+const INTERPRETIVE_OVERREACH_PATTERNS = [
+  /\brol taxativo\b/i,
+  /\brol exemplificativo\b/i,
+  /\blista fechada\b/i,
+  /\bequipara(?:cao|ção)\b/i,
+  /\bequiparad[oa]s?\b/i,
+  /\bvedacao absoluta\b/i,
+  /\bvedação absoluta\b/i,
+  /\bexclusao categorica\b/i,
+  /\bexclusão categórica\b/i,
+];
+
+const SPECIFIC_SANCTION_OVERREACH_PATTERNS = [
+  /\bsuspens[aã]o dos direitos pol[ií]ticos\b/i,
+  /\bperda da fun[cç][aã]o p[uú]blica\b/i,
+  /\bproibi[cç][aã]o de contratar\b/i,
+  /\bdeclara[cç][aã]o de inidoneidade\b/i,
+  /\bsuspens[aã]o de atividades\b/i,
+];
+
+const hasSpecificSanctionAnchor = (value = "") => /\breclus[aã]o\b|\bdeten[cç][aã]o\b|\bmulta\b|\bsuspens[aã]o\b|\bperda\b|\bproibi[cç][aã]o\b/.test(normalizeSearchText(value));
+
+const filterRiskySentences = (value = "", profile = "geral", dispositivo = "") => {
+  const dispositivoHasSpecificSanction = hasSpecificSanctionAnchor(dispositivo);
+  const filtered = splitSentences(value).filter((sentence) => {
+    const normalizedSentence = normalizeSearchText(sentence);
+    if (INTERPRETIVE_OVERREACH_PATTERNS.some((pattern) => pattern.test(normalizedSentence))) return false;
+    if ((profile === "conceitual" || profile === "organizatorio" || !dispositivoHasSpecificSanction)
+      && SPECIFIC_SANCTION_OVERREACH_PATTERNS.some((pattern) => pattern.test(normalizedSentence))) return false;
+    return true;
+  });
+  return normalizePlainText(filtered.join(" "));
+};
+
+const buildGenericLimits = (profile = "geral") => {
+  if (profile === "processual") {
+    return "Os limites de incidência decorrem dos requisitos processuais expressamente descritos no texto. Fora dessas condições objetivas, a conclusão depende da análise do caso concreto e do restante da disciplina aplicável.";
+  }
+  if (profile === "sancionatorio") {
+    return "Os limites de incidência decorrem das condições expressamente previstas no próprio dispositivo. Fora dos requisitos descritos pela lei, a responsabilização ou a sujeição ao regime correspondente depende da análise do caso concreto e do restante do regime jurídico aplicável.";
+  }
+  if (profile === "organizatorio") {
+    return "Os limites da norma decorrem da própria distribuição de competências, deveres ou atribuições descrita no texto. Situações que escapem desses elementos expressos exigem leitura conjunta do restante do regime jurídico pertinente.";
+  }
+  return "Os limites de incidência decorrem dos requisitos expressamente previstos no próprio dispositivo. Fora das hipóteses claramente descritas pelo texto, a conclusão depende da análise do caso concreto e do restante do regime jurídico aplicável.";
+};
+
+const buildGenericConsequence = (profile = "geral") => {
+  if (profile === "conceitual") {
+    return "A consequência imediata do dispositivo é delimitar o enquadramento jurídico da situação ou da pessoa descrita pelo texto, definindo quem ou o que fica dentro do alcance da norma e do regime correspondente, quando presentes os demais requisitos legais.";
+  }
+  if (profile === "processual") {
+    return "A consequência imediata do dispositivo é produzir o efeito processual ou procedimental indicado no texto, condicionando a prática do ato, o exercício da faculdade processual ou o ônus correspondente.";
+  }
+  if (profile === "sancionatorio") {
+    return "A consequência imediata do dispositivo é sujeitar a pessoa, a conduta ou a situação descrita ao regime sancionatório previsto na lei, nos limites e condições expressamente estabelecidos pelo próprio texto.";
+  }
+  if (profile === "organizatorio") {
+    return "A consequência imediata do dispositivo é distribuir atribuições, competências, deveres ou limites de atuação entre os sujeitos previstos na norma, delimitando a atuação juridicamente exigida.";
+  }
+  return "A consequência imediata do dispositivo é definir o alcance normativo da regra e os efeitos jurídicos básicos decorrentes de sua incidência, conforme os requisitos expressos no texto.";
+};
+
+const sanitizeExampleText = (value = "") => {
+  const clean = normalizePlainText(value);
+  const hasNegativeConclusion = /\b(?:a regra )?(?:n[aã]o se aplica|n[aã]o incide)\b/i.test(clean);
+  const hasPublicOrNormativeLink = /\badministra[cç][aã]o\b|\b[óo]rg[aã]o\b|\bservidor\b|\bcargo\b|\bfun[cç][aã]o\b|\bmandato\b|\bnomea[cç][aã]o\b|\bdesigna[cç][aã]o\b|\bconv[eê]nio\b|\bcontrato\b|\btermo de parceria\b|\btermo de coopera[cç][aã]o\b|\brepasse\b|\brecursos? p[úu]blicos?\b/i.test(clean);
+  const hasClearAbsenceMarker = /\baus[eê]ncia de\b|\bn[aã]o houve\b|\bnunca recebeu\b|\bsem qualquer\b|\bsem v[ií]nculo\b|\bsem investidura\b|\bsem designa[cç][aã]o\b|\bsem nomea[cç][aã]o\b|\bn[aã]o possui\b|\bn[aã]o recebeu\b|\bsem repasse\b|\bsem recursos? p[úu]blicos?\b|\bmera rela[cç][aã]o privada\b|\bestritamente privada\b/i.test(clean);
+
+  if (hasNegativeConclusion && hasPublicOrNormativeLink && !hasClearAbsenceMarker) {
+    return clean.replace(/\b(?:a regra )?(?:n[aã]o se aplica|n[aã]o incide)\b/i, "a incidência da regra dependerá de elementos adicionais");
+  }
+
+  return clean;
+};
+
+const sanitizeExplicacaoStruct = (explicacaoStruct, dispositivo = "") => {
+  if (!explicacaoStruct || typeof explicacaoStruct !== "object") return null;
+  const profile = inferNormativeProfile(dispositivo);
+  const sanitized = {
+    sintese: filterRiskySentences(explicacaoStruct.sintese || "", profile, dispositivo) || normalizePlainText(explicacaoStruct.sintese || ""),
+    detalhamento: filterRiskySentences(explicacaoStruct.detalhamento || "", profile, dispositivo) || normalizePlainText(explicacaoStruct.detalhamento || ""),
+    excecoes_limites: null,
+    consequencias: buildGenericConsequence(profile),
+  };
+
+  const rawLimites = normalizePlainText(explicacaoStruct.excecoes_limites || "");
+  if (rawLimites) {
+    sanitized.excecoes_limites = filterRiskySentences(rawLimites, profile, dispositivo) || buildGenericLimits(profile);
+  }
+
+  const rawConsequencias = normalizePlainText(explicacaoStruct.consequencias || "");
+  if (rawConsequencias) {
+    const filteredConsequencias = filterRiskySentences(rawConsequencias, profile, dispositivo);
+    sanitized.consequencias = filteredConsequencias || buildGenericConsequence(profile);
+  }
+
+  return sanitized;
+};
+
 const buildDualInput = (estruturaArr, exemplosArr, explicacaoTecnicaArr, explicacaoFeynmanArr) => {
   const maxLen = Math.max(
     Array.isArray(estruturaArr) ? estruturaArr.length : 0,
@@ -761,23 +895,25 @@ const applyMergeValidation = (dualInput, valArr) => {
     const v = idx < valArr.length ? valArr[idx] : null;
     let explicacao_text = "";
     let explicacao_struct = null;
+    const profile = inferNormativeProfile(item.dispositivo);
 
     if (v && v.explicacao) {
       if (typeof v.explicacao === 'object') {
-        explicacao_struct = v.explicacao;
+        explicacao_struct = sanitizeExplicacaoStruct(v.explicacao, item.dispositivo);
         const parts = [
-          v.explicacao.sintese || "",
-          v.explicacao.detalhamento || "",
-          v.explicacao.excecoes_limites || "",
-          v.explicacao.consequencias || "",
+          explicacao_struct?.sintese || "",
+          explicacao_struct?.detalhamento || "",
+          explicacao_struct?.excecoes_limites || "",
+          explicacao_struct?.consequencias || "",
         ].filter(Boolean);
         explicacao_text = parts.join("\n\n");
       } else {
-        explicacao_text = v.explicacao;
+        explicacao_text = filterRiskySentences(v.explicacao, profile, item.dispositivo) || normalizePlainText(v.explicacao);
       }
     } else {
       // fallback to provided A or B raw texts
-      explicacao_text = item.explicacaoA || item.explicacaoB || "";
+      const rawFallback = item.explicacaoA || item.explicacaoB || "";
+      explicacao_text = filterRiskySentences(rawFallback, profile, item.dispositivo) || normalizePlainText(rawFallback);
     }
 
     return {
@@ -785,7 +921,9 @@ const applyMergeValidation = (dualInput, valArr) => {
       explicacao: explicacao_text,
       explicacao_struct: explicacao_struct,
       exemplos: Array.isArray(item.exemplos)
-        ? item.exemplos.map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
+        ? item.exemplos
+          .map(ex => typeof ex === 'string' ? ex : (ex?.texto || ex?.exemplo || ex?.descricao || JSON.stringify(ex)))
+          .map(sanitizeExampleText)
         : [],
       jurisprudencia: v?.jurisprudencia && v.jurisprudencia !== "null" ? v.jurisprudencia : null,
       pena: v?.pena ?? null,
@@ -796,11 +934,12 @@ const applyMergeValidation = (dualInput, valArr) => {
 
 // ── Normaliza resultado do fallback total ─────────────────────────────────────
 const normalizeFullResult = (arr) => arr.map(item => {
+  const profile = inferNormativeProfile(item.dispositivo || "");
   return {
     dispositivo: item.dispositivo || "",
-    explicacao: item.explicacao || item.traducao || "",
+    explicacao: filterRiskySentences(item.explicacao || item.traducao || "", profile, item.dispositivo || "") || normalizePlainText(item.explicacao || item.traducao || ""),
     explicacao_struct: null,
-    exemplos: Array.isArray(item.exemplos) ? item.exemplos : [],
+    exemplos: Array.isArray(item.exemplos) ? item.exemplos.map(sanitizeExampleText) : [],
     jurisprudencia: item.jurisprudencia && item.jurisprudencia !== "null" ? item.jurisprudencia : null,
     pena: item.pena ?? null,
     fundamentacao: item.fundamentacao || "",
