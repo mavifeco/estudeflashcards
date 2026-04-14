@@ -47,44 +47,36 @@ const SYS = "Você é um professor de direito brasileiro, especialista em todas 
 const SYS_EXTRACTION = SYS;
 const SYS_FUSION = "Você é um Especialista em Doutrina Jurídica. Retorne APENAS JSON válido, sem texto antes ou depois, sem blocos de código markdown. Nos campos de texto retorne conteúdo em texto puro (sem markdown/HTML). NÃO exponha raciocínio, cadeia-de-pensamento ou comentários sobre A/B/modelos. Foque na fusão analítica e na produção do objeto JSON solicitado.";
 
-// DeepSeek provider defaults (used as model names / endpoints in calls below).
-// These are safe defaults; deployments may override behaviors via provider keys.
-const DS_URL = "https://api.deepseek.com/chat/completions";
-const DS_CHAT = "deepseek-chat";
-const DS_REASONER = "deepseek-reasoner";
-
 // ── URLs e Modelos ─────────────────────────────────────────────────────────
-const GROQ_URL    = "https://api.groq.com/openai/v1/chat/completions";
-const OR_URL      = "https://openrouter.ai/api/v1/chat/completions";
-const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
-const GEMINI_URL  = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
+const GOOGLE_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
-const QWEN_OR           = "openai/gpt-oss-120b:free";
-const QWEN_OR_NEXT      = "qwen/qwen3-next-80b-a3b-instruct:free";
-const META_LLAMA_INSTRUCT = "meta-llama/llama-3.3-70b-instruct:free";
-const QWEN_GROQ         = "qwen/qwen3-32b";
-const GROQ_OPENAI_OSS   = "openai/gpt-oss-120b";
-const LLAMA_VERSATILE   = "llama-3.3-70b-versatile";
-const MISTRAL_MODEL     = "mistral-medium-latest";
-const MISTRAL_BACKUP1   = "mistral-small-latest";
-const MISTRAL_LARGE     = "mistral-large-latest";
-const MISTRAL_SMALL     = "mistral-small-latest";
-const MISTRAL_NEMO      = "open-mistral-nemo";
-const GEMINI_MODELS     = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite-preview",
+const OPENROUTER_STRUCTURE_MODELS = [
+  "openai/gpt-oss-120b:free",
+  "nvidia/nemotron-3-super-120b-a12b:free",
 ];
 
-// Modelos OpenRouter específicos para fusão/backup (ordem desejada)
-const OPENROUTER_FUS_MODELS = [
+const GOOGLE_PRIMARY_MODELS = [
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+  "gemma-4-31b-it",
+  "gemma-4-26b-a4b-it",
+];
+
+const OPENROUTER_EXPLICACAO_B_MODELS = [
+  "deepseek/deepseek-v3.2",
   "x-ai/grok-4.1-fast",
-  "openai/gpt-oss-120b:free",
-  "stepfun/step-3.5-flash",
-  "openai/gpt-oss-120b",
+];
+
+const OPENROUTER_FINAL_ANALYSIS_MODELS = [
   "deepseek/deepseek-r1",
-  "deepseek/deepseek-chat",
+  "deepseek/deepseek-v3.2",
+  "x-ai/grok-4.1-fast",
+];
+
+const OPENROUTER_TOTAL_FALLBACK_MODELS = [
+  "deepseek/deepseek-v3.2",
+  "x-ai/grok-4.1-fast",
 ];
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
@@ -124,10 +116,10 @@ Essas exceções prevalecem sobre o teste rápido acima quando aplicáveis.
 `;
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  CHAMADA 1 — Dispositivos: OpenRouter → GROQ → Mistral (extração de dispositivos + exemplos)
+//  CHAMADA 1 — Estrutura: OpenRouter → Google API
 // ══════════════════════════════════════════════════════════════════════════════
 
-const qwenUserPrompt = (text, cls = {}) => {
+const estruturaUserPrompt = (text, cls = {}) => {
   const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
   const ramoHeader = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
   return `Dado os dispositivos legais abaixo, retorne um array JSON.
@@ -136,9 +128,6 @@ Para CADA dispositivo identificado, gere um objeto com estes campos:
 [
   {
     "dispositivo": "Transcrição LITERAL do texto legal, palavra por palavra, com **negrito** nos marcadores hierárquicos. Ex: **Art. 12.** São brasileiros: [...] **I** – natos: [...] **a)** os nascidos na República Federativa do Brasil...",
-    "exemplos": [
-      "Texto corrido de 60 a 120 palavras. Narre a situação, indique se a regra se aplica ou não e explique o motivo — tudo em um único parágrafo contínuo, sem campos separados, sem chaves, sem JSON interno."
-    ],
     "fundamentacao": "Ex: Art. 312, Código Penal. Ou: Art. 5º, XXXV, CF/88."
   }
 ]
@@ -156,30 +145,50 @@ REGRA CRÍTICA PARA O CAMPO "dispositivo" — TRANSCRIÇÃO LITERAL COM HIERARQU
 - PROIBIDO ABSOLUTAMENTE no campo "dispositivo": acrescentar qualquer palavra sua; análise, doutrina, jurisprudência; termos como 'tipo objetivo', 'bem jurídico', 'eficácia plena'; ultrapassar o ponto final do último trecho legal; exceder 400 caracteres após os [...].
 - O campo termina onde o texto da lei termina. Nenhuma palavra sua.
 
-REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
-- Gere de 2 a 5 exemplos, dependendo de quantas hipóteses/situações o dispositivo aborda.
-- Cada exemplo deve ser uma STRING de texto puro, em um único parágrafo narrativo contínuo de 60 a 120 palavras.
-- COMPRIMENTO MÍNIMO OBRIGATÓRIO: cada exemplo DEVE ter no mínimo 60 palavras e ao menos 3 frases completas. Exemplos de uma única frase serão rejeitados. Narre a situação com detalhes concretos (contexto do personagem, ação praticada, motivação) e explique em profundidade o raciocínio jurídico de por que a regra se aplica ou não.
-- NUNCA retorne objetos, chaves {}, campos "situacao"/"aplicacao"/"fundamento" ou qualquer estrutura JSON dentro do array de exemplos.
-  Errado:  {"situacao": "...", "aplicacao": "..."}
-  Correto: "Caio, empresário, ofereceu R$ 50 mil a Semprônio alegando ter influência sobre o fiscal. A regra se aplica porque..."
-- Use nomes fictícios (Caio, Mévia, Tício, Semprônio, Lúcia) e situações realistas do cotidiano.
-- Os exemplos devem cobrir TODAS as possibilidades do dispositivo: tanto situações em que a regra SE APLICA quanto situações em que NÃO se aplica.
-- Para cada exemplo, narre a situação e explique no mesmo parágrafo o PORQUÊ da regra se aplicar ou não (qual elemento está presente ou ausente).
-- Se o dispositivo tem alíneas/incisos com hipóteses distintas, crie pelo menos um exemplo para cada hipótese.
-- Varie os elementos alterados: sujeito diferente, conduta diferente, condição ausente, etc.
-- NUNCA crie exemplos sobre concurso de pessoas, cumplicidade ou crime derivado — isso pertence a outro dispositivo.
-- NUNCA use os nomes João, Maria, Pedro, Carlos, Ana ou qualquer nome comum. Use APENAS os seguintes nomes fictícios quando for necessário incluir nomes: Caio, Mévia, Tício, Semprônio, Lúcia, Públia, Quinto. ISSO É OBRIGATÓRIO e será verificado automaticamente.
-- FORMATAÇÃO DOS EXEMPLOS: Texto puro obrigatório — sem asteriscos, negrito, itálico, markdown ou HTML.
-
 FORMATAÇÃO POR CAMPO — OBRIGATÓRIO:
 - Campo "dispositivo": negrito permitido e obrigatório nos marcadores hierárquicos (Art., §, I, II, a), b), etc.).
-- Campos "explicacao" e "exemplos": texto absolutamente puro — sem negrito (**palavra**), sem itálico (*palavra*), sem sublinhado, sem markdown, sem HTML, sem bullets, sem hífens no início de linha. Parágrafos separados apenas por linha em branco.
+- Campos de texto adicionais: texto puro — sem markdown, HTML ou análise fora dos campos pedidos.
 
 ${GRANULARIDADE}
 
 DISPOSITIVOS:
 ${text}`;
+};
+
+const exemplosUserPrompt = (items, cls = {}) => {
+  const N = Array.isArray(items) ? items.length : 0;
+  const list = items.map((it, i) => `--- Dispositivo ${i + 1} de ${N} ---\nDISPOSITIVO: ${(it.dispositivo || "").slice(0, 500)}\nFUNDAMENTAÇÃO: ${it.fundamentacao || "(não disponível)"}`).join("\n\n");
+  const contextoRamo = cls.ramo ? getContextoRamo(cls.ramo) : "";
+  const ramoSection = cls.ramo ? `\nRAMO DO DIREITO: ${cls.ramo.toUpperCase()}\n${contextoRamo}\n` : "";
+  return `Você é um professor de direito brasileiro e vai gerar APENAS exemplos práticos para os dispositivos abaixo.
+
+CRÍTICO: O array retornado deve ter EXATAMENTE ${N} itens — um para cada dispositivo numerado acima, na mesma ordem.
+
+RETORNE APENAS UM ARRAY JSON onde cada item é um objeto com a estrutura:
+[
+  {
+    "exemplos": [
+      "Texto corrido de 60 a 120 palavras. Narre a situação, indique se a regra se aplica ou não e explique o motivo — tudo em um único parágrafo contínuo, sem campos separados, sem chaves, sem JSON interno."
+    ]
+  }
+]
+
+${ramoSection}
+REGRAS PARA EXEMPLOS — OBRIGATÓRIO:
+- Gere de 2 a 5 exemplos, dependendo de quantas hipóteses/situações o dispositivo aborda.
+- Cada exemplo deve ser uma STRING de texto puro, em um único parágrafo narrativo contínuo de 60 a 120 palavras.
+- COMPRIMENTO MÍNIMO OBRIGATÓRIO: cada exemplo DEVE ter no mínimo 60 palavras e ao menos 3 frases completas. Exemplos de uma única frase serão rejeitados.
+- NUNCA retorne objetos, chaves {}, campos "situacao"/"aplicacao"/"fundamento" ou qualquer estrutura JSON dentro do array de exemplos.
+  Errado: {"situacao":"...","aplicacao":"..."}
+  Correto: "Caio, empresário, ofereceu R$ 50 mil a Semprônio alegando ter influência sobre o fiscal. A regra se aplica porque..."
+- Use nomes fictícios (Caio, Mévia, Tício, Semprônio, Lúcia, Públia, Quinto) e situações realistas do cotidiano.
+- Os exemplos devem cobrir situações em que a regra SE APLICA e situações em que NÃO se aplica.
+- Para cada exemplo, narre a situação e explique no mesmo parágrafo o PORQUÊ da regra se aplicar ou não.
+- Se o dispositivo tem alíneas/incisos com hipóteses distintas, crie pelo menos um exemplo para cada hipótese.
+- FORMATAÇÃO DOS EXEMPLOS: texto puro obrigatório — sem asteriscos, negrito, itálico, markdown ou HTML.
+
+DISPOSITIVOS:
+${list}`;
 };
 
 // ── Contexto dinâmico por ramo ────────────────────────────────────────────────
@@ -247,7 +256,7 @@ const normalizeRamoInput = (value) => {
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  CHAMADA 2 — Mistral: Explicação Completa (didática, densa)
+//  CHAMADAS 2 E 3 — Explicações A/B
 // ══════════════════════════════════════════════════════════════════════════════
 
 const teoricoExplicacaoPrompt = (items, cls = {}) => {
@@ -359,7 +368,7 @@ ${GRANULARIDADE}
 DISPOSITIVOS:
 ${text}`;
 
-// ── Chamada genérica a provider ───────────────────────────────────────────────
+// ── Chamadas genéricas a provider ────────────────────────────────────────────
 const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxTokens = 5000, timeoutMs = 35000) => {
   if (!apiKey) throw new Error(`Missing API key for model ${model}`);
   const ctrl = new AbortController();
@@ -386,156 +395,216 @@ const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxToken
   }
 };
 
-// ── Failover Qwen: OpenRouter(group) → GROQ(group) → Mistral M → Mistral S → Gemini → DeepSeek ──
-const callDispositivos = async (messages, env, logs = null, step = "") => {
-  // 1. OpenRouter group — tentar estes modelos em ordem (via OpenRouter API)
-  const openRouterModels = [QWEN_OR, QWEN_OR_NEXT, META_LLAMA_INSTRUCT];
-  for (const model of openRouterModels) {
+const getGoogleThinkingConfig = (model) => {
+  if (model.startsWith("gemini-3")) return { thinkingLevel: "low" };
+  if (model.startsWith("gemini-2.5")) return { thinkingBudget: 0 };
+  return null;
+};
+
+const callGoogleApi = async (model, apiKey, messages, temperature = 0.2, maxOutputTokens = 5000, timeoutMs = 45000) => {
+  if (!apiKey) throw new Error(`Missing API key for model ${model}`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const systemText = messages.filter((msg) => msg.role === "system").map((msg) => msg.content || "").join("\n\n").trim();
+  const userText = messages.filter((msg) => msg.role !== "system").map((msg) => msg.content || "").join("\n\n").trim();
+  const generationConfig = {
+    temperature,
+    maxOutputTokens,
+    responseMimeType: "application/json",
+  };
+  const thinkingConfig = getGoogleThinkingConfig(model);
+  if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
+  const payload = {
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    generationConfig,
+  };
+  if (systemText) payload.systemInstruction = { parts: [{ text: systemText }] };
+
+  try {
+    const res = await fetch(`${GOOGLE_MODELS_URL}/${model}:generateContent`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+    clearTimeout(timer);
+    const json = await res.json();
+    if (!res.ok || json?.error) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+    const candidate = json?.candidates?.[0] || {};
+    const raw = Array.isArray(candidate?.content?.parts)
+      ? candidate.content.parts.map((part) => part?.text || "").join("").trim()
+      : "";
+    if (!raw) throw new Error(`Resposta vazia${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
+    let parsed;
     try {
-      const { parsed: r, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
-      if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
-      return r;
-    } catch (e) {
-      if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
+      parsed = extractJson(raw);
+    } catch {
+      throw new Error(`JSON inválido retornado pelo modelo${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
     }
-  }
-
-  // 2. GROQ group — se OpenRouter (todos) falharem, tentar via GROQ API nesta ordem
-  const groqModels = [GROQ_OPENAI_OSS, LLAMA_VERSATILE, QWEN_GROQ];
-  for (const model of groqModels) {
-    try {
-      const { parsed: r, raw } = await callApi(GROQ_URL, model, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
-      if (logs) logs.push({ provider: "Groq", model, ok: true, step, ts: Date.now(), raw });
-      return r;
-    } catch (e) {
-      if (logs) logs.push({ provider: "Groq", model, ok: false, error: e.message, step, ts: Date.now() });
-    }
-  }
-
-  console.log("[explain] OpenRouter/Groq falharam, tentando Mistral...");
-
-  // 3. Mistral Medium
-  try {
-    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_MODEL, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: true, step, ts: Date.now(), raw });
-    return r;
+    if (parsed == null) throw new Error(`JSON inválido retornado pelo modelo${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
   } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_MODEL, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 4. Mistral Small
-  try {
-    const { parsed: r, raw } = await callApi(MISTRAL_URL, MISTRAL_BACKUP1, env.MISTRAL_API_KEY, messages, 0.4, 5000, 20000);
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Mistral", model: MISTRAL_BACKUP1, ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 5. Gemini (variant chain via callGemini)
-  try {
-    const r = await callGemini(messages, env, logs, step);
-    if (Array.isArray(r) && r.length) return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "Gemini", model: "gemini-chain", ok: false, error: e.message, step, ts: Date.now() });
-  }
-
-  // 6. DeepSeek Chat — último recurso absoluto
-  try {
-    const { parsed: r, raw } = await callApi(DS_URL, DS_CHAT, env.DEEPSEEK_API_KEY, messages);
-    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step, ts: Date.now(), raw });
-    return r;
-  } catch (e) {
-    if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: e.message, step, ts: Date.now() });
-    throw new Error(`[${step}] Todos os providers falharam`);
+    clearTimeout(timer);
+    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
+    throw e;
   }
 };
 
-// ── Failover Gemini: tentar múltiplas variantes Gemini via Google API, depois OpenRouter
-const callGemini = async (messages, env, logs = null, step = "exp.A") => {
-  // 1. Gemini variants (Google API)
-  for (const model of GEMINI_MODELS) {
+const callOpenRouterChain = async (models, messages, env, logs = null, step = "", options = {}) => {
+  const {
+    temperature = 0.4,
+    maxTokens = 5000,
+    timeoutMs = 30000,
+  } = options;
+  let lastErr = null;
+  for (const model of models) {
     try {
-      const { parsed: r, raw } = await callApi(GEMINI_URL, model, env.GEMINI_API_KEY, messages);
-      if (logs) logs.push({ provider: "Gemini", model, ok: true, step, ts: Date.now(), raw });
-      return r;
-    } catch (e) {
-      if (logs) logs.push({ provider: "Gemini", model, ok: false, error: e.message, step, ts: Date.now() });
-    }
-  }
-
-  // 2. OpenRouter fallback (se todas as variantes Gemini falharem)
-  const openRouterModels = [QWEN_OR, QWEN_OR_NEXT, META_LLAMA_INSTRUCT];
-  for (const model of openRouterModels) {
-    try {
-      const { parsed: r, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, 0.4, 5000, 20000);
+      const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+      const { parsed, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, temperature, maxTokens, timeout);
       if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
-      return r;
+      return parsed;
     } catch (e) {
+      lastErr = e;
       if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
     }
   }
-
-  // Nada funcionou — devolve array vazio para o pipeline paralelizado lidar com a falta
-  return [];
+  throw new Error(`[${step}] OpenRouter chain failed${lastErr ? `: ${lastErr.message}` : ""}`);
 };
 
-// ── Failover Mistral: Medium → Small → Gemini? → Qwen(OR→Groq→...) → DeepSeek ─────────────────────────
-const callMistral = async (messages, env, logs = null, step = "exp.B") => {
-  // 1. Mistral Large / primary variants
-  const mistralModels = [MISTRAL_LARGE, MISTRAL_SMALL, MISTRAL_NEMO];
-  for (const model of mistralModels) {
+const callGoogleChain = async (models, messages, env, logs = null, step = "", options = {}) => {
+  const {
+    temperature = 0.2,
+    maxTokens = 5000,
+    timeoutMs = 45000,
+  } = options;
+  let lastErr = null;
+  for (const model of models) {
     try {
-      const timeoutMs = model === MISTRAL_LARGE ? 90000 : 50000;
-      const { parsed: r, raw } = await callApi(MISTRAL_URL, model, env.MISTRAL_API_KEY, messages, 0.4, 8000, timeoutMs);
-      if (logs) logs.push({ provider: "Mistral", model, ok: true, step, ts: Date.now(), raw });
-      return r;
+      const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+      const { parsed, raw } = await callGoogleApi(model, env.GEMINI_API_KEY, messages, temperature, maxTokens, timeout);
+      if (logs) logs.push({ provider: "Google", model, ok: true, step, ts: Date.now(), raw });
+      return parsed;
     } catch (e) {
-      if (logs) logs.push({ provider: "Mistral", model, ok: false, error: e.message, step, ts: Date.now() });
+      lastErr = e;
+      if (logs) logs.push({ provider: "Google", model, ok: false, error: e.message, step, ts: Date.now() });
     }
   }
+  throw new Error(`[${step}] Google chain failed${lastErr ? `: ${lastErr.message}` : ""}`);
+};
 
-  // 2. GROQ fallback group (se Mistral falhar)
-  const groqModels = [GROQ_OPENAI_OSS, LLAMA_VERSATILE, QWEN_GROQ];
-  for (const model of groqModels) {
-    try {
-      const { parsed: r, raw } = await callApi(GROQ_URL, model, env.GROQ_API_KEY, messages, 0.4, 5000, 20000);
-      if (logs) logs.push({ provider: "Groq", model, ok: true, step, ts: Date.now(), raw });
-      return r;
-    } catch (e) {
-      if (logs) logs.push({ provider: "Groq", model, ok: false, error: e.message, step, ts: Date.now() });
-    }
+const callEstrutura = async (messages, env, logs = null, step = "estrutura") => {
+  try {
+    return await callOpenRouterChain(OPENROUTER_STRUCTURE_MODELS, messages, env, logs, step, {
+      temperature: 0.2,
+      maxTokens: 5000,
+      timeoutMs: 20000,
+    });
+  } catch {
+    return await callGoogleChain(GOOGLE_PRIMARY_MODELS, messages, env, logs, step, {
+      temperature: 0.2,
+      maxTokens: 5000,
+      timeoutMs: 45000,
+    });
   }
+};
 
-  // 3. Último recurso: tentar extração generalizada (callDispositivos) que inclui OpenRouter/Groq/DeepSeek
-  return await callDispositivos(messages, env, logs, step);
+const callExemplos = async (messages, env, logs = null, step = "exemplos") => {
+  try {
+    return await callOpenRouterChain(OPENROUTER_STRUCTURE_MODELS, messages, env, logs, step, {
+      temperature: 0.3,
+      maxTokens: 9000,
+      timeoutMs: 25000,
+    });
+  } catch {
+    return await callGoogleChain(GOOGLE_PRIMARY_MODELS, messages, env, logs, step, {
+      temperature: 0.3,
+      maxTokens: 9000,
+      timeoutMs: 60000,
+    });
+  }
+};
+
+const callExplicacaoA = async (messages, env, logs = null, step = "exp.A") => {
+  try {
+    return await callGoogleChain(GOOGLE_PRIMARY_MODELS, messages, env, logs, step, {
+      temperature: 0.4,
+      maxTokens: 8000,
+      timeoutMs: 60000,
+    });
+  } catch {
+    return await callOpenRouterChain(OPENROUTER_STRUCTURE_MODELS, messages, env, logs, step, {
+      temperature: 0.4,
+      maxTokens: 8000,
+      timeoutMs: 25000,
+    });
+  }
+};
+
+const callExplicacaoB = async (messages, env, logs = null, step = "exp.B") => {
+  try {
+    return await callOpenRouterChain(OPENROUTER_EXPLICACAO_B_MODELS, messages, env, logs, step, {
+      temperature: 0.4,
+      maxTokens: 8000,
+      timeoutMs: (model) => model === "deepseek/deepseek-v3.2" ? 60000 : 30000,
+    });
+  } catch {
+    return await callOpenRouterChain(OPENROUTER_STRUCTURE_MODELS, messages, env, logs, step, {
+      temperature: 0.4,
+      maxTokens: 8000,
+      timeoutMs: 25000,
+    });
+  }
+};
+
+const callFinalAnalysis = async (messages, env, logs = null, step = "fusão") => {
+  return await callOpenRouterChain(OPENROUTER_FINAL_ANALYSIS_MODELS, messages, env, logs, step, {
+    temperature: 0.3,
+    maxTokens: 8000,
+    timeoutMs: (model) => model === "deepseek/deepseek-r1"
+      ? 90000
+      : model === "deepseek/deepseek-v3.2"
+        ? 60000
+        : 30000,
+  });
+};
+
+const callFullFallback = async (messages, env, logs = null, step = "fallback-total") => {
+  const arr = await callOpenRouterChain(OPENROUTER_TOTAL_FALLBACK_MODELS, messages, env, logs, step, {
+    temperature: 0.4,
+    maxTokens: 12000,
+    timeoutMs: (model) => model === "deepseek/deepseek-v3.2" ? 90000 : 45000,
+  });
+  return normalizeFullResult(arr);
 };
 
 // ── Merge helpers ─────────────────────────────────────────────────────────────
-const buildDualInput = (qwenArr, geminiArr, mistralArr) => {
+const buildDualInput = (estruturaArr, exemplosArr, explicacaoAArr, explicacaoBArr) => {
   const maxLen = Math.max(
-    Array.isArray(qwenArr) ? qwenArr.length : 0,
-    Array.isArray(geminiArr) ? geminiArr.length : 0,
-    Array.isArray(mistralArr) ? mistralArr.length : 0
+    Array.isArray(estruturaArr) ? estruturaArr.length : 0,
+    Array.isArray(exemplosArr) ? exemplosArr.length : 0,
+    Array.isArray(explicacaoAArr) ? explicacaoAArr.length : 0,
+    Array.isArray(explicacaoBArr) ? explicacaoBArr.length : 0
   );
 
   const getDispositivo = (idx) => {
-    if (qwenArr?.[idx]?.dispositivo) return qwenArr[idx].dispositivo;
-    if (geminiArr?.[idx]?.dispositivo) return geminiArr[idx].dispositivo;
-    if (mistralArr?.[idx]?.dispositivo) return mistralArr[idx].dispositivo;
+    if (estruturaArr?.[idx]?.dispositivo) return estruturaArr[idx].dispositivo;
     return `Dispositivo ${idx + 1}`;
   };
 
   return Array.from({ length: maxLen }, (_, idx) => {
-    const qItem = qwenArr?.[idx] || null;
-    const gItem = geminiArr?.[idx] || null;
-    const mItem = mistralArr?.[idx] || null;
+    const estruturaItem = estruturaArr?.[idx] || null;
+    const exemplosItem = exemplosArr?.[idx] || null;
+    const explicacaoAItem = explicacaoAArr?.[idx] || null;
+    const explicacaoBItem = explicacaoBArr?.[idx] || null;
     return {
       dispositivo: getDispositivo(idx),
-      explicacaoA: gItem?.explicacao || "",
-      explicacaoB: mItem?.explicacao || "",
-      exemplos: Array.isArray(qItem?.exemplos) ? qItem.exemplos : (gItem?.exemplos || mItem?.exemplos || []),
-      fundamentacao: qItem?.fundamentacao || gItem?.fundamentacao || mItem?.fundamentacao || "",
+      explicacaoA: explicacaoAItem?.explicacao || "",
+      explicacaoB: explicacaoBItem?.explicacao || "",
+      exemplos: Array.isArray(exemplosItem?.exemplos) ? exemplosItem.exemplos : [],
+      fundamentacao: estruturaItem?.fundamentacao || explicacaoAItem?.fundamentacao || explicacaoBItem?.fundamentacao || "",
     };
   });
 };
@@ -775,15 +844,15 @@ export async function onRequestPost(context) {
             tem_pena: ramoNormalizado === "penal",
           };
           logs.push({ provider: "InputRamo", model: "user-provided", ok: true, step: "classificacao", ramo: cls.ramo, ts: Date.now() });
-          
-          // ══════════════════════════════════════════════════════════════════════════
-          //  CHAMADA 1 — Qwen: dispositivos + exemplos práticos
-          // ══════════════════════════════════════════════════════════════════════════
-          const qwenMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: qwenUserPrompt(inputText, cls) }];
-          const qwenArr = await callDispositivos(qwenMsgs, context.env, logs, "step 1");
 
-          if (qwenArr.length === 0) {
-            console.log("[explain] Qwen retornou 0 dispositivos");
+          // ══════════════════════════════════════════════════════════════════════════
+          //  CHAMADA 1 — Estrutura
+          // ══════════════════════════════════════════════════════════════════════════
+          const estruturaMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: estruturaUserPrompt(inputText, cls) }];
+          const estruturaArr = await callEstrutura(estruturaMsgs, context.env, logs, "estrutura");
+
+          if (estruturaArr.length === 0) {
+            console.log("[explain] Estrutura retornou 0 dispositivos");
             queueMetric("error", {
               errorCode: "empty_result",
               errorMessage: "Nenhum dispositivo identificado",
@@ -794,148 +863,87 @@ export async function onRequestPost(context) {
             return;
           }
 
-          await sendEvent({ progress: 30, message: "Dispositivos identificados e exemplos gerados" });
+          await sendEvent({ progress: 20, message: "Estrutura dos dispositivos identificada" });
 
           // ══════════════════════════════════════════════════════════════════════════
-          //  CHAMADA 2 — PARALELA: Explicação A (Teórico via Gemini) + Explicação B (Pragmático via Mistral)
+          //  CHAMADA 2 — Exemplos
           // ══════════════════════════════════════════════════════════════════════════
-          const msgsA = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: teoricoExplicacaoPrompt(qwenArr, cls) }];
-          const msgsB = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: pragmaticoExplicacaoPrompt(qwenArr, cls) }];
+          const exemplosMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: exemplosUserPrompt(estruturaArr, cls) }];
+          const exemplosArr = await callExemplos(exemplosMsgs, context.env, logs, "exemplos");
 
-          const [resGemini, resMistral] = await Promise.allSettled([
-            callGemini(msgsA, context.env, logs),
-            callMistral(msgsB, context.env, logs),
+          if (exemplosArr.length !== estruturaArr.length) {
+            throw new Error(`Exemplos retornaram ${exemplosArr.length}/${estruturaArr.length} itens`);
+          }
+
+          await sendEvent({ progress: 35, message: "Estrutura e exemplos gerados" });
+
+          // ══════════════════════════════════════════════════════════════════════════
+          //  CHAMADAS 3 E 4 — PARALELAS: Explicação A + Explicação B
+          // ══════════════════════════════════════════════════════════════════════════
+          const msgsA = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: teoricoExplicacaoPrompt(estruturaArr, cls) }];
+          const msgsB = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: pragmaticoExplicacaoPrompt(estruturaArr, cls) }];
+
+          const [resExplicacaoA, resExplicacaoB] = await Promise.allSettled([
+            callExplicacaoA(msgsA, context.env, logs),
+            callExplicacaoB(msgsB, context.env, logs),
           ]);
 
-          const geminiArr  = resGemini.status === "fulfilled"  ? resGemini.value  : [];
-          const mistralArr = resMistral.status === "fulfilled" ? resMistral.value : [];
+          const explicacaoAArr = resExplicacaoA.status === "fulfilled" ? resExplicacaoA.value : [];
+          const explicacaoBArr = resExplicacaoB.status === "fulfilled" ? resExplicacaoB.value : [];
 
-          console.log(`[explain] Explicação A (Gemini-chain): ${resGemini.status} (${geminiArr.length})`);
-          console.log(`[explain] Explicação B (Mistral-chain): ${resMistral.status} (${mistralArr.length})`);
+          console.log(`[explain] Explicação A: ${resExplicacaoA.status} (${explicacaoAArr.length})`);
+          console.log(`[explain] Explicação B: ${resExplicacaoB.status} (${explicacaoBArr.length})`);
 
           // Se ambas falharam, lança erro para cair no fallback total
-          if (geminiArr.length === 0 && mistralArr.length === 0) {
+          if (explicacaoAArr.length === 0 && explicacaoBArr.length === 0) {
             throw new Error("Ambas explicações (A + B) falharam");
           }
 
-          const dualInput = buildDualInput(qwenArr, geminiArr, mistralArr);
+          const dualInput = buildDualInput(estruturaArr, exemplosArr, explicacaoAArr, explicacaoBArr);
 
           await sendEvent({ progress: 55, message: "Duas explicações geradas, iniciando fusão e validação..." });
 
           // ══════════════════════════════════════════════════════════════════
-          //  CHAMADA 3 — FUSÃO + VALIDAÇÃO: OpenRouter only
-          //  Ordem final: x-ai/grok-4.1-fast -> openai/gpt-oss-120b:free -> stepfun/step-3.5-flash -> openai/gpt-oss-120b -> deepseek/deepseek-r1 -> deepseek/deepseek-chat
+          //  CHAMADA 5 — ANÁLISE FINAL / FUSÃO
           // ══════════════════════════════════════════════════════════════════
           const valMsgs = [{ role: "system", content: SYS_FUSION }, { role: "user", content: mergeValidatePrompt(dualInput, cls) }];
+          let fused = null;
           try {
-            let fused = null;
-            // 1) OpenRouter chain
-            for (const model of OPENROUTER_FUS_MODELS) {
-              try {
-                const { parsed: valArr, raw: valRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, valMsgs, 0.3, 8000, 20000);
-                if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fusão", ts: Date.now(), raw: valRaw });
-                console.log(`[explain] OpenRouter (${model}) (fusão): sucesso`);
-                fused = applyMergeValidation(dualInput, valArr);
-                break;
-              } catch (orErr) {
-                if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orErr.message, step: "fusão", ts: Date.now() });
-                console.log(`[explain] OpenRouter (${model}) falhou (${orErr.message})`);
-              }
-            }
-            // If still not fused, fallback to raw dualInput without any further model calls.
-            if (!fused) {
-              if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
-              fused = dualInput.map(d => ({
-                dispositivo: d.dispositivo,
-                explicacao: d.explicacaoA || d.explicacaoB || "",
-                exemplos: d.exemplos,
-                jurisprudencia: null,
-                pena: null,
-                fundamentacao: d.fundamentacao,
-              }));
-            }
-
-            result = fused || [];
-          } catch (pipeErr) {
-            // ── Fallback total: OpenRouter only
-            console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando fallback total via OpenRouter`);
-            await sendEvent({ progress: 50, message: "Recalculando via modelo principal..." });
-            const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
-            try {
-              let fbResult = null;
-              for (const model of OPENROUTER_FUS_MODELS) {
-                try {
-                  const { parsed: fbArr, raw: fbRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                  fbResult = normalizeFullResult(fbArr);
-                  if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-                  break;
-                } catch (orFbErr) {
-                  if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orFbErr.message, step: "fallback-total", ts: Date.now() });
-                }
-              }
-              if (!fbResult) {
-                if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fallback-total", ts: Date.now() });
-                fbResult = [];
-              }
-              result = fbResult;
-              if (logs && Array.isArray(result)) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
-            } catch (fbErr) {
-              if (logs) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
-              throw fbErr;
-            }
-            console.log(`[explain] OpenRouter fallback total: sucesso (${result.length} dispositivos)`);
+            const valArr = await callFinalAnalysis(valMsgs, context.env, logs, "fusão");
+            fused = applyMergeValidation(dualInput, valArr);
+          } catch (analysisErr) {
+            console.log(`[explain] Análise final falhou (${analysisErr.message}), usando merge cru`);
           }
+          if (!fused) {
+            if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
+            fused = dualInput.map((d) => ({
+              dispositivo: d.dispositivo,
+              explicacao: d.explicacaoA || d.explicacaoB || "",
+              exemplos: d.exemplos,
+              jurisprudencia: null,
+              pena: null,
+              fundamentacao: d.fundamentacao,
+            }));
+          }
+
+          result = fused || [];
 
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
 
         } catch (pipeErr) {
-          // ── Fallback total: tentar DeepSeek Reasoner -> DeepSeek Chat -> OpenRouter chain (EXCLUSIVO)
-          console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando DeepSeek fallback total`);
+          // ── Fallback total: análise final gera tudo sozinha ─────────────────
+          console.log(`[explain] Pipeline falhou (${pipeErr.message}), tentando fallback total`);
           await sendEvent({ progress: 50, message: "Recalculando via modelo principal..." });
 
           const fbMsgs = [{ role: "system", content: SYS_EXTRACTION }, { role: "user", content: fullFallbackPrompt(inputText) }];
           try {
-            let fbResult = null;
-            // 1) DeepSeek Reasoner
-            try {
-              const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_REASONER, context.env.DEEPSEEK_API_KEY, fbMsgs, 0.4, 8000, 60000);
-              fbResult = normalizeFullResult(fbArr);
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-            } catch (reasonerFbErr) {
-              if (logs) logs.push({ provider: "DeepSeek", model: DS_REASONER, ok: false, error: reasonerFbErr.message, step: "fallback-total", ts: Date.now() });
-              // 2) DeepSeek Chat
-              try {
-                const { parsed: fbArr, raw: fbRaw } = await callApi(DS_URL, DS_CHAT, context.env.DEEPSEEK_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                fbResult = normalizeFullResult(fbArr);
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-              } catch (chatFbErr) {
-                if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatFbErr.message, step: "fallback-total", ts: Date.now() });
-                // 3) OpenRouter chain (specified list)
-                let fbSuccess = false;
-                for (const model of OPENROUTER_FUS_MODELS) {
-                  try {
-                    const { parsed: fbArr, raw: fbRaw } = await callApi(OR_URL, model, context.env.OPENROUTER_API_KEY, fbMsgs, 0.4, 8000, 60000);
-                    fbResult = normalizeFullResult(fbArr);
-                    if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step: "fallback-total", ts: Date.now(), raw: fbRaw });
-                    fbSuccess = true;
-                    break;
-                  } catch (orFbErr) {
-                    if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: orFbErr.message, step: "fallback-total", ts: Date.now() });
-                  }
-                }
-                if (!fbSuccess) {
-                  if (logs) logs.push({ provider: "DeepSeek", model: DS_CHAT, ok: false, error: chatFbErr.message, step: "fallback-total", ts: Date.now() });
-                  throw chatFbErr;
-                }
-              }
-            }
-            result = fbResult || [];
-            if (logs && Array.isArray(result)) logs.push({ provider: "DeepSeek", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
+            result = await callFullFallback(fbMsgs, context.env, logs, "fallback-total");
+            if (logs && Array.isArray(result)) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
           } catch (fbErr) {
-            if (logs) logs.push({ provider: "DeepSeek", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
+            if (logs) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
             throw fbErr;
           }
-          console.log(`[explain] DeepSeek fallback total: sucesso (${result.length} dispositivos)`);
+          console.log(`[explain] Fallback total: sucesso (${result.length} dispositivos)`);
         }
 
         // ── Incrementa contador ───────────────────────────────────────────
