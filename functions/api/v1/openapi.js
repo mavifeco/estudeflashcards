@@ -234,7 +234,7 @@ const OPENAPI_SPEC = {
                     type: "array",
                     items: { type: "string" },
                   },
-                  mode: { type: "string", enum: ["geral", "vunesp"] },
+                  sourceType: { type: "string", enum: ["raw_input", "explanation_bundle"] },
                 },
                 required: ["payload"],
                 additionalProperties: true,

@@ -2879,7 +2879,7 @@ export default function App() {
           signal: ctrl.signal,
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats }),
+          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input" }),
         });
         clearTimeout(timer);
       } catch (err) {
@@ -3196,11 +3196,17 @@ export default function App() {
     if (!lsResult || lsGenLoading) return;
     setLsGenLoading(true); setLsGenStatus(null);
 
-    const anatomiaText = (a) => "";
-    const exemplosText = (e) => Array.isArray(e) ? e.join("\n") : String(e || "");
-    const explanationText = lsResult.map(item =>
-      `${item.dispositivo}\n${item.explicacao || ""}\n${exemplosText(item.exemplos)}\n${item.jurisprudencia || ""}`
-    ).join("\n\n---\n\n");
+    const exemplosText = (e) => Array.isArray(e) && e.length
+      ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
+      : "";
+    const explanationText = lsResult.map((item, idx) => [
+      `BLOCO ${idx + 1}`,
+      `DISPOSITIVO:\n${item.dispositivo || ""}`,
+      item.fundamentacao ? `FUNDAMENTAÇÃO:\n${item.fundamentacao}` : "",
+      item.explicacao ? `EXPLICAÇÃO:\n${item.explicacao}` : "",
+      exemplosText(item.exemplos) ? `EXEMPLOS:\n${exemplosText(item.exemplos)}` : "",
+      item.jurisprudencia ? `JURISPRUDÊNCIA:\n${item.jurisprudencia}` : "",
+    ].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
 
     const mat = lsGenMateria.trim() || "Geral";
     const subcats = lsGenSub.trim() ? [lsGenSub.trim()] : [];
@@ -3218,7 +3224,7 @@ export default function App() {
           signal: ctrl.signal,
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: explanationText, subject: mat, subcats }),
+          body: JSON.stringify({ payload: explanationText, subject: mat, subcats, sourceType: "explanation_bundle" }),
         });
         clearTimeout(timer);
       } catch (err) {
@@ -3290,10 +3296,17 @@ export default function App() {
   const handleGenerateFromCadernoBloco = useCallback(async (explicacoes, materia, categoria = "") => {
     if (!explicacoes || !explicacoes.length || lsGenLoading) return;
     setLsGenLoading(true); setLsGenStatus(null);
-    const exemplosText = (e) => Array.isArray(e) ? e.join("\n") : String(e || "");
-    const explanationText = explicacoes.map(item =>
-      `${item.dispositivo}\n${item.explicacao || ""}\n${exemplosText(item.exemplos)}\n${item.jurisprudencia || ""}`
-    ).join("\n\n---\n\n");
+    const exemplosText = (e) => Array.isArray(e) && e.length
+      ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
+      : "";
+    const explanationText = explicacoes.map((item, idx) => [
+      `BLOCO ${idx + 1}`,
+      `DISPOSITIVO:\n${item.dispositivo || ""}`,
+      item.fundamentacao ? `FUNDAMENTAÇÃO:\n${item.fundamentacao}` : "",
+      item.explicacao ? `EXPLICAÇÃO:\n${item.explicacao}` : "",
+      exemplosText(item.exemplos) ? `EXEMPLOS:\n${exemplosText(item.exemplos)}` : "",
+      item.jurisprudencia ? `JURISPRUDÊNCIA:\n${item.jurisprudencia}` : "",
+    ].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
     const mat = (materia || "").trim() || "Geral";
     const sub = (categoria || "").trim();
     const ctrl = new AbortController();
@@ -3304,7 +3317,7 @@ export default function App() {
         res = await fetch("/api/generate", {
           method: "POST", signal: ctrl.signal, credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [] }),
+          body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [], sourceType: "explanation_bundle" }),
         });
         clearTimeout(timer);
       } catch (err) {

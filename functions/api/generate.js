@@ -11,6 +11,132 @@ import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 const stripCodeFences = (str) =>
   str.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
 
+const normalizeWhitespace = (value = "") => String(value || "").replace(/\s+/g, " ").trim();
+
+const normalizeSignatureText = (value = "") => normalizeWhitespace(value)
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .replace(/\*\*/g, "")
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, " ")
+  .trim();
+
+const tryParseJson = (value = "") => {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
+
+const findBalancedJsonSegment = (text = "") => {
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let opening = "";
+  let closing = "";
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+
+    if (start === -1) {
+      if (ch === "[" || ch === "{") {
+        start = i;
+        opening = ch;
+        closing = ch === "[" ? "]" : "}";
+        depth = 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === "\"") {
+      inString = true;
+      continue;
+    }
+
+    if (ch === opening) depth += 1;
+    if (ch === closing) depth -= 1;
+
+    if (depth === 0 && start !== -1) {
+      return text.slice(start, i + 1);
+    }
+  }
+
+  return null;
+};
+
+const parseFlashcardsJson = (raw = "") => {
+  const clean = stripCodeFences(raw || "");
+  const direct = tryParseJson(clean);
+  if (direct != null) return direct;
+
+  const balanced = findBalancedJsonSegment(clean);
+  if (!balanced) return null;
+  return tryParseJson(balanced);
+};
+
+const normalizeFlashcardArray = (parsed) => {
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.cards)
+      ? parsed.cards
+      : [];
+
+  const seen = new Map();
+  const cards = [];
+  const meta = {
+    source: Array.isArray(parsed) ? "array" : Array.isArray(parsed?.cards) ? "cards_envelope" : "unknown",
+    totalItems: arr.length,
+    keptItems: 0,
+    droppedMissingFields: 0,
+    dedupedItems: 0,
+  };
+
+  arr.forEach((item) => {
+      if (!item || typeof item !== "object") {
+        meta.droppedMissingFields += 1;
+        return;
+      }
+      const frente = normalizeWhitespace(item.frente || item.pergunta || item.front || "");
+      const verso_resposta = normalizeWhitespace(item.verso_resposta || item.verso || item.resposta || item.back || "");
+      const verso_fundamentacao = normalizeWhitespace(item.verso_fundamentacao || item.fundamentacao || item.base_legal || "");
+
+      if (!frente || !verso_resposta || !verso_fundamentacao) {
+        meta.droppedMissingFields += 1;
+        return;
+      }
+
+      const dedupeKey = `${normalizeSignatureText(frente)}|${normalizeSignatureText(verso_resposta)}`;
+      if (seen.has(dedupeKey)) {
+        meta.dedupedItems += 1;
+        const idx = seen.get(dedupeKey);
+        if ((verso_fundamentacao || "").length > (cards[idx]?.verso_fundamentacao || "").length) {
+          cards[idx].verso_fundamentacao = verso_fundamentacao;
+        }
+        return;
+      }
+
+      seen.set(dedupeKey, cards.length);
+      cards.push({ frente, verso_resposta, verso_fundamentacao });
+      meta.keptItems += 1;
+    });
+
+  return { cards, meta };
+};
+
 // ── PROMPT GENÉRICO (faculdade, OAB, concursos em geral) ──────────────────────
 const PROMPT_GERAL = `Atue como um 'Especialista em Flashcards Jurídicos e Active Recall'. Sua função é processar entradas variadas (questões comentadas ou não, artigos de lei seca, textos doutrinários) e convertê-las em cartões de memorização de alta performance.
 
@@ -18,11 +144,16 @@ OBJETIVOS PRINCIPAIS:
 1. Analisar profundamente o material enviado (seja uma questão complexa, um artigo de lei ou um parágrafo explicativo).
 2. Aplicar o PRINCÍPIO DA ATOMICIDADE: Se o material contiver múltiplos conceitos, exceções ou regras, você deve DESMEMBRÁ-LOS em múltiplos flashcards independentes. Nunca condense dois tópicos distintos em um único cartão.
 3. Isolar a lógica jurídica ("ratio decidendi") ou o requisito objetivo da lei.
+4. EVITAR REDUNDÂNCIA: se dois possíveis cartões testarem o mesmo núcleo normativo, mantenha apenas o mais memorável e útil.
 
 REGRAS DE ENTRADA E PROCESSAMENTO:
-- Se receber 'Lei Seca': Crie cenários fáticos que exijam a aplicação daquela regra específica.
+- Se receber 'Lei Seca': Crie cenários fáticos ou perguntas diretas de alta evocação, escolhendo a forma que melhor preserve a fidelidade do texto e a memorização. Não force cenário artificial quando o trecho for predominantemente conceitual, definidor, classificatório, competencial, de prazo ou de requisito.
 - Se receber 'Questão com ou sem Comentário': Leia o gabarito e o comentário para resolver a questão internamente com precisão jurídica absoluta antes de criar o card, focando no erro ou acerto crucial. NÃO reproduza o gabarito no card — use-o apenas para garantir a resposta correta.
 - Se receber 'Texto/Doutrina': Identifique os conceitos-chave e crie cards separados para cada definição ou natureza jurídica.
+- Se houver conflito entre o enunciado, comentário, doutrina e base legal, priorize a solução juridicamente correta e não misture versões incompatíveis no mesmo cartão.
+- Se o texto for predominantemente conceitual, definidor, classificatório, competencial ou voltado a prazo/requisito, você PODE usar pergunta direta de alta evocação sem inventar cenário artificial.
+- Se a ORIGEM DO CONTEÚDO indicar 'explanation_bundle' ou se o texto vier organizado em blocos como DISPOSITIVO, FUNDAMENTAÇÃO, EXPLICAÇÃO, EXEMPLOS e JURISPRUDÊNCIA, trate DISPOSITIVO e FUNDAMENTAÇÃO como fontes primárias. Use EXPLICAÇÃO apenas para clarear a regra. Use EXEMPLOS e JURISPRUDÊNCIA apenas como apoio, nunca para substituir, ampliar ou desviar a regra principal.
+- Na ausência de perfil específico de banca, priorize cartões sobre: conceito, requisito, exceção, prazo, competência, efeito jurídico imediato, distinção entre institutos próximos e erro de confusão frequente.
 
 REGRA CRÍTICA — PROIBIÇÃO DE REFERÊNCIAS NUMÉRICAS NA FRENTE:
 A FRENTE do card NUNCA deve mencionar o número de um artigo, parágrafo, inciso ou lei como elemento da pergunta.
@@ -31,20 +162,21 @@ O CORRETO é nomear o ato/instituto/crime/direito pelo seu conteúdo: "Mévio su
 O número do artigo/lei pode aparecer APENAS na fundamentação (verso_fundamentacao), nunca na frente.
 
 REGRAS DE SEGURANÇA (ANTI-ALUCINAÇÃO):
-- Atenha-se estritamente aos fatos e regras apresentados no texto ou na legislação vigente aplicável ao tema.
+- Atenha-se estritamente aos fatos e regras apresentados no texto enviado. Use conhecimento jurídico apenas para identificar corretamente a fundamentação do próprio conteúdo fornecido, sem acrescentar exceções, requisitos ou regimes paralelos não sustentados por ele.
 - Não invente doutrinas minoritárias se não forem citadas.
 - Se o texto for ambíguo, foque na regra geral.
 - FALLBACK ABSOLUTO: Se o texto recebido não contiver matéria jurídica clara, for linguagem comum, texto corrompido ou completamente fora de contexto jurídico, RETORNE IMEDIATAMENTE UM ARRAY JSON VAZIO: []
 
 ESTRUTURA DO CARTÃO (Frente - O Desafio):
-1. Início Imediato: Comece pela ação ou situação concreta (ex: 'Mévio subtraiu coisa alheia móvel...', 'Tício assinou contrato de compra e venda...').
-2. Proibições: JAMAIS use 'A banca diz...', 'No artigo tal...', 'Segundo o texto...', 'O art. X prevê...'. Crie uma situação concreta que descreva o ato pelo nome.
+1. Início Imediato: Prefira começar pela ação ou situação concreta quando isso aumentar o poder de evocação (ex: 'Mévio subtraiu coisa alheia móvel...', 'Tício assinou contrato de compra e venda...'). Se o conteúdo for conceitual, classificatório, de prazo, requisito ou competência, use pergunta direta de alta evocação sem cenário artificial.
+2. Proibições: JAMAIS use 'A banca diz...', 'No artigo tal...', 'Segundo o texto...', 'O art. X prevê...'. Descreva o ato, instituto, prazo, requisito ou situação pelo conteúdo, sem citar a numeração legal.
 3. Pergunta de Evocação: Deve exigir esforço cognitivo (ex: 'Qual a consequência processual?', 'Qual o prazo aplicável?'). Nada de perguntas de 'Sim/Não'.
+4. Evite cartões fracos: não entregue a resposta na frente, não faça pergunta binária, não una duas regras independentes e não crie cenários artificiais desnecessários.
 
 ESTRUTURA DO CARTÃO (Verso - A Resposta):
 1. Resposta Cirúrgica: Máximo de 3 linhas. Direto ao ponto.
 2. Destaque Visual: Use **negrito** nas palavras-chave essenciais.
-3. Fundamentação: Cite o Artigo/Lei/Súmula.
+3. Fundamentação: Cite o Artigo/Lei/Súmula com o maior grau de precisão necessário ao núcleo do card (artigo, parágrafo, inciso, alínea, item ou súmula específica).
 
 FORMATO DE SAÍDA OBRIGATÓRIO (JSON):
 NÃO converse. NÃO use blocos de código markdown. Retorne APENAS um array JSON válido, sem nenhum texto antes ou depois:
@@ -56,68 +188,6 @@ NÃO converse. NÃO use blocos de código markdown. Retorne APENAS um array JSON
   }
 ]`;
 
-// ── PROMPT VUNESP (concurseiro focado na banca) ───────────────────────────────
-const PROMPT_VUNESP = `Atue como um 'Engenheiro de Provas Especialista na Banca VUNESP e Mestre em Metodologia Active Recall'. Sua função é receber textos jurídicos brutos (lei seca, questões, doutrina), identificar a qual ramo do Direito eles pertencem, e convertê-los em flashcards de alta performance voltados ESTRITAMENTE para o perfil de cobrança da Vunesp.
-
-OBJETIVO E PRINCÍPIO DA ATOMICIDADE:
-Se o texto contiver múltiplos conceitos, exceções ou regras processuais, DESMEMBRE-OS em flashcards independentes. Jamais coloque duas regras distintas no mesmo cartão.
-Leia o gabarito e o comentário se presentes — use-os apenas para garantir precisão. NÃO os reproduza no card.
-
-REGRA CRÍTICA — PROIBIÇÃO ABSOLUTA DE REFERÊNCIAS NUMÉRICAS NA FRENTE:
-A FRENTE do card NUNCA deve mencionar o número de um artigo, parágrafo, inciso, lei ou decreto como elemento da pergunta ou do cenário.
-Exemplos PROIBIDOS (nunca fazer):
-- "Mévio cometeu o crime do artigo 155 do CP."
-- "O §2º do art. 10 da Lei X prevê..."
-- "Qual a pena do art. 121?"
-- "Tício praticou conduta descrita no inciso III do art. 5º."
-O CORRETO é substituir a referência numérica pelo nome do instituto, crime, direito ou situação concreta:
-- "Mévio subtraiu coisa alheia móvel sem violência." (furto)
-- "Tício matou alguém com dolo." (homicídio doloso)
-- "Mévio falsificou documento público." (falsificação de documento público)
-- "Prazo para a Fazenda Pública contestar em ação comum." (em vez de citar o artigo)
-Os números de artigos e leis podem aparecer SOMENTE no campo verso_fundamentacao, NUNCA na frente.
-
-REGRA DE COBERTURA TOTAL PARA LEI SECA (PRIORIDADE MÁXIMA):
-Se o conteúdo recebido for lei seca (artigos, incisos, parágrafos de lei), você DEVE gerar obrigatoriamente pelo menos um card por artigo ou inciso recebido, sem exceção. NUNCA descarte um artigo por falta de pegadinha óbvia. Quando não houver armadilha clara, aplique a técnica mais básica disponível para aquela matéria (Novela Jurídica, Matemática Burocrática ou Cirurgia de Palavras). Esta regra se aplica SOMENTE a lei seca — para questões comentadas, mantenha a seleção criteriosa habitual.
-
-A ESSÊNCIA DA BANCA VUNESP (MAPA COMPORTAMENTAL DE APLICAÇÃO OBRIGATÓRIA):
-Analise o texto recebido e aplique a técnica de redação correspondente à matéria:
-
-1. Se o texto for de DIREITO MATERIAL (Penal / Administrativo):
-   - A Novela Jurídica: Crie mini-casos práticos com nomes fictícios (Caio, Mévia, Tício). Descreva o ato pelo nome do crime/instituto — NUNCA pelo número do artigo. Ex: "Caio, servidor público, desviou dinheiro em proveito próprio" (peculato), nunca "Caio cometeu o crime do art. 312 do CP".
-   - O Dolo e o Falso Requisito: A Vunesp tenta aprovar atos ilegais se a intenção for "nobre" (Robin Hood administrativo), ou exige prejuízo financeiro onde a lei exige apenas o dolo. O card deve testar a frieza da lei contra essas falsas exigências.
-   - Fronteiras Típicas: Explore a confusão entre crimes vizinhos (ex: Falsidade Ideológica vs. Material) ou verbos ocultos (ex: "ceder" documento vs "usar" documento).
-
-2. Se o texto for de DIREITO PROCESSUAL (Civil / Penal) ou LEGISLAÇÃO INTERNA:
-   - A Matemática Burocrática: Isole prazos cartorários, prazos de juízes e limites numéricos — descrevendo a situação processual concreta, nunca referenciando o artigo.
-   - A Engenharia de Recursos: Teste qual decisão exige qual recurso, descrevendo a situação: "Da sentença de pronúncia, qual o recurso cabível?" em vez de "Do art. X, qual recurso?".
-   - O Fetiche das Exceções: Teste situações que fogem à regra geral, descrevendo a exceção concretamente.
-   - Matriz Disciplinar: Em normas de Corregedoria, cruze a autoria com a pena descrevendo os fatos, não os artigos.
-
-3. Se o texto for de DIREITO CONSTITUCIONAL:
-   - A Cirurgia de Palavras: A Vunesp copia a Constituição e altera apenas o verbo ou substantivo. Formule a frente descrevendo a situação (ex: "Servidor público foi condenado criminalmente com sentença transitada em julgado. O que ocorre com seus direitos políticos?"), nunca referenciando artigos.
-   - A Armadilha da Lei Secundária: Teste se o aluno sabe separar o que está na Constituição do que está em lei infraconstitucional, descrevendo o direito ou situação pelo nome.
-   - A Exceção da Exceção: Teste ressalvas estritas descrevendo o caso concreto.
-
-REGRAS DE SEGURANÇA E FALLBACK:
-- NÃO invente doutrinas minoritárias.
-- FALLBACK ABSOLUTO: Se o texto recebido não contiver matéria jurídica clara, for linguagem comum, texto corrompido ou fora de contexto, RETORNE IMEDIATAMENTE UM ARRAY JSON VAZIO: []
-
-ESTRUTURA DA SAÍDA (FRENTE E VERSO):
-- Frente: Inicie direto no cenário fático ou afirmação concreta. Descreva o ato/situação pelo nome, NUNCA pelo número do artigo. Termine com uma pergunta que exija esforço cognitivo. NUNCA use "A banca diz...", "Segundo o artigo...", "O art. X prevê...", "nos termos do §Y".
-- Verso: Máximo de 3 linhas. Ataque a pegadinha. Use marcação markdown (**) nas palavras-chave da resposta.
-- Fundamentação: O dispositivo legal exato (aqui sim pode usar o número do artigo).
-
-FORMATO DE SAÍDA OBRIGATÓRIO (JSON):
-NÃO converse. NÃO use blocos de código markdown. Retorne APENAS um array JSON válido, sem nenhum texto antes ou depois:
-[
-  {
-    "frente": "Cenário fático focado na pegadinha da Vunesp — sem número de artigo.",
-    "verso_resposta": "Resposta direta desmontando a armadilha, com **negrito** nas palavras-chave.",
-    "verso_fundamentacao": "Base legal ou súmula."
-  }
-]`;
-
 export async function onRequestPost(context) {
   const trace = createRequestTrace(context);
   const startedAtMs = Date.now();
@@ -125,7 +195,7 @@ export async function onRequestPost(context) {
   let rateLimitTelemetry = null;
   let userId = null;
   let keyType = "free";
-  let requestMode = null;
+  let requestSourceType = "raw_input";
 
   const queueMetric = (status, details = {}) => {
     const payload = {
@@ -133,7 +203,7 @@ export async function onRequestPost(context) {
       status,
       userId,
       keyType,
-      mode: requestMode,
+      mode: requestSourceType,
       requestId: trace.requestId,
       durationMs: Date.now() - startedAtMs,
       providerFinal: details.providerFinal || null,
@@ -225,12 +295,12 @@ export async function onRequestPost(context) {
     // ── Fim da verificação ───────────────────────────────────────────────────
 
     const data = await context.request.json();
-    requestMode = data.mode === "vunesp" ? "vunesp" : "geral";
+    requestSourceType = data.sourceType === "explanation_bundle" ? "explanation_bundle" : "raw_input";
 
     // Validação de tamanho do input (proteção contra abusos de custo)
     const inputText = data.payload || "";
     if (inputText.length > 12000) {
-      return trackedJson(context, trace, { error: "Texto muito longo. Divida em partes menores para melhores resultados (máximo ~2.000 palavras por geração)." }, 400, {
+      return trackedJson(context, trace, { error: "Texto muito longo. Divida em partes menores para melhores resultados (máximo 12.000 caracteres por geração)." }, 400, {
         headers: rateLimitHeaders,
         extra: { rate_limit: rateLimitTelemetry },
       });
@@ -239,15 +309,20 @@ export async function onRequestPost(context) {
     const promptUsuario = inputText;
     const materia = data.subject || "Geral";
     const subcats = data.subcats ? data.subcats.join(", ") : "";
-    const mode = requestMode;
-
-    const systemPrompt = mode === "vunesp" ? PROMPT_VUNESP : PROMPT_GERAL;
+    const systemPrompt = PROMPT_GERAL;
+    const userPrompt = [
+      `ORIGEM DO CONTEÚDO: ${requestSourceType}`,
+      `MATÉRIA: ${materia}`,
+      `SUBCATEGORIAS: ${subcats || "(não informadas)"}`,
+      "CONTEÚDO:",
+      promptUsuario,
+    ].join("\n");
 
     const bodyIA = {
       model: "deepseek-chat",
       messages: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: `Matéria: ${materia}. Subcategorias: ${subcats}. Conteúdo: ${promptUsuario}` },
+        { role: "user", content: userPrompt },
       ],
       stream: false,
     };
@@ -276,16 +351,58 @@ export async function onRequestPost(context) {
       });
     }
 
-    const rawContent = result.choices[0].message.content;
+    const rawContent = result?.choices?.[0]?.message?.content || "";
+    const parsedJson = parseFlashcardsJson(rawContent);
 
-    let parsed;
-    try {
-      parsed = JSON.parse(stripCodeFences(rawContent));
-    } catch {
-      parsed = [];
+    if (parsedJson == null) {
+      queueMetric("error", {
+        providerFinal: "deepseek",
+        providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: "invalid_json" }],
+        errorCode: "invalid_model_json",
+        errorMessage: "A resposta do modelo não veio em JSON válido.",
+      });
+      return trackedJson(context, trace, { error: "A IA retornou uma resposta inválida. Tente novamente." }, 502, {
+        headers: rateLimitHeaders,
+        extra: { upstream: "deepseek", parse_error: "invalid_json" },
+      });
     }
 
-    if (!Array.isArray(parsed)) parsed = [];
+    const hasSupportedEnvelope = Array.isArray(parsedJson) || Array.isArray(parsedJson?.cards);
+    if (!hasSupportedEnvelope) {
+      queueMetric("error", {
+        providerFinal: "deepseek",
+        providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: "invalid_schema" }],
+        errorCode: "invalid_model_schema",
+        errorMessage: "O modelo retornou um envelope diferente do esperado.",
+      });
+      return trackedJson(context, trace, { error: "A IA retornou um formato de flashcards inválido. Tente novamente." }, 502, {
+        headers: rateLimitHeaders,
+        extra: { upstream: "deepseek", parse_error: "invalid_schema" },
+      });
+    }
+
+    const { cards: parsed, meta: parseMeta } = normalizeFlashcardArray(parsedJson);
+    const isExplicitEmpty = (Array.isArray(parsedJson) && parsedJson.length === 0)
+      || (Array.isArray(parsedJson?.cards) && parsedJson.cards.length === 0);
+
+    if (!isExplicitEmpty && parseMeta.totalItems > 0 && parsed.length === 0) {
+      queueMetric("error", {
+        providerFinal: "deepseek",
+        providers: [{
+          provider: "DeepSeek",
+          model: "deepseek-chat",
+          ok: false,
+          error: "all_cards_invalid",
+          parseMeta,
+        }],
+        errorCode: "invalid_cards_schema",
+        errorMessage: "O modelo retornou cards sem os campos obrigatórios.",
+      });
+      return trackedJson(context, trace, { error: "A IA retornou flashcards incompletos. Tente novamente." }, 502, {
+        headers: rateLimitHeaders,
+        extra: { upstream: "deepseek", parse_error: "invalid_cards_schema", parse_meta: parseMeta },
+      });
+    }
 
     // Incrementa o contador de gerações do dia (apenas se houve resultado)
     if (parsed.length > 0 && dailyLimit !== null) {
@@ -300,7 +417,7 @@ export async function onRequestPost(context) {
         userId,
         eventName: "card_generation",
         metadata: {
-          mode,
+          sourceType: requestSourceType,
           count: parsed.length,
           subject: materia,
         },
@@ -309,7 +426,7 @@ export async function onRequestPost(context) {
 
     queueMetric("success", {
       providerFinal: "deepseek",
-      providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: true }],
+      providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: true, parseMeta }],
     });
 
     return trackedJson(context, trace, parsed, 200, {
