@@ -3087,8 +3087,11 @@ export default function App() {
     setLsLoading(true); setLsStatus(null); setLsResult(null); setLsGenStatus(null);
     setLsProgress(0); setLsProgressMsg("");
 
+    // A trilha de explicação pode passar de 5 minutos quando a fase de fusão
+    // percorre modelos de análise e, em caso de falha, aciona a contingência.
+    const explainTimeoutMs = 15 * 60 * 1000;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 300000);
+    const timer = setTimeout(() => ctrl.abort(), explainTimeoutMs);
 
     try {
       let res;
@@ -3102,7 +3105,7 @@ export default function App() {
         });
       } catch (err) {
         clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (3min). Tente com menos dispositivos.");
+        if (err.name === "AbortError") throw new Error("Tempo limite (15min). Tente com menos dispositivos ou divida o texto.");
         throw err;
       }
 
