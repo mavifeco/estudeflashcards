@@ -36,7 +36,7 @@ export async function onRequestGet(context) {
 
     if (provider) {
       sql += " AND (provider_final = ? OR providers_json LIKE ? )";
-      params.push(provider, `%\"provider\":\"${provider}\"%`);
+      params.push(provider, `%"provider":"${provider}"%`);
     }
 
     sql += " ORDER BY created_at DESC LIMIT ?";

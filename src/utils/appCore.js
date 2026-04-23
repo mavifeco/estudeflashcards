@@ -70,27 +70,28 @@ export const store = {
 };
 
 // ==================== DATE HELPERS (YYYY-MM-DD) ====================
-export const todayLocal = () => {
-  const d = new Date();
+const formatLocalDate = (d) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+export const todayLocal = () => formatLocalDate(new Date());
 
 export const yesterdayLocal = () => {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return formatLocalDate(d);
 };
 
 export const addDaysLocal = (n) => {
   const d = new Date();
   d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return formatLocalDate(d);
 };
 
 export const pastDateLocal = (n) => {
   const d = new Date();
   d.setDate(d.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return formatLocalDate(d);
 };
 
 export const isDue = (c) => !c.nextReview || c.nextReview <= todayLocal();

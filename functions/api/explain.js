@@ -13,6 +13,17 @@ import {
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 
+const stripJsonControlChars = (text = "") => {
+  let clean = "";
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      clean += ch;
+    }
+  }
+  return clean;
+};
+
 // Extrai o primeiro JSON válido da resposta com heurística previsível:
 // tenta o conteúdo inteiro, depois o primeiro bloco JSON balanceado, e por fim
 // uma sanitização leve de aspas simples.
@@ -22,10 +33,7 @@ const extractJson = (str) => {
     .replace(/```(?:json)?/gi, "")
     .trim();
 
-  const normalizeJsonText = (text = "") => text
-    .replace(/\r\n/g, "\n")
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
-    .trim();
+  const normalizeJsonText = (text = "") => stripJsonControlChars(text.replace(/\r\n/g, "\n")).trim();
 
   const tryParse = (text) => {
     if (!text) return null;
@@ -91,7 +99,7 @@ const extractJson = (str) => {
   const balanced = tryParseFirstBalanced(clean);
   if (balanced != null) return balanced;
 
-  const singleQuoteSanitized = clean.replace(/([\s,\{\[]|^)'([^'\n\r]*)'(?=\s*[:,\]}]|$)/g, '$1"$2"');
+  const singleQuoteSanitized = clean.replace(/(^|[\s,{[])'([^'\n\r]*)'(?=\s*[:,\]}]|$)/g, '$1"$2"');
   const singleQuoteDirect = tryParse(singleQuoteSanitized);
   if (singleQuoteDirect != null) return singleQuoteDirect;
 
@@ -1125,15 +1133,14 @@ export async function onRequestPost(context) {
         await sendEvent({ progress: 5, message: "Iniciando análise dos dispositivos..." });
 
         let result = [];
+        const ramoNormalizado = normalizeRamoInput(materiaFornecida);
+        const cls = {
+          ramo: ramoNormalizado,
+          tem_pena: ramoNormalizado === "penal",
+        };
+        logs.push({ provider: "InputRamo", model: "user-provided", ok: true, step: "classificacao", ramo: cls.ramo, ts: Date.now() });
 
         try {
-          const ramoNormalizado = normalizeRamoInput(materiaFornecida);
-          const cls = {
-            ramo: ramoNormalizado,
-            tem_pena: ramoNormalizado === "penal",
-          };
-          logs.push({ provider: "InputRamo", model: "user-provided", ok: true, step: "classificacao", ramo: cls.ramo, ts: Date.now() });
-
           // ══════════════════════════════════════════════════════════════════════════
           //  CHAMADA 1 — Estrutura
           // ══════════════════════════════════════════════════════════════════════════

@@ -25,9 +25,6 @@ import {
   mkId,
   safeHtml,
   getNextDays,
-  errRate,
-  isMastered,
-  isMature,
   buildQueue,
   mkC,
   focusFontSize,
@@ -52,23 +49,14 @@ const ST = {
     display: "block",
     marginBottom: "0.5rem",
   },
-  /* Long label / instruction style (>3 words): serif, italic, no uppercase */
-  secLblLongBase: {
-    fontSize: "0.82rem",
-    letterSpacing: "0",
-    textTransform: "none",
-    fontFamily: "'Lora', Georgia, serif",
-    fontStyle: "italic",
-    fontWeight: 400,
-    display: "block",
-    marginBottom: "0.35rem",
-  },
   // Layouts flex comuns
   flexRow: { display: "flex", alignItems: "center" },
   flexRowWrap: { display: "flex", alignItems: "center", flexWrap: "wrap" },
   flexCenter: { display: "flex", alignItems: "center", justifyContent: "center" },
   flexCol: { display: "flex", flexDirection: "column" },
 };
+
+const FOCUS_FONT_STEPS = [1.2, 1.05, 0.92, 0.80, 0.70];
 
 const CONSENT_KEY = "analytics_consent";
 
@@ -297,7 +285,6 @@ const CardFormModal = memo(({ card, onSave, onClose, C, allMaterias = [], allSub
   }), [C]);
 
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
-  const secLblLong = useMemo(() => ({ ...ST.secLblLongBase, color: C.textDim }), [C]);
 
   const handleSave = useCallback(() => {
     if (!canSave) return;
@@ -597,7 +584,6 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
   const backFocusButtonRef = useRef(null);
   const frontFocusTextRef = useRef(null);
   const backFocusTextRef = useRef(null);
-  const focusFontSteps = [1.2, 1.05, 0.92, 0.80, 0.70];
   const [focusFsIdx, setFocusFsIdx] = useState(2);
   const [focusCitation, setFocusCitation] = useState(false);
 
@@ -651,7 +637,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
 
     let targetIdx = baseIdx;
     for (let i = baseIdx; i >= 0; i--) {
-      textEl.style.fontSize = `${focusFontSteps[i]}rem`;
+      textEl.style.fontSize = `${FOCUS_FONT_STEPS[i]}rem`;
       if (textEl.scrollHeight <= btnEl.clientHeight + 1) {
         targetIdx = i;
         break;
@@ -724,7 +710,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
                   >
                     <div
                       ref={isFront ? frontFocusTextRef : backFocusTextRef}
-                      style={{ fontSize: `${focusFontSteps[focusFsIdx]}rem`, color: isFront ? C.text : C.textMid, lineHeight: 1.75, fontFamily: "'Lora', Georgia, serif", textAlign: "center", wordBreak: "break-word", width: "100%" }}
+                      style={{ fontSize: `${FOCUS_FONT_STEPS[focusFsIdx]}rem`, color: isFront ? C.text : C.textMid, lineHeight: 1.75, fontFamily: "'Lora', Georgia, serif", textAlign: "center", wordBreak: "break-word", width: "100%" }}
                       dangerouslySetInnerHTML={{ __html: isFront ? frontHtml : backHtml }}
                     />
                     {/* Bandeira + lupa no verso — canto inferior direito, igual aos cards avulsos */}
@@ -901,7 +887,7 @@ const SmartFilter = memo(({ materias, subcatMap, filterMateria, setFilterMateria
 });
 
 // ── Tela de Ativação ─────────────────────────────────────────────────────────
-const ActivationScreen = memo(({ authToken, onActivated, onSkip, C }) => {
+const ActivationScreen = memo(({ onActivated, onSkip, C }) => {
   const [step, setStep]         = useState("choice"); // "choice" | "key"
   const [keyInput, setKeyInput] = useState("");
   const [loading, setLoading]   = useState(false);
@@ -1015,7 +1001,7 @@ const ActivationScreen = memo(({ authToken, onActivated, onSkip, C }) => {
   );
 });
 
-const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, genExpiresAt, activatedKey, onActivated, cards, archived, dataRef, onImport, onClose, onLogout, C }) => {
+const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, activatedKey, onActivated, cards, archived, dataRef, onImport, onClose, onLogout, C }) => {
   const [syncStatus, setSyncStatus] = useState(null);
   const [keyInput, setKeyInput]     = useState("");
   const [keyStatus, setKeyStatus]   = useState(null); // { type: "ok"|"err"|"loading", msg }
@@ -1154,7 +1140,8 @@ const ContaModal = memo(({ user, authToken, keyType, genUsedToday, genLimit, gen
         const hasRealKey    = effectiveType !== "free" && effectiveType !== null;
         const name          = planNames[effectiveType] || "Plano Gratuito";
         const color         = planColors[effectiveType] || C.textFaint;
-        const lim           = planLimits[effectiveType] ?? 3;
+        const explicitLimit = !isExpired && genLimit !== null && genLimit !== undefined && Number.isFinite(Number(genLimit)) ? Number(genLimit) : null;
+        const lim           = explicitLimit ?? planLimits[effectiveType] ?? 3;
         const limitLabel    = effectiveType === "dev" ? null : `${genUsedToday ?? 0} de ${lim} gerações disponíveis hoje`;
 
         return (
@@ -1264,7 +1251,6 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [viewArticle, setViewArticle] = useState(null); // bloco to view in modal
   const [activeExpIdx, setActiveExpIdx] = useState(0); // active explanation index in modal
-  const [editNote, setEditNote] = useState(""); // anotacao editing
   const [confirmDelete, setConfirmDelete] = useState(null); // bloco id to confirm delete
   const [editingMateria, setEditingMateria] = useState(null); // { pageId, value }
   const [editingBlocoMateria, setEditingBlocoMateria] = useState(null); // { pageId, blocoId, targetPageMateria, targetCategoria }
@@ -1398,20 +1384,6 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
     });
   }, [setCaderno, persist]);
 
-  const handleSaveNote = useCallback((pageId, blocoId, note) => {
-    setCaderno(prev => {
-      const updated = prev.map(p => {
-        if (p.id !== pageId) return p;
-        return {
-          ...p,
-          blocos: p.blocos.map(b => b.id === blocoId ? { ...b, anotacao: note } : b),
-        };
-      });
-      persist({ caderno: updated });
-      return updated;
-    });
-  }, [setCaderno, persist]);
-
   const handleSaveTitulo = useCallback((pageId, blocoId, titulo) => {
     setCaderno(prev => {
       const updated = prev.map(p => {
@@ -1536,7 +1508,6 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
     const bloco = blocos[next];
     setArticleIdx(next);
     setViewArticle(bloco);
-    setEditNote(bloco.anotacao || "");
     setConfirmDelete(null);
     setEditingBlocoMateria(null);
   };
@@ -1637,7 +1608,7 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
                         {group.blocos.map((bloco) => (
                           <button
                             key={bloco.id}
-                            onClick={() => { setViewArticle(bloco); setArticleIdx(activePage.blocos.indexOf(bloco)); setEditNote(bloco.anotacao || ""); setActiveExpIdx(0); }}
+                            onClick={() => { setViewArticle(bloco); setArticleIdx(activePage.blocos.indexOf(bloco)); setActiveExpIdx(0); }}
                             style={{
                               background: C.card, border: `1px solid ${C.border}`,
                               borderRadius: "10px", padding: "0.65rem 0.75rem",
@@ -2649,8 +2620,8 @@ export default function App() {
     return result;
   }, [cards]);
 
-  const studyHook = useStudyHook(cards, derivedMaterias, derivedSubcatMap, lastFails, handleRate, persist);
-  const { studyMateria, setStudyMateria, studySub, setStudySub, studyFilter, setStudyFilter, focusQueue, setFocusQueue, studyPool, studyDue, startFocus, handleSessionEnd } = studyHook;
+  const studyHook = useStudyHook(cards, persist);
+  const { studyMateria, setStudyMateria, studySub, setStudySub, studyFilter, setStudyFilter, focusQueue, setFocusQueue, studyPool, studyDue, handleSessionEnd } = studyHook;
   const [studyCount, setStudyCount] = useState(20);
 
   // Cards sinalizados dentro do pool atual de estudo
@@ -2769,7 +2740,7 @@ export default function App() {
       } catch (err) { console.error("[loadData]", err); }
     };
     loadData();
-  }, [authToken]);
+  }, [authToken, setArchived, setCards]);
 
   // Busca flags resolvidas por tipo de chave + overrides por usuário.
   useEffect(() => {
@@ -2858,7 +2829,7 @@ export default function App() {
     setStatsLastGoalEdit(slge);
     setRevisoes(data.revisoes || []);
     persist({ cards: c, archived: a, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: data.revisoes || [] });
-  }, [persist]);
+  }, [persist, setArchived, setCards]);
 
   const handleGenerate = useCallback(async () => {
     if (!input.trim() || loading) return;
@@ -2952,7 +2923,7 @@ export default function App() {
       setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
     }
     setLoading(false);
-  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, authToken]);
+  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards]);
 
   const handleSaveCard = useCallback((updated) => {
     updateCard(updated); setEditingCard(null); setShowManualCreate(false);
@@ -3056,7 +3027,7 @@ export default function App() {
   // ── Caderno: resolver DEDUP (user picks which explanation to keep) ──
   const handleDedupResolve = useCallback((keepNew) => {
     if (!cadernoDedupModal) return;
-    const { materia, artigo, dispositivo, existingExp, newExp } = cadernoDedupModal;
+    const { materia, artigo, existingExp, newExp } = cadernoDedupModal;
     setCaderno(prev => {
       const updated = JSON.parse(JSON.stringify(prev));
       const page = updated.find(p => p.materia === materia);
@@ -3192,108 +3163,7 @@ export default function App() {
     setLsProgress(0);
     setLsProgressMsg("");
     setLsInput("");
-  }, [lsInput, lsRamo, lsLoading, authToken]);
-
-  // ── Lei Seca: gerar flashcards a partir da explicação ──────────────────────
-  const handleGenerateFromExplanation = useCallback(async () => {
-    if (!lsResult || lsGenLoading) return;
-    setLsGenLoading(true); setLsGenStatus(null);
-
-    const exemplosText = (e) => Array.isArray(e) && e.length
-      ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
-      : "";
-    const explanationText = lsResult.map((item, idx) => [
-      `BLOCO ${idx + 1}`,
-      `DISPOSITIVO:\n${item.dispositivo || ""}`,
-      item.fundamentacao ? `FUNDAMENTAÇÃO:\n${item.fundamentacao}` : "",
-      item.explicacao ? `EXPLICAÇÃO:\n${item.explicacao}` : "",
-      exemplosText(item.exemplos) ? `EXEMPLOS:\n${exemplosText(item.exemplos)}` : "",
-      item.jurisprudencia ? `JURISPRUDÊNCIA:\n${item.jurisprudencia}` : "",
-    ].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
-
-    const mat = lsGenMateria.trim() || "Geral";
-    const subcats = lsGenSub.trim() ? [lsGenSub.trim()] : [];
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-
-    try {
-      setLsGenStatus({ type: "loading" });
-
-      let res;
-      try {
-        res = await fetch("/api/generate", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: explanationText, subject: mat, subcats, sourceType: "explanation_bundle" }),
-        });
-        clearTimeout(timer);
-      } catch (err) {
-        clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (90s).");
-        throw err;
-      }
-
-      if (!res.ok) {
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setLsGenStatus({ type: "err", msg: errData.error });
-          setLsGenLoading(false);
-          return;
-        }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
-
-      setGenUsedToday(prev => prev + 1);
-
-      let parsed;
-      try {
-        const raw = await res.json();
-        if (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) {
-          parsed = raw.cards;
-          if (raw.logs) setDevLogs({ endpoint: "generate (lei seca)", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
-        } else {
-          parsed = raw;
-        }
-      } catch { throw new Error("Resposta inválida."); }
-
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setLsGenStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLsGenLoading(false);
-        return;
-      }
-
-      const nc = parsed
-        .map(item => ({
-          front:    (item.frente || "").trim(),
-          back:     (item.verso_resposta || "").trim(),
-          citation: (item.verso_fundamentacao || "").trim(),
-          materia:    mat,
-          submateria: lsGenSub.trim() || "",
-          id: mkId(),
-          createdAt: new Date().toISOString(),
-        }))
-        .filter(c => c.front.length > 10 && c.back.length > 5);
-
-      if (!nc.length) {
-        setLsGenStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLsGenLoading(false);
-        return;
-      }
-
-      const updated = [...cards, ...nc];
-      setCards(updated);
-      persist({ cards: updated });
-      setLsGenStatus({ type: "ok", count: nc.length });
-    } catch (err) {
-      clearTimeout(timer);
-      setLsGenStatus({ type: "err", msg: err.message || "Erro ao gerar." });
-    }
-    setLsGenLoading(false);
-  }, [lsResult, lsGenLoading, lsGenMateria, lsGenSub, cards, persist, authToken, setCards]);
+  }, [lsInput, lsRamo, lsLoading]);
 
   // ── Caderno: gerar flashcards a partir de artigo salvo ────────────────────
   const handleGenerateFromCadernoBloco = useCallback(async (explicacoes, materia, categoria = "") => {
@@ -3510,7 +3380,6 @@ export default function App() {
   }), [isMobile, C]);
 
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
-  const secLblLong = useMemo(() => ({ ...ST.secLblLongBase, color: C.textDim }), [C]);
 
   const hdrBtnSt = useMemo(() => ({
     background: "none", border: `1px solid ${C.border}`, color: C.textFaint,
@@ -3609,7 +3478,6 @@ export default function App() {
   if (showActivation) {
     return (
       <ActivationScreen
-        authToken={authToken}
         C={C}
         onActivated={(type, limit, expiresAt, key) => {
           localStorage.setItem("keyType", type);
@@ -3668,7 +3536,7 @@ export default function App() {
         <CardFormModal onSave={handleSaveCard} onClose={() => setShowManualCreate(false)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
       )}
       {showConta && (
-        <ContaModal user={user} authToken={authToken} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
+        <ContaModal user={user} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
           onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); localStorage.setItem("activatedKey", key); } }}
           cards={cards} archived={archived} dataRef={dataRef} onImport={handleImport}
           onClose={() => setShowConta(false)}
@@ -4557,7 +4425,7 @@ export default function App() {
                         } else {
                           setAiOpsSummary(null);
                         }
-                      } catch (e) {
+                      } catch {
                         setAiOpsSummary(null);
                       }
                     }} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Zerar estatísticas">Zerar</button>
