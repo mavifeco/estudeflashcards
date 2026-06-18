@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Círculo fundo marrom escuro -->
+  <circle cx="256" cy="256" r="256" fill="#3d1a00"/>
+  <!-- Sombra do long shadow -->
+  <path d="M280 180 L420 420 L256 420 Z" fill="#2a1100" opacity="0.5"/>
+  <!-- Haste vertical -->
+  <rect x="243" y="148" width="26" height="200" rx="4" fill="white"/>
+  <!-- Base -->
+  <rect x="200" y="340" width="112" height="22" rx="4" fill="white"/>
+  <rect x="220" y="326" width="72" height="18" rx="4" fill="white"/>
+  <!-- Barra horizontal -->
+  <rect x="148" y="172" width="216" height="20" rx="4" fill="white"/>
+  <!-- Prato esquerdo - correntes -->
+  <rect x="160" y="188" width="8" height="40" rx="2" fill="white"/>
+  <rect x="200" y="188" width="8" height="40" rx="2" fill="white"/>
+  <!-- Prato esquerdo - tigela -->
+  <path d="M148 228 Q184 268 220 228 Z" fill="white"/>
+  <!-- Prato direito - correntes -->
+  <rect x="304" y="188" width="8" height="40" rx="2" fill="white"/>
+  <rect x="344" y="188" width="8" height="40" rx="2" fill="white"/>
+  <!-- Prato direito - tigela -->
+  <path d="M292 228 Q328 268 364 228 Z" fill="white"/>
+  <!-- Topo da haste -->
+  <circle cx="256" cy="155" r="12" fill="white"/>
+</svg>

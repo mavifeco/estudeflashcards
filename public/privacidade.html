@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidade - EstudeFlashcards</title>
+  <style>
+    :root {
+      --bg: #f8f7f4;
+      --surface: #ffffff;
+      --text: #1a1a1a;
+      --muted: #5f5a4d;
+      --line: #e5dcc8;
+      --accent: #9a7209;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 28px 32px;
+    }
+    h1 { margin-top: 0; font-size: 1.55rem; }
+    h2 { margin-top: 1.8rem; font-size: 1.06rem; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+    h3 { margin-top: 1.2rem; font-size: 0.95rem; color: var(--text); }
+    p, li { color: var(--muted); }
+    a { color: var(--accent); }
+    .toplink { margin-bottom: 12px; display: inline-block; }
+    .small { font-size: 0.86rem; color: #7a7364; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 10px 14px; border: 1px solid var(--line); }
+    th { background: #faf8f2; color: var(--accent); font-weight: 600; }
+    td { color: var(--muted); }
+    .highlight { background: #fdf6e3; border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; margin: 1rem 0; }
+    .highlight p { margin: 0; }
+    @media (max-width: 600px) {
+      .card { padding: 20px 18px; }
+      table { font-size: 0.82rem; }
+      th, td { padding: 8px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <a class="toplink" href="/">← Voltar ao app</a>
+    <section class="card">
+      <h1>Política de Privacidade</h1>
+      <p class="small">Última atualização: 05 de abril de 2026</p>
+      <p>O EstudeFlashcards ("nós") respeita a sua privacidade. Esta Política descreve quais dados coletamos, por que e como os tratamos, em conformidade com a Lei Geral de Proteção de Dados (LGPD — Lei 13.709/2018).</p>
+
+      <h2>1. Dados que Coletamos</h2>
+      <table>
+        <thead>
+          <tr><th>Categoria</th><th>Dados</th><th>Origem</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Identificação</td><td>Nome, e-mail e foto do perfil Google</td><td>Login OAuth</td></tr>
+          <tr><td>Conteúdo de estudo</td><td>Flashcards, cadernos de artigos, anotações e configurações</td><td>Fornecidos pelo usuário</td></tr>
+          <tr><td>Textos enviados para IA</td><td>Artigos de lei e conteúdos colados para geração de cards ou explicações</td><td>Fornecidos pelo usuário</td></tr>
+          <tr><td>Técnicos / operacionais</td><td>Identificador de requisição, status HTTP, latência e mensagens de erro</td><td>Gerados automaticamente</td></tr>
+          <tr><td>Analytics (opcional)</td><td>Eventos de uso (ativação, geração de card, navegação)</td><td>Mediante consentimento</td></tr>
+        </tbody>
+      </table>
+
+      <h2>2. Finalidade do Tratamento</h2>
+      <ul>
+        <li><strong>Funcionamento da Plataforma:</strong> autenticação, sincronização de progresso e processamento de conteúdo pela IA;</li>
+        <li><strong>Melhoria do serviço:</strong> diagnóstico de erros, monitoramento de estabilidade e desempenho;</li>
+        <li><strong>Analytics (com consentimento):</strong> compreensão de uso para evolução de funcionalidades.</li>
+      </ul>
+
+      <h2>3. Processamento por Inteligência Artificial</h2>
+      <div class="highlight">
+        <p>Os textos que você envia são processados por provedores de IA externos (como DeepSeek, Mistral, Google Gemini e Groq) exclusivamente para gerar flashcards e explicações. Esses dados são transmitidos via APIs seguras e <strong>não são armazenados permanentemente</strong> por esses provedores para treinamento de modelos. Os resultados gerados podem conter erros — sempre valide com fontes oficiais.</p>
+      </div>
+
+      <h2>4. Base Legal (LGPD)</h2>
+      <table>
+        <thead>
+          <tr><th>Tratamento</th><th>Base Legal</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Autenticação e operação do serviço</td><td>Execução de contrato (art. 7º, V)</td></tr>
+          <tr><td>Diagnóstico técnico e logs</td><td>Legítimo interesse (art. 7º, IX)</td></tr>
+          <tr><td>Analytics de uso</td><td>Consentimento (art. 7º, I)</td></tr>
+        </tbody>
+      </table>
+
+      <h2>5. Compartilhamento de Dados</h2>
+      <p>Compartilhamos dados apenas com:</p>
+      <ul>
+        <li><strong>Provedores de IA</strong> — para processar os textos enviados (DeepSeek, Mistral, Google, Groq);</li>
+        <li><strong>Infraestrutura</strong> — Cloudflare (hospedagem e CDN).</li>
+      </ul>
+      <p>Não vendemos, alugamos ou compartilhamos seus dados pessoais para fins publicitários.</p>
+
+      <h2>6. Retenção e Segurança</h2>
+      <ul>
+        <li>Seus dados de estudo são armazenados enquanto sua conta estiver ativa;</li>
+        <li>Logs técnicos são mantidos por até 90 dias para diagnóstico;</li>
+        <li>Utilizamos criptografia em trânsito (TLS/HTTPS) e controles de acesso baseados em tokens JWT;</li>
+        <li>Dados são transmitidos e processados em servidores seguros.</li>
+      </ul>
+
+      <h2>7. Seus Direitos (LGPD, art. 18)</h2>
+      <p>Você pode exercer, a qualquer momento, os seguintes direitos:</p>
+      <ul>
+        <li>Confirmação da existência de tratamento;</li>
+        <li>Acesso aos dados pessoais;</li>
+        <li>Correção de dados incompletos ou desatualizados;</li>
+        <li>Anonimização, bloqueio ou eliminação de dados desnecessários;</li>
+        <li>Portabilidade dos dados;</li>
+        <li>Revogação do consentimento de analytics.</li>
+      </ul>
+
+      <h2>8. Cookies</h2>
+      <p>Utilizamos apenas cookies essenciais para manter a sessão autenticada. Não utilizamos cookies de rastreamento de terceiros.</p>
+
+      <h2>9. Alterações nesta Política</h2>
+      <p>Podemos atualizar esta Política periodicamente. Alterações significativas serão comunicadas na Plataforma. O uso continuado após a atualização constitui aceite da nova versão.</p>
+
+      <h2>10. Contato e Encarregado</h2>
+      <p>Para exercer seus direitos ou esclarecer dúvidas sobre privacidade:<br>
+        <strong>E-mail:</strong> <a href="mailto:mavifeco@outlook.com">mavifeco@outlook.com</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>
