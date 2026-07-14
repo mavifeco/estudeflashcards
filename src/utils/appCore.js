@@ -1,6 +1,11 @@
 // src/utils/appCore.js
 // Utilitários puros + constantes de domínio usados por hooks e componentes.
 
+import { getInterval, getMasteredThreshold, getMatureInterval, initSrsConfig } from "./srsConfig.js";
+
+// Re-export initSrsConfig for backward compatibility
+export { initSrsConfig };
+
 export const SK = "flashcards-v1";
 
 export const RATINGS = [
@@ -10,28 +15,10 @@ export const RATINGS = [
   { key: "easy", label: "Fácil", quality: 5, color: "#0011ff" },
 ];
 
-// Intervalos SRS — preenchidos pelo Worker no login via initSrsConfig()
-// Não são mais valores fixos expostos no frontend
-let _srsIntervals = { fail: 1, hard: 3, good: 5, easy: 7 };
-let _masteredThreshold = 3;
-let _matureInterval = 21;
-
-/**
- * Chamado uma vez no login com os valores vindos do servidor.
- * Atualiza os parâmetros internos sem expô-los como constantes.
- */
-export const initSrsConfig = (cfg) => {
-  if (!cfg) return;
-  if (cfg.intervals)         _srsIntervals      = { ..._srsIntervals, ...cfg.intervals };
-  if (cfg.masteredThreshold) _masteredThreshold = cfg.masteredThreshold;
-  if (cfg.matureInterval)    _matureInterval    = cfg.matureInterval;
-};
-
 // Mantém a exportação para compatibilidade com código que importa diretamente
-// mas agora reflete os valores do servidor
-export const FIXED_INTERVALS = new Proxy({}, {
-  get: (_t, key) => _srsIntervals[key],
-});
+export const FIXED_INTERVALS = {
+  get: (key) => getInterval(key),
+};
 
 export const FILTER_OPTIONS = [
   { key: "novo", label: "Novos" },
@@ -106,7 +93,7 @@ export const mkId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
  */
 export const isMastered = (c) => {
   const h = c.reviewHistory || [];
-  return h.filter((r) => r.key === "easy").length >= _masteredThreshold;
+  return h.filter((r) => r.key === "easy").length >= getMasteredThreshold();
 };
 
 /**
@@ -114,7 +101,7 @@ export const isMastered = (c) => {
  * Alinhado com a definição do Anki (mature = interval >= 21).
  * Preditor forte de retenção de longo prazo.
  */
-export const isMature = (c) => (c.interval || 0) >= _matureInterval;
+export const isMature = (c) => (c.interval || 0) >= getMatureInterval();
 
 // ==================== HTML SAFE OUTPUT ====================
 export const safeHtml = (text, applyBold = true) => {
@@ -136,7 +123,7 @@ export const safeHtml = (text, applyBold = true) => {
 
 // ==================== SRS / SCHEDULING ====================
 export const calculateNextReview = (card, qualityKey) => {
-  const days = FIXED_INTERVALS[qualityKey];
+  const days = getInterval(qualityKey);
   let reps = Number(card.repetitions) || 0;
   if (qualityKey === "fail") {
     reps = 0;
@@ -154,7 +141,7 @@ export const calculateNextReview = (card, qualityKey) => {
   };
 };
 
-export const getNextDays = (_card, qualityKey) => FIXED_INTERVALS[qualityKey];
+export const getNextDays = (_card, qualityKey) => getInterval(qualityKey);
 
 export const errRate = (c) => {
   const h = c.reviewHistory || [];

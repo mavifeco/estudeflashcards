@@ -76,9 +76,10 @@ export default function useCards(initialCards, initialArchived, persist) {
       const srs = calculateNextReview(card, key);
       const newCards = cards.map((c) => (c.id === cardId ? { ...c, ...srs } : c));
       setCards(newCards);
+      persist({ cards: newCards });
       return newCards;
     },
-    [cards]
+    [cards, persist]
   );
 
   // Importante: mantemos a API do hook igual ao original do App.jsx.
