@@ -7,6 +7,16 @@ import { trackEvent } from "./analytics.js";
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
 
+// ── URLs e Modelos ─────────────────────────────────────────────────────────
+const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
+const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
+
+// Modelo primário via OpenRouter (BYOK)
+const PRIMARY_MODEL = "deepseek/deepseek-v4-flash";
+
+// Modelo fallback via API própria DeepSeek
+const FALLBACK_MODEL = "deepseek-chat";
+
 // Remove eventuais code fences que a IA pode adicionar em torno do JSON
 const stripCodeFences = (str) =>
   str.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
@@ -196,6 +206,8 @@ export async function onRequestPost(context) {
   let userId = null;
   let keyType = "free";
   let requestSourceType = "raw_input";
+  let providers = [];
+  let usedFallback = false;
 
   const queueMetric = (status, details = {}) => {
     const payload = {
@@ -318,36 +330,97 @@ export async function onRequestPost(context) {
       promptUsuario,
     ].join("\n");
 
-    const bodyIA = {
-      model: "deepseek-chat",
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      stream: false,
+    // ── Função para chamar API com fallback ─────────────────────────────────────
+    const callAiWithFallback = async () => {
+      const providers = [];
+      let lastError = null;
+
+      // 1. Tenta OpenRouter (primário)
+      if (context.env.OPENROUTER_API_KEY) {
+        try {
+          const orResponse = await fetch(OR_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: PRIMARY_MODEL,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              stream: false,
+            }),
+          });
+
+          const orResult = await orResponse.json();
+
+          if (orResult.error) {
+            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: orResult.error.message });
+            lastError = orResult.error.message;
+          } else {
+            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
+            return { result: orResult, providers, usedFallback: false };
+          }
+        } catch (e) {
+          providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: e.message });
+          lastError = e.message;
+        }
+      }
+
+      // 2. Fallback para DeepSeek API direta
+      if (context.env.DEEPSEEK_API_KEY) {
+        try {
+          const dsResponse = await fetch(DEEPSEEK_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: FALLBACK_MODEL,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              stream: false,
+            }),
+          });
+
+          const dsResult = await dsResponse.json();
+
+          if (dsResult.error) {
+            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: dsResult.error.message });
+            lastError = dsResult.error.message;
+          } else {
+            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
+            return { result: dsResult, providers, usedFallback: true };
+          }
+        } catch (e) {
+          providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: e.message });
+          lastError = e.message;
+        }
+      }
+
+      throw new Error(lastError || "Nenhuma API de IA configurada");
     };
 
-    const response = await fetch("https://api.deepseek.com/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
-      },
-      body: JSON.stringify(bodyIA),
-    });
-
-    const result = await response.json();
+    const aiResponse = await callAiWithFallback();
+    const result = aiResponse.result;
+    providers = aiResponse.providers;
+    usedFallback = aiResponse.usedFallback;
 
     if (result.error) {
       queueMetric("error", {
-        providerFinal: "deepseek",
-        providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: result.error.message }],
+        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providers,
         errorCode: "upstream_error",
         errorMessage: result.error.message,
       });
       return trackedJson(context, trace, { error: result.error.message }, 400, {
         headers: rateLimitHeaders,
-        extra: { upstream: "deepseek" },
+        extra: { upstream: usedFallback ? "deepseek" : "openrouter" },
       });
     }
 
@@ -356,28 +429,28 @@ export async function onRequestPost(context) {
 
     if (parsedJson == null) {
       queueMetric("error", {
-        providerFinal: "deepseek",
-        providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: "invalid_json" }],
+        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providers,
         errorCode: "invalid_model_json",
         errorMessage: "A resposta do modelo não veio em JSON válido.",
       });
       return trackedJson(context, trace, { error: "A IA retornou uma resposta inválida. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: "deepseek", parse_error: "invalid_json" },
+        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_json" },
       });
     }
 
     const hasSupportedEnvelope = Array.isArray(parsedJson) || Array.isArray(parsedJson?.cards);
     if (!hasSupportedEnvelope) {
       queueMetric("error", {
-        providerFinal: "deepseek",
-        providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: "invalid_schema" }],
+        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providers,
         errorCode: "invalid_model_schema",
         errorMessage: "O modelo retornou um envelope diferente do esperado.",
       });
       return trackedJson(context, trace, { error: "A IA retornou um formato de flashcards inválido. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: "deepseek", parse_error: "invalid_schema" },
+        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_schema" },
       });
     }
 
@@ -387,10 +460,10 @@ export async function onRequestPost(context) {
 
     if (!isExplicitEmpty && parseMeta.totalItems > 0 && parsed.length === 0) {
       queueMetric("error", {
-        providerFinal: "deepseek",
+        providerFinal: usedFallback ? "deepseek" : "openrouter",
         providers: [{
-          provider: "DeepSeek",
-          model: "deepseek-chat",
+          provider: usedFallback ? "DeepSeek" : "OpenRouter",
+          model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL,
           ok: false,
           error: "all_cards_invalid",
           parseMeta,
@@ -400,7 +473,7 @@ export async function onRequestPost(context) {
       });
       return trackedJson(context, trace, { error: "A IA retornou flashcards incompletos. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: "deepseek", parse_error: "invalid_cards_schema", parse_meta: parseMeta },
+        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_cards_schema", parse_meta: parseMeta },
       });
     }
 
@@ -425,8 +498,8 @@ export async function onRequestPost(context) {
     }
 
     queueMetric("success", {
-      providerFinal: "deepseek",
-      providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: true, parseMeta }],
+      providerFinal: usedFallback ? "deepseek" : "openrouter",
+      providers: [{ provider: usedFallback ? "DeepSeek" : "OpenRouter", model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL, ok: true, parseMeta }],
     });
 
     return trackedJson(context, trace, parsed, 200, {
@@ -439,8 +512,8 @@ export async function onRequestPost(context) {
   } catch (err) {
     console.error("Erro ao gerar cards:", err);
     queueMetric("error", {
-      providerFinal: "deepseek",
-      providers: [{ provider: "DeepSeek", model: "deepseek-chat", ok: false, error: err?.message || "Erro" }],
+      providerFinal: usedFallback ? "deepseek" : "openrouter",
+      providers: providers.length > 0 ? providers : [{ provider: usedFallback ? "DeepSeek" : "OpenRouter", model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL, ok: false, error: err?.message || "Erro" }],
       errorCode: "internal_error",
       errorMessage: err?.message || "Erro interno",
     });
