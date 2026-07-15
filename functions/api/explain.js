@@ -122,7 +122,7 @@ const GOOGLE_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/mode
 
 // Modelos por etapa
 const STRUCTURE_MODELS = {
-  primary: "deepseek/deepseek-v4-flash",
+  primary: "tencent/hy3:free",
   fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
 };
 
@@ -137,7 +137,7 @@ const EXPLANATION_MODELS = {
 };
 
 const FUSION_MODELS = {
-  primary: "deepseek/deepseek-v4-flash",
+  primary: "tencent/hy3:free",
   fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
 };
 
