@@ -1165,18 +1165,12 @@ export async function onRequestPost(context) {
           //  CHAMADA 1 — Estrutura
           // ══════════════════════════════════════════════════════════════════════════
           const estruturaMsgs = [{ role: "system", content: SYS_STRUCTURE }, { role: "user", content: estruturaUserPrompt(inputText, cls) }];
-          const estruturaArr = await callEstrutura(estruturaMsgs, context.env, logs, "estrutura");
+          let estruturaArr = await callEstrutura(estruturaMsgs, context.env, logs, "estrutura");
 
+          // Se estrutura retornou vazio, tenta fallback total imediatamente
           if (estruturaArr.length === 0) {
-            console.log("[explain] Estrutura retornou 0 dispositivos");
-            queueMetric("error", {
-              errorCode: "empty_result",
-              errorMessage: "Nenhum dispositivo identificado",
-            });
-            await sendEvent({ progress: 100, message: "Nenhum dispositivo encontrado.", result: [] });
-            await writer.write(encoder.encode("data: [DONE]\n\n"));
-            await writer.close();
-            return;
+            console.log("[explain] Estrutura retornou 0 dispositivos, tentando fallback total");
+            throw new Error("Estrutura retornou 0 dispositivos");
           }
 
           await sendEvent({ progress: 20, message: "Estrutura dos dispositivos identificada" });
