@@ -120,30 +120,30 @@ const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
 const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
 const GOOGLE_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
-// Modelos por etapa
+// Modelos por etapa - todos usam DeepSeek V4 Flash como principal
 const STRUCTURE_MODELS = {
-  primary: "tencent/hy3:free",
-  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["deepseek-chat", "tencent/hy3:free"],
 };
 
 const EXAMPLES_MODELS = {
-  primary: "google/gemini-2.5-flash",
-  fallbacks: ["google/gemma-4-26b-a4b-it", "google/gemma-4-31b-it"],
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["deepseek-chat", "tencent/hy3:free"],
 };
 
 const EXPLANATION_MODELS = {
   primary: "deepseek/deepseek-v4-flash",
-  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+  fallbacks: ["deepseek-chat", "tencent/hy3:free"],
 };
 
 const FUSION_MODELS = {
-  primary: "tencent/hy3:free",
-  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["deepseek-chat", "tencent/hy3:free"],
 };
 
 const FALLBACK_MODELS = {
   primary: "deepseek/deepseek-v4-flash",
-  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+  fallbacks: ["deepseek-chat", "tencent/hy3:free"],
 };
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
@@ -580,6 +580,32 @@ const callOpenRouter = async (model, messages, apiKey, temperature = 0.4, maxTok
   }
 };
 
+// DeepSeek API (para fallback direto)
+const callDeepSeek = async (model, messages, apiKey, temperature = 0.4, maxTokens = 5000, timeoutMs = 30000) => {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(DEEPSEEK_URL, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, stream: false, temperature, max_tokens: maxTokens }),
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || "Erro do provider");
+    const raw = json.choices?.[0]?.message?.content || "[]";
+    let parsed;
+    try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
+    throw e;
+  }
+};
+
 // Mistral API
 const callMistral = async (model, messages, apiKey, temperature = 0.4, maxTokens = 5000, timeoutMs = 30000) => {
   const ctrl = new AbortController();
@@ -679,11 +705,25 @@ const callWithMultiProviderFallback = async (config, messages, env, logs = null,
     }
   }
 
-  // 2. Fallback 1 - tenta cada modelo da lista
+  // 2. Fallback 1 - tenta DeepSeek API direta (se fallback for deepseek-chat)
   for (const model of config.fallbacks) {
+    // DeepSeek direto via API própria
+    if (model === "deepseek-chat" && env.DEEPSEEK_API_KEY) {
+      try {
+        const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+        const { parsed, raw } = await callDeepSeek(model, messages, env.DEEPSEEK_API_KEY, temperature, maxTokens, timeout);
+        if (logs) logs.push({ provider: "DeepSeek", model, ok: true, step, ts: Date.now(), raw });
+        return { parsed, usedFallback: true };
+      } catch (e) {
+        lastErr = e;
+        if (logs) logs.push({ provider: "DeepSeek", model, ok: false, error: e.message, step, ts: Date.now() });
+      }
+      continue;
+    }
+
+    // Outros fallbacks (Mistral, Google)
     const provider = model.startsWith("mistral/") ? "Mistral" : "Google";
     const apiKey = provider === "Mistral" ? env.MISTRAL_API_KEY : env.GEMINI_API_KEY;
-    const url = provider === "Mistral" ? MISTRAL_URL : GOOGLE_MODELS_URL;
 
     if (!apiKey) continue;
 
@@ -1208,42 +1248,39 @@ export async function onRequestPost(context) {
           await sendEvent({ progress: 20, message: "Estrutura dos dispositivos identificada" });
 
           // ══════════════════════════════════════════════════════════════════════════
-          //  CHAMADA 2 — Exemplos
+          //  CHAMADAS 2, 3 e 4 — PARALELAS: Exemplos + Explicações A/B
           // ══════════════════════════════════════════════════════════════════════════
           const exemplosMsgs = [{ role: "system", content: SYS_EXAMPLES }, { role: "user", content: exemplosUserPrompt(estruturaArr, cls) }];
-          const exemplosRaw = await callExemplos(exemplosMsgs, context.env, logs, "exemplos");
-          const exemplosArr = normalizeStageResults(exemplosRaw, estruturaArr.length, "exemplos", logs);
+          const msgsA = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: tecnicaExplicacaoPrompt(estruturaArr, cls) }];
+          const msgsB = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: feynmanExplicacaoPrompt(estruturaArr, cls) }];
 
-          // Se exemplos falhou, preenche com exemplos vazios para manter o pipeline
+          // Executa exemplos + explicações em paralelo para reduzir tempo total
+          const [resExemplos, resTecnica, resFeynman] = await Promise.allSettled([
+            callExemplos(exemplosMsgs, context.env, logs, "exemplos"),
+            callExplicacaoTecnica(msgsA, context.env, logs, "exp.A"),
+            callExplicacaoFeynman(msgsB, context.env, logs, "exp.B"),
+          ]);
+
+          const exemplosRaw = resExemplos.status === "fulfilled" ? resExemplos.value : [];
+          const exemplosArr = normalizeStageResults(exemplosRaw, estruturaArr.length, "exemplos", logs);
+          // Preenche exemplos vazios se falhou
           if (exemplosArr.length !== estruturaArr.length) {
             console.log(`[explain] Exemplos retornaram ${exemplosArr.length}/${estruturaArr.length} itens, usando exemplos vazios`);
             for (let i = exemplosArr.length; i < estruturaArr.length; i++) {
               exemplosArr.push({ exemplos: [] });
-            }
-          }
-
-          await sendEvent({ progress: 35, message: "Estrutura e exemplos gerados" });
-
-          // ══════════════════════════════════════════════════════════════════════════
-          //  CHAMADAS 3 E 4 — PARALELAS: A técnica + B Feynman
-          // ══════════════════════════════════════════════════════════════════════════
-          const msgsA = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: tecnicaExplicacaoPrompt(estruturaArr, cls) }];
-          const msgsB = [{ role: "system", content: SYS_EXPLANATION }, { role: "user", content: feynmanExplicacaoPrompt(estruturaArr, cls) }];
-
-          const [resTecnica, resFeynman] = await Promise.allSettled([
-            callExplicacaoTecnica(msgsA, context.env, logs, "exp.A"),
-            callExplicacaoFeynman(msgsB, context.env, logs, "exp.B"),
-          ]);
+    }
+  }
 
           const explicacaoTecnicaRaw = resTecnica.status === "fulfilled" ? resTecnica.value : [];
           const explicacaoFeynmanRaw = resFeynman.status === "fulfilled" ? resFeynman.value : [];
           const explicacaoTecnicaArr = normalizeStageResults(explicacaoTecnicaRaw, estruturaArr.length, "exp.A", logs);
           const explicacaoFeynmanArr = normalizeStageResults(explicacaoFeynmanRaw, estruturaArr.length, "exp.B", logs);
 
+          console.log(`[explain] Exemplos: ${resExemplos.status} (${exemplosArr.length})`);
           console.log(`[explain] Explicação A técnica: ${resTecnica.status} (${explicacaoTecnicaArr.length})`);
           console.log(`[explain] Explicação B Feynman: ${resFeynman.status} (${explicacaoFeynmanArr.length})`);
 
-          // Se ambas falharam, lança erro para cair no fallback total
+          // Se ambas explicações falharam, lança erro para cair no fallback total
           if (explicacaoTecnicaArr.length === 0 && explicacaoFeynmanArr.length === 0) {
             throw new Error("Ambas explicações (A + B) falharam");
           }
