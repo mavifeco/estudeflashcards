@@ -748,18 +748,30 @@ const callFinalAnalysis = async (messages, env, logs = null, step = "fusão") =>
   return parsed;
 };
 
-const callFullFallback = async (messages, env, logs = null, step = "fallback-total") => {
+const callFullFallback = async (messages, env, logs = null, step = "fallback-total", originalText = "") => {
   const { parsed } = await callWithMultiProviderFallback(FALLBACK_MODELS, messages, env, logs, step, {
     temperature: 0.4,
     maxTokens: 12000,
     timeoutMs: 60000,
   });
-  return normalizeFullResult(parsed);
+  return normalizeFullResult(parsed, originalText);
 };
 
 // ── Merge helpers ─────────────────────────────────────────────────────────────
 const normalizeStageResults = (arr, expectedLen, step, logs = null) => {
-  if (!Array.isArray(arr) || arr.length === 0) return [];
+  // Se array vazio, retorna placeholders para manter o pipeline
+  if (!Array.isArray(arr) || arr.length === 0) {
+    if (logs) logs.push({
+      provider: "validation",
+      model: "cardinality-check",
+      ok: false,
+      step,
+      error: "Array vazio",
+      ts: Date.now(),
+    });
+    return Array(expectedLen).fill({}).map(() => ({}));
+  }
+  // Se quantidade não bate, preenche com placeholders
   if (arr.length !== expectedLen) {
     if (logs) logs.push({
       provider: "validation",
@@ -769,7 +781,11 @@ const normalizeStageResults = (arr, expectedLen, step, logs = null) => {
       error: `Retornou ${arr.length}/${expectedLen} itens`,
       ts: Date.now(),
     });
-    return [];
+    const result = [...arr];
+    for (let i = arr.length; i < expectedLen; i++) {
+      result.push({});
+    }
+    return result;
   }
   return arr;
 };
@@ -941,12 +957,12 @@ const applyMergeValidation = (dualInput, valArr) => {
     } else {
       // fallback to provided A or B raw texts
       const rawFallback = item.explicacaoA || item.explicacaoB || "";
-      explicacao_text = filterRiskySentences(rawFallback, profile, item.dispositivo) || normalizePlainText(rawFallback);
+      explicacao_text = filterRiskySentences(rawFallback, profile, item.dispositivo) || normalizePlainText(rawFallback) || "Explicação não disponível";
     }
 
     return {
       dispositivo: item.dispositivo,
-      explicacao: explicacao_text,
+      explicacao: explicacao_text || "Explicação não disponível",
       explicacao_struct: explicacao_struct,
       exemplos: Array.isArray(item.exemplos)
         ? item.exemplos
@@ -961,18 +977,34 @@ const applyMergeValidation = (dualInput, valArr) => {
 };
 
 // ── Normaliza resultado do fallback total ─────────────────────────────────────
-const normalizeFullResult = (arr) => arr.map(item => {
-  const profile = inferNormativeProfile(item.dispositivo || "");
-  return {
-    dispositivo: item.dispositivo || "",
-    explicacao: filterRiskySentences(item.explicacao || item.traducao || "", profile, item.dispositivo || "") || normalizePlainText(item.explicacao || item.traducao || ""),
-    explicacao_struct: null,
-    exemplos: Array.isArray(item.exemplos) ? item.exemplos.map(sanitizeExampleText) : [],
-    jurisprudencia: item.jurisprudencia && item.jurisprudencia !== "null" ? item.jurisprudencia : null,
-    pena: item.pena ?? null,
-    fundamentacao: item.fundamentacao || "",
-  };
-});
+const normalizeFullResult = (arr, originalText = "") => {
+  // Se o array está vazio, cria um resultado mínimo com o texto original
+  if (!Array.isArray(arr) || arr.length === 0) {
+    return [{
+      dispositivo: originalText.slice(0, 500) || "Dispositivo não identificado",
+      explicacao: "O texto fornecido não contém dispositivo legal identificável ou está em formato não reconhecível.",
+      explicacao_struct: null,
+      exemplos: [],
+      jurisprudencia: null,
+      pena: null,
+      fundamentacao: "",
+    }];
+  }
+  return arr.map(item => {
+    const profile = inferNormativeProfile(item.dispositivo || "");
+    const rawExplicacao = item.explicacao || item.traducao || "";
+    const filteredExplicacao = filterRiskySentences(rawExplicacao, profile, item.dispositivo || "");
+    return {
+      dispositivo: item.dispositivo || "",
+      explicacao: filteredExplicacao || normalizePlainText(rawExplicacao) || "Explicação não disponível",
+      explicacao_struct: null,
+      exemplos: Array.isArray(item.exemplos) ? item.exemplos.map(sanitizeExampleText) : [],
+      jurisprudencia: item.jurisprudencia && item.jurisprudencia !== "null" ? item.jurisprudencia : null,
+      pena: item.pena ?? null,
+      fundamentacao: item.fundamentacao || "",
+    };
+  });
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  HANDLER — SSE Streaming Pipeline (5 etapas + contingência)
@@ -1182,8 +1214,12 @@ export async function onRequestPost(context) {
           const exemplosRaw = await callExemplos(exemplosMsgs, context.env, logs, "exemplos");
           const exemplosArr = normalizeStageResults(exemplosRaw, estruturaArr.length, "exemplos", logs);
 
+          // Se exemplos falhou, preenche com exemplos vazios para manter o pipeline
           if (exemplosArr.length !== estruturaArr.length) {
-            throw new Error(`Exemplos retornaram ${exemplosArr.length}/${estruturaArr.length} itens`);
+            console.log(`[explain] Exemplos retornaram ${exemplosArr.length}/${estruturaArr.length} itens, usando exemplos vazios`);
+            for (let i = exemplosArr.length; i < estruturaArr.length; i++) {
+              exemplosArr.push({ exemplos: [] });
+            }
           }
 
           await sendEvent({ progress: 35, message: "Estrutura e exemplos gerados" });
@@ -1230,11 +1266,11 @@ export async function onRequestPost(context) {
           } catch (analysisErr) {
             console.log(`[explain] Análise final falhou (${analysisErr.message}), usando merge cru`);
           }
-          if (!fused) {
+          if (!fused || fused.length === 0) {
             if (logs) logs.push({ provider: "fallback", model: "raw", ok: true, step: "fusão-raw", ts: Date.now() });
             fused = dualInput.map((d) => ({
               dispositivo: d.dispositivo,
-              explicacao: d.explicacaoA || d.explicacaoB || "",
+              explicacao: d.explicacaoA || d.explicacaoB || "Explicação não disponível",
               exemplos: d.exemplos,
               jurisprudencia: null,
               pena: null,
@@ -1242,7 +1278,7 @@ export async function onRequestPost(context) {
             }));
           }
 
-          result = fused || [];
+          result = fused;
 
           await sendEvent({ progress: 90, message: "Fusão, validação e jurisprudências concluídas" });
 
@@ -1253,7 +1289,7 @@ export async function onRequestPost(context) {
 
           const fbMsgs = [{ role: "system", content: SYS_FALLBACK }, { role: "user", content: fullFallbackPrompt(inputText, cls) }];
           try {
-            result = await callFullFallback(fbMsgs, context.env, logs, "fallback-total");
+            result = await callFullFallback(fbMsgs, context.env, logs, "fallback-total", inputText);
             if (logs && Array.isArray(result)) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: true, step: "fallback-total", ts: Date.now(), raw: JSON.stringify(result).slice(0, 2000) });
           } catch (fbErr) {
             if (logs) logs.push({ provider: "OpenRouter", model: "fallback-total", ok: false, error: fbErr.message, step: "fallback-total", ts: Date.now() });
