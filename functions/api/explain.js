@@ -117,19 +117,34 @@ const SYS_FALLBACK = `${SYS} Nesta etapa de contingência, gere o objeto final c
 // ── URLs e Modelos ─────────────────────────────────────────────────────────
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
+const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
+const GOOGLE_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
-// Modelo primário via OpenRouter (BYOK)
-const PRIMARY_MODEL = "deepseek/deepseek-v4-flash";
+// Modelos por etapa
+const STRUCTURE_MODELS = {
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+};
 
-// Modelo fallback via API própria DeepSeek
-const FALLBACK_MODEL = "deepseek-chat";
+const EXAMPLES_MODELS = {
+  primary: "google/gemini-2.5-flash",
+  fallbacks: ["google/gemma-4-26b-a4b-it", "google/gemma-4-31b-it"],
+};
 
-// Modelos para cada etapa (todos via OpenRouter, com fallback para DeepSeek direto)
-const OPENROUTER_MODELS = [
-  PRIMARY_MODEL,
-  "deepseek/deepseek-v3.2",
-  "x-ai/grok-4.1-fast",
-];
+const EXPLANATION_MODELS = {
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+};
+
+const FUSION_MODELS = {
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+};
+
+const FALLBACK_MODELS = {
+  primary: "deepseek/deepseek-v4-flash",
+  fallbacks: ["mistral/mistral-small-2506", "google/gemini-2.5-flash"],
+};
 
 // ── Regras de granularidade ───────────────────────────────────────────────────
 const GRANULARIDADE = `
@@ -537,10 +552,113 @@ const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxToken
   }
 };
 
-// (Funções do Google API removidas - agora usa apenas OpenRouter + DeepSeek fallback)
+// ── Funções de chamada para cada provider ───────────────────────────────────
 
-// ── Função genérica para chamar API com fallback DeepSeek ─────────────────────
-const callWithDeepSeekFallback = async (models, messages, env, logs = null, step = "", options = {}) => {
+// OpenRouter
+const callOpenRouter = async (model, messages, apiKey, temperature = 0.4, maxTokens = 5000, timeoutMs = 30000) => {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(OR_URL, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, stream: false, temperature, max_tokens: maxTokens }),
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || "Erro do provider");
+    const raw = json.choices?.[0]?.message?.content || "[]";
+    let parsed;
+    try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
+    throw e;
+  }
+};
+
+// Mistral API
+const callMistral = async (model, messages, apiKey, temperature = 0.4, maxTokens = 5000, timeoutMs = 30000) => {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(MISTRAL_URL, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, stream: false, temperature, max_tokens: maxTokens }),
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || "Erro do provider");
+    const raw = json.choices?.[0]?.message?.content || "[]";
+    let parsed;
+    try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
+    throw e;
+  }
+};
+
+// Google API
+const callGoogle = async (model, messages, apiKey, temperature = 0.2, maxOutputTokens = 5000, timeoutMs = 45000) => {
+  if (!apiKey) throw new Error(`Missing API key for model ${model}`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const systemText = messages.filter((msg) => msg.role === "system").map((msg) => msg.content || "").join("\n\n").trim();
+  const userText = messages.filter((msg) => msg.role !== "system").map((msg) => msg.content || "").join("\n\n").trim();
+  const generationConfig = {
+    temperature,
+    maxOutputTokens,
+    responseMimeType: "application/json",
+  };
+  const payload = {
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    generationConfig,
+  };
+  if (systemText) payload.systemInstruction = { parts: [{ text: systemText }] };
+
+  try {
+    const res = await fetch(`${GOOGLE_MODELS_URL}/${model}:generateContent`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+    clearTimeout(timer);
+    const json = await res.json();
+    if (!res.ok || json?.error) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+    const candidate = json?.candidates?.[0] || {};
+    const raw = Array.isArray(candidate?.content?.parts)
+      ? candidate.content.parts.map((part) => part?.text || "").join("").trim()
+      : "";
+    if (!raw) throw new Error(`Resposta vazia${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
+    let parsed;
+    try {
+      parsed = extractJson(raw);
+    } catch {
+      throw new Error(`JSON inválido retornado pelo modelo${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
+    }
+    if (parsed == null) throw new Error(`JSON inválido retornado pelo modelo${candidate.finishReason ? ` (${candidate.finishReason})` : ""}`);
+    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
+    throw e;
+  }
+};
+
+// ── Função genérica com fallback multi-provider ───────────────────────────────
+const callWithMultiProviderFallback = async (config, messages, env, logs = null, step = "", options = {}) => {
   const {
     temperature = 0.4,
     maxTokens = 5000,
@@ -550,29 +668,35 @@ const callWithDeepSeekFallback = async (models, messages, env, logs = null, step
 
   // 1. Tenta OpenRouter (primário)
   if (env.OPENROUTER_API_KEY) {
-    for (const model of models) {
-      try {
-        const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
-        const { parsed, raw } = await callApi(OR_URL, model, env.OPENROUTER_API_KEY, messages, temperature, maxTokens, timeout);
-        if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
-        return { parsed, usedFallback: false };
-      } catch (e) {
-        lastErr = e;
-        if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
-      }
+    try {
+      const timeout = typeof timeoutMs === "function" ? timeoutMs(config.primary) : timeoutMs;
+      const { parsed, raw } = await callOpenRouter(config.primary, messages, env.OPENROUTER_API_KEY, temperature, maxTokens, timeout);
+      if (logs) logs.push({ provider: "OpenRouter", model: config.primary, ok: true, step, ts: Date.now(), raw });
+      return { parsed, usedFallback: false };
+    } catch (e) {
+      lastErr = e;
+      if (logs) logs.push({ provider: "OpenRouter", model: config.primary, ok: false, error: e.message, step, ts: Date.now() });
     }
   }
 
-  // 2. Fallback para DeepSeek API direta
-  if (env.DEEPSEEK_API_KEY) {
+  // 2. Fallback 1 - tenta cada modelo da lista
+  for (const model of config.fallbacks) {
+    const provider = model.startsWith("mistral/") ? "Mistral" : "Google";
+    const apiKey = provider === "Mistral" ? env.MISTRAL_API_KEY : env.GEMINI_API_KEY;
+    const url = provider === "Mistral" ? MISTRAL_URL : GOOGLE_MODELS_URL;
+
+    if (!apiKey) continue;
+
     try {
-      const timeout = typeof timeoutMs === "function" ? timeoutMs(FALLBACK_MODEL) : timeoutMs;
-      const { parsed, raw } = await callApi(DEEPSEEK_URL, FALLBACK_MODEL, env.DEEPSEEK_API_KEY, messages, temperature, maxTokens, timeout);
-      if (logs) logs.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true, step, ts: Date.now(), raw });
+      const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+      const { parsed, raw } = provider === "Mistral"
+        ? await callMistral(model.replace("mistral/", ""), messages, apiKey, temperature, maxTokens, timeout)
+        : await callGoogle(model.replace("google/", ""), messages, apiKey, temperature, maxTokens, timeout);
+      if (logs) logs.push({ provider, model, ok: true, step, ts: Date.now(), raw });
       return { parsed, usedFallback: true };
     } catch (e) {
       lastErr = e;
-      if (logs) logs.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: e.message, step, ts: Date.now() });
+      if (logs) logs.push({ provider, model, ok: false, error: e.message, step, ts: Date.now() });
     }
   }
 
@@ -580,7 +704,7 @@ const callWithDeepSeekFallback = async (models, messages, env, logs = null, step
 };
 
 const callEstrutura = async (messages, env, logs = null, step = "estrutura") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(STRUCTURE_MODELS, messages, env, logs, step, {
     temperature: 0.2,
     maxTokens: 5000,
     timeoutMs: 20000,
@@ -589,7 +713,7 @@ const callEstrutura = async (messages, env, logs = null, step = "estrutura") => 
 };
 
 const callExemplos = async (messages, env, logs = null, step = "exemplos") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(EXAMPLES_MODELS, messages, env, logs, step, {
     temperature: 0.3,
     maxTokens: 9000,
     timeoutMs: 25000,
@@ -598,7 +722,7 @@ const callExemplos = async (messages, env, logs = null, step = "exemplos") => {
 };
 
 const callExplicacaoFeynman = async (messages, env, logs = null, step = "exp.B") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(EXPLANATION_MODELS, messages, env, logs, step, {
     temperature: 0.4,
     maxTokens: 8000,
     timeoutMs: 30000,
@@ -607,7 +731,7 @@ const callExplicacaoFeynman = async (messages, env, logs = null, step = "exp.B")
 };
 
 const callExplicacaoTecnica = async (messages, env, logs = null, step = "exp.A") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(EXPLANATION_MODELS, messages, env, logs, step, {
     temperature: 0.4,
     maxTokens: 8000,
     timeoutMs: 30000,
@@ -616,7 +740,7 @@ const callExplicacaoTecnica = async (messages, env, logs = null, step = "exp.A")
 };
 
 const callFinalAnalysis = async (messages, env, logs = null, step = "fusão") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(FUSION_MODELS, messages, env, logs, step, {
     temperature: 0.3,
     maxTokens: 8000,
     timeoutMs: 30000,
@@ -625,7 +749,7 @@ const callFinalAnalysis = async (messages, env, logs = null, step = "fusão") =>
 };
 
 const callFullFallback = async (messages, env, logs = null, step = "fallback-total") => {
-  const { parsed } = await callWithDeepSeekFallback(OPENROUTER_MODELS, messages, env, logs, step, {
+  const { parsed } = await callWithMultiProviderFallback(FALLBACK_MODELS, messages, env, logs, step, {
     temperature: 0.4,
     maxTokens: 12000,
     timeoutMs: 60000,
