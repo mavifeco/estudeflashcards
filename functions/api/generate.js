@@ -17,6 +17,9 @@ const PRIMARY_MODEL = "deepseek/deepseek-v4-flash";
 // Modelo fallback via API própria DeepSeek
 const FALLBACK_MODEL = "deepseek-chat";
 
+// Modelo fallback 2 via OpenRouter (HY3 FREE)
+const FALLBACK2_MODEL = "tencent/hy3:free";
+
 // Remove eventuais code fences que a IA pode adicionar em torno do JSON
 const stripCodeFences = (str) =>
   str.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
@@ -477,6 +480,40 @@ export async function onRequestPost(context) {
           }
         } catch (e) {
           providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: e.message });
+          lastError = e.message;
+        }
+      }
+
+      // 3. Fallback 2 para HY3 FREE via OpenRouter
+      if (context.env.OPENROUTER_API_KEY) {
+        try {
+          const hy3Response = await fetch(OR_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: FALLBACK2_MODEL,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              stream: false,
+            }),
+          });
+
+          const hy3Result = await hy3Response.json();
+
+          if (hy3Result.error) {
+            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: hy3Result.error.message });
+            lastError = hy3Result.error.message;
+          } else {
+            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: true });
+            return { result: hy3Result, providers, usedFallback: true };
+          }
+        } catch (e) {
+          providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: e.message });
           lastError = e.message;
         }
       }

@@ -525,33 +525,6 @@ DISPOSITIVOS:
 ${text}`;
 };
 
-// ── Chamadas genéricas a provider ────────────────────────────────────────────
-const callApi = async (url, model, apiKey, messages, temperature = 0.4, maxTokens = 5000, timeoutMs = 35000) => {
-  if (!apiKey) throw new Error(`Missing API key for model ${model}`);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, stream: false, temperature, max_tokens: maxTokens }),
-    });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.error) throw new Error(json.error.message || "Erro do provider");
-    const raw = json.choices?.[0]?.message?.content || "[]";
-    let parsed;
-    try { parsed = extractJson(raw); } catch { throw new Error("JSON inválido retornado pelo modelo"); }
-    return { parsed: Array.isArray(parsed) ? parsed : [parsed], raw };
-  } catch (e) {
-    clearTimeout(timer);
-    if (e.name === "AbortError") throw new Error(`Timeout (${Math.round(timeoutMs / 1000)}s)`);
-    throw e;
-  }
-};
-
 // ── Funções de chamada para cada provider ───────────────────────────────────
 
 // OpenRouter
@@ -705,7 +678,7 @@ const callWithMultiProviderFallback = async (config, messages, env, logs = null,
     }
   }
 
-  // 2. Fallback 1 - tenta DeepSeek API direta (se fallback for deepseek-chat)
+  // 2. Fallback - tenta cada modelo da lista
   for (const model of config.fallbacks) {
     // DeepSeek direto via API própria
     if (model === "deepseek-chat" && env.DEEPSEEK_API_KEY) {
@@ -721,22 +694,46 @@ const callWithMultiProviderFallback = async (config, messages, env, logs = null,
       continue;
     }
 
-    // Outros fallbacks (Mistral, Google)
-    const provider = model.startsWith("mistral/") ? "Mistral" : "Google";
-    const apiKey = provider === "Mistral" ? env.MISTRAL_API_KEY : env.GEMINI_API_KEY;
+    // Tencent/HY3 via OpenRouter (modelos que começam com "tencent/")
+    if (model.startsWith("tencent/") && env.OPENROUTER_API_KEY) {
+      try {
+        const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+        const { parsed, raw } = await callOpenRouter(model, messages, env.OPENROUTER_API_KEY, temperature, maxTokens, timeout);
+        if (logs) logs.push({ provider: "OpenRouter", model, ok: true, step, ts: Date.now(), raw });
+        return { parsed, usedFallback: true };
+      } catch (e) {
+        lastErr = e;
+        if (logs) logs.push({ provider: "OpenRouter", model, ok: false, error: e.message, step, ts: Date.now() });
+      }
+      continue;
+    }
 
-    if (!apiKey) continue;
+    // Mistral API
+    if (model.startsWith("mistral/") && env.MISTRAL_API_KEY) {
+      try {
+        const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+        const { parsed, raw } = await callMistral(model.replace("mistral/", ""), messages, env.MISTRAL_API_KEY, temperature, maxTokens, timeout);
+        if (logs) logs.push({ provider: "Mistral", model, ok: true, step, ts: Date.now(), raw });
+        return { parsed, usedFallback: true };
+      } catch (e) {
+        lastErr = e;
+        if (logs) logs.push({ provider: "Mistral", model, ok: false, error: e.message, step, ts: Date.now() });
+      }
+      continue;
+    }
 
-    try {
-      const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
-      const { parsed, raw } = provider === "Mistral"
-        ? await callMistral(model.replace("mistral/", ""), messages, apiKey, temperature, maxTokens, timeout)
-        : await callGoogle(model.replace("google/", ""), messages, apiKey, temperature, maxTokens, timeout);
-      if (logs) logs.push({ provider, model, ok: true, step, ts: Date.now(), raw });
-      return { parsed, usedFallback: true };
-    } catch (e) {
-      lastErr = e;
-      if (logs) logs.push({ provider, model, ok: false, error: e.message, step, ts: Date.now() });
+    // Google API
+    if (model.startsWith("google/") && env.GEMINI_API_KEY) {
+      try {
+        const timeout = typeof timeoutMs === "function" ? timeoutMs(model) : timeoutMs;
+        const { parsed, raw } = await callGoogle(model.replace("google/", ""), messages, env.GEMINI_API_KEY, temperature, maxTokens, timeout);
+        if (logs) logs.push({ provider: "Google", model, ok: true, step, ts: Date.now(), raw });
+        return { parsed, usedFallback: true };
+      } catch (e) {
+        lastErr = e;
+        if (logs) logs.push({ provider: "Google", model, ok: false, error: e.message, step, ts: Date.now() });
+      }
+      continue;
     }
   }
 
