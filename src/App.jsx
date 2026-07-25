@@ -100,6 +100,7 @@ import Icons from "./components/Icons.jsx";
 import ModalBase from "./components/ModalBase.jsx";
 import FlashCard from "./components/FlashCard.jsx";
 import ArchivedCard from "./components/ArchivedCard.jsx";
+import CardFormModal from "./components/CardFormModal.jsx";
 
 const BalancaIcon = memo(({ color, size = 32 }) => (
   <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
@@ -584,7 +585,10 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
       const res = await fetch("/api/activate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`
+        },
         body: JSON.stringify({ key: clean }),
       });
       const data = await res.json();
@@ -608,6 +612,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
       const res = await fetch("/api/activate", {
         method: "DELETE",
         credentials: "include",
+        headers: { Authorization: `Bearer ${authToken}` },
       });
       const data = await res.json();
       if (!res.ok) { setKeyStatus({ type: "err", msg: data.error || "Erro ao remover chave." }); return; }
@@ -625,7 +630,10 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
       const res = await fetch("/api/sync", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`
+        },
         body: JSON.stringify(dataRef.current),
       });
       if (!res.ok) throw new Error("Erro na sincronização");
@@ -2255,7 +2263,11 @@ export default function App() {
       try {
         let cloudData = null;
         try {
-          const res = await fetch("/api/sync", { method: "GET", credentials: "include" });
+          const res = await fetch("/api/sync", {
+            method: "GET",
+            credentials: "include",
+            headers: { Authorization: `Bearer ${authToken}` }
+          });
           if (res.ok) { cloudData = await res.json(); }
         } catch (e) { console.error("Erro ao buscar da nuvem", e); }
 
@@ -2277,7 +2289,10 @@ export default function App() {
 
         // Busca o status da chave de ativação
         try {
-          const keyRes = await fetch("/api/activate", { credentials: "include" });
+          const keyRes = await fetch("/api/activate", {
+            credentials: "include",
+            headers: { Authorization: `Bearer ${authToken}` }
+          });
           if (keyRes.ok) {
             const kd = await keyRes.json();
             setKeyType(kd.type);
@@ -2304,7 +2319,10 @@ export default function App() {
 
     const loadFlags = async () => {
       try {
-        const res = await fetch("/api/flags", { credentials: "include" });
+        const res = await fetch("/api/flags", {
+          credentials: "include",
+          headers: { Authorization: `Bearer ${authToken}` }
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data && typeof data.flags === "object") {
@@ -2323,7 +2341,10 @@ export default function App() {
 
     const loadAiEstimate = async () => {
       try {
-        const res = await fetch("/api/metrics/estimate", { credentials: "include" });
+        const res = await fetch("/api/metrics/estimate", {
+          credentials: "include",
+          headers: { Authorization: `Bearer ${authToken}` }
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.endpoints) setAiEstimate(data);
@@ -2342,7 +2363,10 @@ export default function App() {
 
     const loadAiOpsSummary = async () => {
       try {
-        const res = await fetch("/api/metrics/summary?windowHours=24", { credentials: "include" });
+        const res = await fetch("/api/metrics/summary?windowHours=24", {
+          credentials: "include",
+          headers: { Authorization: `Bearer ${authToken}` }
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.providers) setAiOpsSummary(data);
