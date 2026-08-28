@@ -2,6 +2,14 @@
 // Mock de autenticação usado em desenvolvimento (DEV only).
 // Intercepta chamadas `fetch` para rotas de API (ex: /api/auth/login, /api/generate, /api/explain)
 // e fornece respostas fake para facilitar testes locais sem backend.
+const DEV_ACCESS_KEY = "7v!#Kz9$p@L2m&Qx*c4F"
+const DEV_USER = {
+  id: 'dev-user-id',
+  email: 'dev@estudeflashcards.local',
+  name: 'Usuário Dev',
+  google_id: 'dev-access-key',
+}
+
 export function setupMockAuth() {
   const originalFetch = window.fetch
 
@@ -12,7 +20,28 @@ export function setupMockAuth() {
     // Mock: /api/auth/login
     if (urlStr === '/api/auth/login' && options.method === 'POST') {
       return new Promise((resolve) => {
+        const body = options.body ? JSON.parse(options.body) : {}
+        const loginMethod = body.loginMethod || 'google'
+        const credential = body.credential
         setTimeout(() => {
+          if (loginMethod === 'access_key') {
+            if (credential !== DEV_ACCESS_KEY) {
+              resolve(new Response(JSON.stringify({ error: 'Chave de acesso inválida.' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))
+              return
+            }
+
+            resolve(
+              new Response(
+                JSON.stringify({
+                  token: `mock-jwt-${Date.now()}`,
+                  user: DEV_USER,
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              )
+            )
+            return
+          }
+
           resolve(
             new Response(
               JSON.stringify({

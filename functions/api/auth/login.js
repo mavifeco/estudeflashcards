@@ -4,6 +4,9 @@
 import { signJWT, buildAuthCookie, getUserIdFromRequest } from "./jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 
+const DEV_ACCESS_KEY = "7v!#Kz9$p@L2m&Qx*c4F";
+const DEV_USER_EMAIL = "dev@estudeflashcards.local";
+
 // Re-export for backward compatibility during migration
 export { getUserIdFromRequest as extractUserIdFromJWT };
 export { getUserIdFromRequest };
@@ -38,23 +41,51 @@ export async function onRequestPost(context) {
     }
 
     const data = await context.request.json();
-    const googleToken = data.credential;
+    const loginMethod = data.loginMethod || "google";
+    const credential = data.credential;
 
-    if (!googleToken) {
-      return trackedJson(context, trace, { error: "Token do Google não fornecido" }, 400);
+    let googleUser;
+
+    if (loginMethod === "access_key") {
+      if (credential !== DEV_ACCESS_KEY) {
+        return trackedJson(context, trace, { error: "Chave de acesso inválida." }, 401);
+      }
+
+      const devUser = await context.env.DB.prepare(
+        "SELECT * FROM users WHERE email = ? OR google_id = ? LIMIT 1"
+      ).bind(DEV_USER_EMAIL, DEV_USER_EMAIL).first();
+
+      if (!devUser) {
+        return trackedJson(context, trace, { error: "Usuário dev não encontrado no banco." }, 404);
+      }
+
+      googleUser = {
+        id: devUser.google_id || devUser.id,
+        email: devUser.email,
+        name: devUser.name,
+        verified_email: true,
+      };
+    } else {
+      if (!credential) {
+        return trackedJson(context, trace, { error: "Token do Google não fornecido" }, 400);
+      }
+
+      googleUser = await validateGoogleToken(credential);
     }
-
-    const googleUser = await validateGoogleToken(googleToken);
 
     const userId = googleUser.id;
     const email = googleUser.email;
     const name = googleUser.name;
 
     let user = await context.env.DB.prepare(
-      "SELECT * FROM users WHERE google_id = ?"
-    ).bind(userId).first();
+      "SELECT * FROM users WHERE google_id = ? OR email = ? LIMIT 1"
+    ).bind(userId, email).first();
 
     if (!user) {
+      if (loginMethod === "access_key") {
+        return trackedJson(context, trace, { error: "Usuário dev não cadastrado com esse acesso." }, 404);
+      }
+
       const newUserId = `user-${crypto.randomUUID()}`;
       await context.env.DB.prepare(
         "INSERT INTO users (id, email, name, google_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"

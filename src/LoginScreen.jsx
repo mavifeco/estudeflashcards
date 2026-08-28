@@ -71,6 +71,7 @@ const FloatingCard = ({ front, back, delay = 0 }) => {
 const LoginScreen = memo(({ onLoginSuccess }) => {
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState(null)
+  const [accessKey, setAccessKey] = useState('')
   const heroRef = useRef(null)
 
   const login = useGoogleLogin({
@@ -79,7 +80,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: codeResponse.access_token }),
+          body: JSON.stringify({ credential: codeResponse.access_token, loginMethod: 'google' }),
         })
         if (!res.ok) throw new Error('Erro ao fazer login')
         const data = await res.json()
@@ -94,6 +95,33 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
   })
 
   const handleLogin = () => { setLoginLoading(true); login() }
+
+  const handleAccessKeyLogin = async () => {
+    const cleanKey = accessKey.trim()
+    if (!cleanKey) {
+      setLoginError('Informe a chave de acesso.')
+      return
+    }
+
+    setLoginLoading(true)
+    setLoginError(null)
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: cleanKey, loginMethod: 'access_key' }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || 'Erro ao fazer login')
+      }
+      const data = await res.json()
+      onLoginSuccess(data)
+    } catch (err) {
+      setLoginError(err?.message || 'Não foi possível entrar com a chave. Tente novamente.')
+      setLoginLoading(false)
+    }
+  }
 
   useEffect(() => {
     const onScroll = () => {
@@ -225,15 +253,55 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
 
       {/* ── Footer ── */}
       <footer style={{ padding: '24px clamp(16px,4vw,64px)', borderTop: '1px solid rgba(0,0,0,0.06)', color: C.textDim }}>
-        <div style={{ maxWidth: '1100px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+        <div style={{ maxWidth: '1100px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <BalancaIcon size={18} color={C.goldMid} />
             <span style={{ fontSize: '13px' }}>EstudeFlashcards</span>
           </div>
-          <div style={{ display: 'flex', gap: '16px', fontSize: '12px' }}>
-            <a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none' }}>Termos</a>
-            <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none' }}>Privacidade</a>
-            <span style={{ color: C.textFaint }}>© {new Date().getFullYear()}</span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Termos</a>
+            <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Privacidade</a>
+            <span style={{ color: C.textFaint, fontSize: '12px' }}>© {new Date().getFullYear()}</span>
+            <details style={{ position: 'relative' }}>
+              <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso dev</summary>
+              <div style={{ position: 'absolute', right: 0, bottom: '24px', width: 'min(320px, 78vw)', background: '#fff', border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px', boxShadow: '0 12px 28px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 10 }}>
+                <input
+                  value={accessKey}
+                  onChange={(e) => setAccessKey(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAccessKeyLogin()}
+                  placeholder="Chave de acesso"
+                  autoComplete="off"
+                  spellCheck="false"
+                  style={{
+                    width: '100%',
+                    border: `1px solid ${C.border}`,
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    fontSize: '13px',
+                    fontFamily: "'DM Sans', sans-serif",
+                    background: '#fff',
+                    color: C.text,
+                  }}
+                />
+                <button
+                  onClick={handleAccessKeyLogin}
+                  disabled={loginLoading}
+                  style={{
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '9px 12px',
+                    background: '#1f1f1f',
+                    color: '#fff',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {loginLoading ? 'Entrando…' : 'Entrar'}
+                </button>
+              </div>
+            </details>
           </div>
         </div>
       </footer>
