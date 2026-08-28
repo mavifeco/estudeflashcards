@@ -660,7 +660,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
     try {
       const text = typeof f.text === "function" ? await f.text() : await new Promise((res, rej) => { const r = new FileReader(); r.onload = (ev) => res(ev.target.result); r.onerror = () => rej(); r.readAsText(f, "utf-8"); });
       const data = JSON.parse(text); if (!Array.isArray(data.cards)) throw new Error("Formato inválido.");
-      if (!window.confirm(`Importar ${data.cards.length} card(s)? Isso vai SUBSTITUIR os dados atuais.`)) return;
+      if (!window.confirm(`Importar ${data.cards.length} card(s)? Eles serão adicionados aos existentes.`)) return;
       onImport(data); setSyncStatus({ type: "ok", msg: `✓ ${data.cards.length} cards importados.` });
       setTimeout(() => { if (isMountedRef.current) setSyncStatus(null); }, 4000);
     } catch { setSyncStatus({ type: "err", msg: "Erro ao importar." }); }
@@ -2398,18 +2398,42 @@ export default function App() {
   }, [dark, persist]);
 
   const handleImport = useCallback((data) => {
-    const c = data.cards || []; const a = data.archived || [];
+    const newCards = data.cards || [];
+    const newArchived = data.archived || [];
+    const existingCards = cards || [];
+    const existingArchived = archived || [];
+
+    // Merge: keep existing cards, add or replace by id
+    const mergedCards = [...existingCards];
+    const cardIdMap = new Map(mergedCards.map(c => [c.id, c]));
+    for (const nc of newCards) {
+      if (nc.id) {
+        cardIdMap.set(nc.id, nc);
+      } else {
+        mergedCards.push(nc);
+      }
+    }
+    const mergedArchived = [...existingArchived];
+    const archIdMap = new Map(mergedArchived.map(c => [c.id, c]));
+    for (const ac of newArchived) {
+      if (ac.id) {
+        archIdMap.set(ac.id, ac);
+      } else {
+        mergedArchived.push(ac);
+      }
+    }
+
     const sk = data.stats?.streak || { count: 0, lastDate: null };
     const dg = data.stats?.dailyGoal || 20; const lf = data.stats?.lastFails || [];
     const sabRaw = data.statsActivityByDay || data.stats?.statsActivityByDay || data.stats?.activityByDay || null;
     const sab = sabRaw && typeof sabRaw === "object" && Object.keys(sabRaw).length ? sabRaw : null;
     const slge = data.statsLastGoalEdit || data.stats?.statsLastGoalEdit || data.stats?.lastGoalEdit || null;
-    setCards(c); setArchived(a); setStreak(sk); setDailyGoal(dg); setLastFails(lf);
+    setCards(mergedCards); setArchived(mergedArchived); setStreak(sk); setDailyGoal(dg); setLastFails(lf);
     setStatsActivityByDay(sab);
     setStatsLastGoalEdit(slge);
     setRevisoes(data.revisoes || []);
-    persist({ cards: c, archived: a, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: data.revisoes || [] });
-  }, [persist, setArchived, setCards]);
+    persist({ cards: mergedCards, archived: mergedArchived, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: data.revisoes || [] });
+  }, [persist, setArchived, setCards, cards, archived]);
 
   const handleGenerate = useCallback(async () => {
     if (!input.trim() || loading) return;
