@@ -659,11 +659,14 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
     const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
     try {
       const text = typeof f.text === "function" ? await f.text() : await new Promise((res, rej) => { const r = new FileReader(); r.onload = (ev) => res(ev.target.result); r.onerror = () => rej(); r.readAsText(f, "utf-8"); });
-      const data = JSON.parse(text); if (!Array.isArray(data.cards)) throw new Error("Formato inválido.");
+      const parsed = JSON.parse(text);
+      // Aceita tanto { cards: [...] } quanto [...] direto
+      const data = { cards: Array.isArray(parsed) ? parsed : (parsed.cards || []), archived: parsed.archived || [] };
+      if (!Array.isArray(data.cards) || data.cards.length === 0) throw new Error("Nenhum card encontrado.");
       if (!window.confirm(`Importar ${data.cards.length} card(s)? Eles serão adicionados aos existentes.`)) return;
       onImport(data); setSyncStatus({ type: "ok", msg: `✓ ${data.cards.length} cards importados.` });
       setTimeout(() => { if (isMountedRef.current) setSyncStatus(null); }, 4000);
-    } catch { setSyncStatus({ type: "err", msg: "Erro ao importar." }); }
+    } catch (err) { setSyncStatus({ type: "err", msg: err?.message || "Erro ao importar." }); }
   }
 
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint, marginBottom: "0.45rem" }), [C]);
@@ -2398,41 +2401,44 @@ export default function App() {
   }, [dark, persist]);
 
   const handleImport = useCallback((data) => {
-    const newCards = data.cards || [];
-    const newArchived = data.archived || [];
-    const existingCards = cards || [];
-    const existingArchived = archived || [];
+    const newCards = Array.isArray(data?.cards) ? data.cards : [];
+    const newArchived = Array.isArray(data?.archived) ? data.archived : [];
+    const existingCards = Array.isArray(cards) ? cards : [];
+    const existingArchived = Array.isArray(archived) ? archived : [];
 
     // Merge: keep existing cards, add or replace by id
     const mergedCards = [...existingCards];
-    const cardIdMap = new Map(mergedCards.map(c => [c.id, c]));
+    const existingIds = new Set(mergedCards.map(c => c?.id).filter(Boolean));
     for (const nc of newCards) {
-      if (nc.id) {
-        cardIdMap.set(nc.id, nc);
+      if (nc?.id && existingIds.has(nc.id)) {
+        const idx = mergedCards.findIndex(c => c?.id === nc.id);
+        if (idx >= 0) mergedCards[idx] = nc;
       } else {
         mergedCards.push(nc);
       }
     }
+
     const mergedArchived = [...existingArchived];
-    const archIdMap = new Map(mergedArchived.map(c => [c.id, c]));
+    const existingArchIds = new Set(mergedArchived.map(c => c?.id).filter(Boolean));
     for (const ac of newArchived) {
-      if (ac.id) {
-        archIdMap.set(ac.id, ac);
+      if (ac?.id && existingArchIds.has(ac.id)) {
+        const idx = mergedArchived.findIndex(c => c?.id === ac.id);
+        if (idx >= 0) mergedArchived[idx] = ac;
       } else {
         mergedArchived.push(ac);
       }
     }
 
-    const sk = data.stats?.streak || { count: 0, lastDate: null };
-    const dg = data.stats?.dailyGoal || 20; const lf = data.stats?.lastFails || [];
-    const sabRaw = data.statsActivityByDay || data.stats?.statsActivityByDay || data.stats?.activityByDay || null;
+    const sk = data?.stats?.streak || { count: 0, lastDate: null };
+    const dg = data?.stats?.dailyGoal || 20; const lf = data?.stats?.lastFails || [];
+    const sabRaw = data?.statsActivityByDay || data?.stats?.statsActivityByDay || data?.stats?.activityByDay || null;
     const sab = sabRaw && typeof sabRaw === "object" && Object.keys(sabRaw).length ? sabRaw : null;
-    const slge = data.statsLastGoalEdit || data.stats?.statsLastGoalEdit || data.stats?.lastGoalEdit || null;
+    const slge = data?.statsLastGoalEdit || data?.stats?.statsLastGoalEdit || data?.stats?.lastGoalEdit || null;
     setCards(mergedCards); setArchived(mergedArchived); setStreak(sk); setDailyGoal(dg); setLastFails(lf);
     setStatsActivityByDay(sab);
     setStatsLastGoalEdit(slge);
-    setRevisoes(data.revisoes || []);
-    persist({ cards: mergedCards, archived: mergedArchived, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: data.revisoes || [] });
+    setRevisoes(Array.isArray(data?.revisoes) ? data.revisoes : []);
+    persist({ cards: mergedCards, archived: mergedArchived, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: Array.isArray(data?.revisoes) ? data.revisoes : [] });
   }, [persist, setArchived, setCards, cards, archived]);
 
   const handleGenerate = useCallback(async () => {
