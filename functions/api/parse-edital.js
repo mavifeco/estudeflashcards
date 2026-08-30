@@ -1,8 +1,8 @@
-// Modelos Google Gemini — ordenados por custo-benefício
+// Modelos Google Gemini — ordenados por custo-benefício e atualizados para versões 3.x
 const MODELS = [
-  "gemini-2.5-flash",       // Principal: rápido, barato, contexto enorme
-  "gemini-2.5-flash-lite",  // Fallback 1: ainda mais barato
-  "gemini-2.5-pro",         // Fallback 2: mais inteligente para editais complexos
+  "gemini-3.7-flash",           // Principal: mais recente, rápido, contexto gigante
+  "gemini-3.1-flash-lite",      // Fallback 1: versão super leve
+  "gemini-3.1-pro-preview",     // Fallback 2: versão pro recomendada pela Google
 ];
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
