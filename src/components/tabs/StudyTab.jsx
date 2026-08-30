@@ -1,6 +1,6 @@
 import { memo } from "react";
 
-const StudyTab = memo(({ cards, studyQueue, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, studyPerf, setStudyPerf, studyCount, setStudyCount, C, isMobile, setFocusQueue, setStreak, btnStyle, flaggedCnt }) => (
+const StudyTab = memo(({ cards, studyQueue, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, studyPerf, setStudyPerf, studyCount, setStudyCount, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => (
   <>
             {/* ── Seção Estudar Flashcards ── */}
             <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard }}>

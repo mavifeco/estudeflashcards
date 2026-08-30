@@ -1,10 +1,26 @@
 import { memo } from "react";
 import Icons from "../Icons.jsx";
 import FlashCard from "../FlashCard.jsx";
+import SmartFilter from " ../ui/SmartFilter.jsx\;
 import CardFormModal from "../CardFormModal.jsx";
 import { CARD_FIXED_H } from "../../utils/appCore.js";
 
-const CardsTab = memo(({ input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, cardPage, setCardPage, btnStyle, archived, setArchived, persist, setCards, handleSaveToCaderno }) => (
+const ramoOptions = [
+  "Direito Constitucional",
+  "Direito Penal",
+  "Direito Civil",
+  "Direito Administrativo",
+  "Direito Tributário",
+  "Direito Trabalhista",
+  "Direito Processual Civil",
+  "Direito Processual Penal",
+  "Direito Empresarial",
+  "Direito Ambiental",
+  "Direito Previdenciário",
+  "Direito Internacional",
+];
+
+const CardsTab = memo(({ filteredCards, filterMateria, setFilterMateria, filterSub, setFilterSub, filterPerf, setFilterPerf, pagedCards, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, cardPage, setCardPage, archived, setArchived, persist, setCards, handleSaveToCaderno }) => (
   <>
             {/* ── SEÇÃO SUPERIOR: Geração de Cards ── */}
             <div style={{ marginBottom: "0" }}>
