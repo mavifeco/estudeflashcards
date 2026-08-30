@@ -82,57 +82,7 @@ export const apiClient = {
     return response.json();
   },
 
-  /**
-   * Explain legal text with SSE streaming
-   */
-  async explain(payload, materia, onProgress, onResult, onError) {
-    const response = await fetchWithRetry("/api/explain", {
-      method: "POST",
-      body: JSON.stringify({ payload, materia }),
-    });
-
-    const contentType = response.headers.get("content-type") || "";
-
-    if (contentType.includes("text/event-stream")) {
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const payload = line.slice(6).trim();
-          if (payload === "[DONE]") return;
-
-          try {
-            const evt = JSON.parse(payload);
-            if (evt.error) {
-              onError?.(new Error(evt.error));
-              continue;
-            }
-            if (evt.progress !== undefined) {
-              onProgress?.(evt.progress, evt.message);
-            }
-            if (evt.result) {
-              onResult?.(evt.result);
-            }
-          } catch {
-            // Ignore parse errors for partial updates
-          }
-        }
-      }
-    } else {
-      const data = await response.json();
-      onResult?.(data);
-    }
-  },
+  // `explain` endpoint was removed; frontend should not call it.
 
   /**
    * Sync data with cloud

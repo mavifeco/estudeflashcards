@@ -261,46 +261,7 @@ const OPENAPI_SPEC = {
         },
       },
     },
-    "/api/explain": {
-      post: {
-        tags: ["explain"],
-        summary: "Gera explicacao de dispositivos legais via SSE",
-        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: {
-                  payload: { type: "string" },
-                  materia: { type: "string" },
-                },
-                required: ["payload", "materia"],
-                additionalProperties: true,
-              },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Stream SSE com progresso e resultado final",
-            content: {
-              "text/event-stream": {
-                schema: {
-                  type: "string",
-                  description: "Eventos SSE no formato data: {json}",
-                },
-              },
-            },
-          },
-          400: { $ref: "#/components/responses/Error" },
-          401: { $ref: "#/components/responses/Error" },
-          429: { $ref: "#/components/responses/Error" },
-          500: { $ref: "#/components/responses/Error" },
-        },
-      },
-    },
+    
     "/api/flags": {
       get: {
         tags: ["flags"],

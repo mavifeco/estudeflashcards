@@ -91,28 +91,7 @@ Qual o prazo de prescrição para ato de improbidade?
       })
     }
 
-    // Mock: /api/explain
-    if (urlStr === '/api/explain' && options.method === 'POST') {
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          resolve(
-            new Response(
-              JSON.stringify([
-                {
-                  dispositivo: "Art. 121 - Matar alguém: Pena - reclusão, de seis a vinte anos.",
-                  traducao: "Quem **tira a vida** de outra pessoa comete homicídio simples e pode ser preso por 6 a 20 anos.",
-                  razao: "O direito à vida é o bem jurídico mais fundamental. Sem essa proteção, a convivência social seria impossível.",
-                  exemplo: "*Caio, durante uma discussão, desfere golpes fatais em Tício. Caio responde por homicídio simples (art. 121, caput).*",
-                  armadilhas: "Erro comum: confundir homicídio simples com qualificado. O caput trata apenas do ato de matar sem circunstâncias especiais. Qualificadoras (motivo torpe, meio cruel, etc.) estão nos parágrafos seguintes.",
-                  fundamentacao: "Art. 121, caput, do Código Penal (Decreto-Lei nº 2.848/1940)."
-                }
-              ]),
-              { status: 200, headers: { 'Content-Type': 'application/json' } }
-            )
-          )
-        }, 1500)
-      })
-    }
+    // `/api/explain` mock removed (endpoint deprecated)
 
     // Para outras requisições, usa fetch real
     return originalFetch.apply(this, args)
