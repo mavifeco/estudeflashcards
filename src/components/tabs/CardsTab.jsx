@@ -7,18 +7,32 @@ import CardFormModal from "../CardFormModal.jsx";
 import { CARD_FIXED_H } from "../../utils/appCore.js";
 
 const ramoOptions = [
+  "Língua Portuguesa",
   "Direito Constitucional",
-  "Direito Penal",
-  "Direito Civil",
   "Direito Administrativo",
-  "Direito Tributário",
-  "Direito Trabalhista",
-  "Direito Processual Civil",
-  "Direito Processual Penal",
+  "Direito Civil",
+  "Direito Penal",
   "Direito Empresarial",
-  "Direito Ambiental",
-  "Direito Previdenciário",
-  "Direito Internacional",
+  "Direito Tributário",
+  "Direito Financeiro",
+  "Matemática",
+  "Matemática Financeira",
+  "Estatística",
+  "Raciocínio Lógico",
+  "Contabilidade Geral",
+  "Contabilidade de Custos",
+  "Contabilidade Pública",
+  "Contabilidade Societária",
+  "Auditoria",
+  "Economia",
+  "Finanças Públicas",
+  "Tecnologia da Informação",
+  "Legislação Tributária",
+  "Legislação Tributária Municipal",
+  "Administração Pública",
+  "Gestão Pública Contemporânea",
+  "Processo Administrativo Tributário",
+  "Inglês"
 ];
 
 const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, archived, setArchived, persist, setCards, handleSaveToCaderno }) => {
