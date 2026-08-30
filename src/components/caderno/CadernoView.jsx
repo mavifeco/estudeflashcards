@@ -2,10 +2,8 @@ import { useState, useMemo, useCallback, useRef, useEffect, memo } from "react";
 import { safeHtml, mkId } from "../../utils/appCore.js";
 import Icons from "../Icons.jsx";
 import ModalBase from "../ModalBase.jsx";
-import EditalManager from "../edital/EditalManager.jsx";
 
 const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml, onGenerateFlashcards, genLoading, genStatus, allMaterias = [], allSubcatMap = {} }) => {
-  const [materialTab, setMaterialTab] = useState("editais");
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [viewArticle, setViewArticle] = useState(null); // bloco to view in modal
   const [activeExpIdx, setActiveExpIdx] = useState(0); // active explanation index in modal

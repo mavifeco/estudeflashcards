@@ -72,6 +72,7 @@ import Header from "./components/layout/Header.jsx";
 import NavTabs from "./components/layout/NavTabs.jsx";
 import CardsTab from "./components/tabs/CardsTab.jsx";
 import StudyTab from "./components/tabs/StudyTab.jsx";
+import MateriaisTab from "./components/tabs/MateriaisTab.jsx";
 
 
 
@@ -1022,7 +1023,7 @@ export default function App() {
 
         {activeTab === "cadernos" && (
           <div className="tab-fade" key="cadernos">
-            <CadernoView caderno={caderno} setCaderno={setCaderno} persist={persist} C={C} isMobile={isMobile} safeHtml={safeHtml}
+            <MateriaisTab caderno={caderno} setCaderno={setCaderno} persist={persist} C={C} isMobile={isMobile} safeHtml={safeHtml}
               onGenerateFlashcards={handleGenerateFromCadernoBloco} genLoading={loading} genStatus={status} allMaterias={allMaterias} allSubcatMap={derivedSubcatMap} />
           </div>
         )}

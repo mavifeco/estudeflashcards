@@ -63,11 +63,13 @@ Você deve retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem exp
   ]
 }
 
-Regras:
+Regras IMPORTANTÍSSIMAS:
 1. Ignore isenção, salários, cronograma. Foco APENAS no Conteúdo Programático.
-2. Defina uma "dificuldade" coerente (Fácil, Média, Difícil).
-3. Defina um "tempoEstimado" em minutos (30, 45, 60, 90, 120).
-4. Retorne apenas o JSON puro. Não aborte a geração antes de terminar o JSON.`;
+2. A CATEGORIA é o agrupamento mais alto do edital (ex: "Conhecimentos Básicos/Gerais", "Conhecimentos Específicos", "Conhecimentos em Legislação"). NÃO coloque Direito, Matemática, Informática etc. como categoria — esses são DISCIPLINAS dentro de uma categoria. Respeite a separação exata que o edital faz entre esses blocos.
+3. Se o edital separar "Conhecimentos Gerais" e "Conhecimentos Específicos", JAMAIS os misture numa única categoria. Cada bloco do edital deve virar uma CATEGORIA distinta.
+4. Defina uma "dificuldade" coerente (Fácil, Média, Difícil).
+5. Defina um "tempoEstimado" em minutos (30, 45, 60, 90, 120).
+6. Retorne apenas o JSON puro. Não aborte a geração antes de terminar o JSON.`;
 
     // Limitando para os últimos 200 mil caracteres (Contexto gigante do Gemini aguenta tranquilo, evita estourar RAM do worker)
     const safeText = text.length > 200000 ? text.slice(-200000) : text;
