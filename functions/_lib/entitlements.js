@@ -1,13 +1,7 @@
-// Entitlements utilities:
-// - Centraliza regras de permissões e limites por plano (generate/explain/beta/priority).
-// - Resolve entitlements combinando: activation keys (chaves de ativação), billing (assinaturas), e overrides manuais.
-// - Exporta: `resolveUserEntitlements`, `setEntitlementOverride`, `removeEntitlementOverride`, `isEntitlementsShadowMode`.
-// - Persistência: cria/usa a tabela `user_entitlement_overrides` em D1/SQLite via `context.env.DB`.
-// Uso: endpoints server-side (webhooks, admin) devem chamar `resolveUserEntitlements(context, userId)`
-//       para obter a visão atual das permissões do usuário (enforced vs simulated) e `setEntitlementOverride`
-//       para ajustes manuais por usuário.
-import { ensureBillingSchema, getUserSubscription } from "./billing.js";
-
+// Sistema de permissões e limites de uso por plano (free/paid/test/dev)
+// - Centraliza regras de permissões (generate/explain/beta/priority)
+// - Resolve entitlements usando activation keys e overrides manuais
+// - Exporta: resolveUserEntitlements, setEntitlementOverride, removeEntitlementOverride, isEntitlementsShadowMode
 const ENTITLEMENTS_BY_PLAN = {
   free: {
     can_access_generate: true,
@@ -48,20 +42,6 @@ let entitlementsSchemaReadyPromise = null;
 function normalizePlan(plan) {
   if (plan === "free" || plan === "paid" || plan === "test" || plan === "dev") return plan;
   return "free";
-}
-
-function normalizeBillingPlan(planCode) {
-  if (!planCode || typeof planCode !== "string") return null;
-  const p = planCode.toLowerCase();
-  if (p.includes("dev")) return "dev";
-  if (p.includes("test")) return "test";
-  if (p.includes("paid") || p.includes("pro") || p.includes("premium")) return "paid";
-  if (p.includes("free")) return "free";
-  return null;
-}
-
-function billingIsActive(status) {
-  return status === "active" || status === "trialing";
 }
 
 function copyEntitlements(plan) {
@@ -134,45 +114,20 @@ function mergeEntitlements(base, overrides) {
 }
 
 export async function resolveUserEntitlements(context, userId) {
-  await ensureBillingSchema(context);
-
   const keyPlan = await getUserKeyPlan(context, userId);
-  const subscription = await getUserSubscription(context, userId);
-  const billingPlan = normalizeBillingPlan(subscription?.planCode);
-  const billingActive = billingIsActive(subscription?.status);
-
-  const enforcedPlan = keyPlan;
-  const simulatedPlan = billingActive && billingPlan ? billingPlan : keyPlan;
-
   const overrides = await getUserEntitlementOverrides(context, userId);
 
-  const entitlementsEnforced = mergeEntitlements(copyEntitlements(enforcedPlan), overrides);
-  const entitlementsSimulated = mergeEntitlements(copyEntitlements(simulatedPlan), overrides);
-
-  const differences = Object.keys(entitlementsSimulated)
-    .filter((k) => entitlementsSimulated[k] !== entitlementsEnforced[k])
-    .map((k) => ({
-      key: k,
-      enforced: entitlementsEnforced[k],
-      simulated: entitlementsSimulated[k],
-    }));
+  const entitlementsEnforced = mergeEntitlements(copyEntitlements(keyPlan), overrides);
 
   return {
     shadowMode: isEntitlementsShadowMode(context),
     keyPlan,
-    billing: {
-      active: billingActive,
-      status: subscription?.status || null,
-      planCode: subscription?.planCode || null,
-      mappedPlan: billingPlan,
-      shadowMode: subscription?.shadowMode ?? true,
-    },
-    enforcedPlan,
-    simulatedPlan,
+    enforcedPlan: keyPlan,
+    simulatedPlan: keyPlan,
     entitlementsEnforced,
-    entitlementsSimulated,
+    entitlementsSimulated: entitlementsEnforced,
     overrides,
-    differences,
+    differences: [],
   };
 }
 
