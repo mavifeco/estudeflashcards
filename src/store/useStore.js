@@ -173,29 +173,7 @@ export const useStore = create(
       showManualCreate: false,
       setShowManualCreate: (show) => set({ showManualCreate: show }),
 
-      // Lei Seca tab state
-      lsInput: "",
-      lsRamo: "",
-      lsResult: null,
-      lsLoading: false,
-      lsStatus: null,
-      lsProgress: 0,
-      lsProgressMsg: "",
-      lsGenMateria: "",
-      lsGenSub: "",
-      lsGenLoading: false,
-      lsGenStatus: null,
-      setLsInput: (input) => set({ lsInput: input }),
-      setLsRamo: (ramo) => set({ lsRamo: ramo }),
-      setLsResult: (result) => set({ lsResult: result }),
-      setLsLoading: (loading) => set({ lsLoading: loading }),
-      setLsStatus: (status) => set({ lsStatus: status }),
-      setLsProgress: (progress) => set({ lsProgress: progress }),
-      setLsProgressMsg: (msg) => set({ lsProgressMsg: msg }),
-      setLsGenMateria: (materia) => set({ lsGenMateria: materia }),
-      setLsGenSub: (sub) => set({ lsGenSub: sub }),
-      setLsGenLoading: (loading) => set({ lsGenLoading: loading }),
-      setLsGenStatus: (status) => set({ lsGenStatus: status }),
+      // NOTE: Lei Seca / explain feature removed — no local store state kept here
 
       // Feature flags
       featureFlags: {},
@@ -295,13 +273,7 @@ export const useActivatedKey = () => useStore((state) => state.activatedKey);
 export const useShowActivation = () => useStore((state) => state.showActivation);
 export const useActiveTab = () => useStore((state) => state.activeTab);
 export const useFocusQueue = () => useStore((state) => state.focusQueue);
-export const useLsInput = () => useStore((state) => state.lsInput);
-export const useLsRamo = () => useStore((state) => state.lsRamo);
-export const useLsResult = () => useStore((state) => state.lsResult);
-export const useLsLoading = () => useStore((state) => state.lsLoading);
-export const useLsStatus = () => useStore((state) => state.lsStatus);
-export const useLsGenLoading = () => useStore((state) => state.lsGenLoading);
-export const useLsGenStatus = () => useStore((state) => state.lsGenStatus);
+// Lei Seca selectors removed (feature deprecated)
 export const useInput = () => useStore((state) => state.input);
 export const useGenMateria = () => useStore((state) => state.genMateria);
 export const useGenSubmateria = () => useStore((state) => state.genSubmateria);

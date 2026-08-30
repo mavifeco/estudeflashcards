@@ -40,12 +40,7 @@ Observações:
   - `onRequestDelete`: marca a chave como `deleted` e desvincula do usuário.
 
 ### functions/api/explain.js
-- Nome: `functions/api/explain.js`
-- Função exata: Endpoint SSE POST que recebe dispositivos legais e produz explicações estruturadas via pipeline multi-provider de IA.
-- Lógica de funcionamento:
-  - Orquestra chamadas a provedores (Groq/OpenRouter, Mistral, Gemini, DeepSeek) com failover e parsing robusto de JSON retornado.
-  - Implementa prompts sofisticados, regras de granularidade e fusão das respostas.
-  - Captura métricas via `recordAiRequestMetric` e avalia rate-limit antes de executar.
+-- REMOVED: this endpoint and related server-side explain pipeline were removed.
 
 ### functions/api/entitlements.js
 - Nome: `functions/api/entitlements.js`
@@ -143,16 +138,7 @@ Observações:
 ---
 
 ## functions/_lib/billing.js
-- Nome: `functions/_lib/billing.js`
-- Função exata: Utilitários de billing — gerenciar tabelas `billing_subscriptions` e `billing_events`, normalizar eventos de webhook (Stripe), verificar assinaturas (timing-safe) e fornecer helpers de upsert/consulta de assinaturas.
-- Lógica de funcionamento:
-  - `ensureBillingSchema(context)`: cria tabelas `billing_subscriptions` e `billing_events` e índices importantes (`provider_customer_id`, `provider_subscription_id`, `event_type, created_at`).
-  - `getUserSubscription(context, userId)`: retorna a linha de assinatura normalizada para um usuário.
-  - `upsertSubscription(context, {...})`: insere ou atualiza o registro de assinatura do usuário (INSERT ... ON CONFLICT DO UPDATE).
-  - `saveBillingEvent(context, {provider, eventId, eventType, userId, payload})`: grava eventos recebidos (idempotente via INSERT OR IGNORE) com payload serializado de forma segura.
-  - `findUserIdByBillingRefs(context, {customerId, subscriptionId})`: busca `user_id` por referências do provedor.
-  - `normalizeStripeEvent(event)`: mapeia payloads Stripe para um objeto normalizado (eventType, eventId, userId, planCode, status, datas convertidas).
-  - `verifyStripeSignature({payload, signatureHeader, secret})`: valida assinatura HMAC-SHA256 no estilo Stripe com comparação timing-safe.
+-- REMOVED: billing utilities and webhook handlers were removed when the project dropped commercial billing.
 
 ---
 

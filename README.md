@@ -64,9 +64,8 @@ No modo estudo, cada resposta atualiza o intervalo de revisão. O algoritmo prio
 
 - `POST /api/auth/login` - autenticação
 - `GET|POST|DELETE /api/activate` - gestão de chave/plano
-- `POST /api/generate` - geração de flashcards
-- `POST /api/explain` - explicação de lei seca (SSE)
-- `GET|POST /api/sync` - sincronização de estado
+-- `POST /api/generate` - geração de flashcards
+-- `GET|POST /api/sync` - sincronização de estado
 - `GET|POST /api/flags` - feature flags por usuário atreladas ao tipo de chave
 - `GET /api/v1/openapi` - contrato oficial da API (OpenAPI v1)
 
@@ -81,15 +80,9 @@ O sistema já opera com segmentação por chave e recursos por perfil:
 
 As feature flags podem ser personalizadas por usuário, mas sempre partem do perfil definido pela chave ativa.
 
-## Billing em Modo Sombra
+## Billing
 
-O backend já possui integração inicial de billing com Stripe em modo sombra:
-
-- criação de sessão de checkout
-- recepção de webhooks
-- registro do status de assinatura no banco
-
-No modo sombra, os dados de cobrança são coletados para validação operacional sem bloquear funcionalidades dos usuários.
+This project no longer integrates commercial billing; billing/webhook handlers were removed.
 
 ## Entitlements por Plano (Preparação de Escala)
 

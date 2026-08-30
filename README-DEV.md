@@ -27,7 +27,6 @@ Backend:
 
 IA:
 1. Geração de cards em /api/generate.
-2. Explicação de Lei Seca em /api/explain (SSE + pipeline multi-modelo).
 
 ## 2) Fluxo de Acesso por Tipo de Usuario
 
@@ -49,18 +48,14 @@ Auth e conta:
 
 Estudo:
 1. POST /api/generate
-2. POST /api/explain
-3. GET|POST /api/sync
+2. GET|POST /api/sync
 
 Governanca e docs:
 1. GET|POST /api/flags
 2. GET|POST /api/entitlements
 3. GET /api/v1/openapi
 
-Billing:
-1. GET /api/billing/status
-2. POST /api/billing/checkout
-3. POST /api/billing/webhook
+Billing: (removed — this project no longer integrates commercial billing)
 
 ## 4) Implementacoes Ja Entregues
 

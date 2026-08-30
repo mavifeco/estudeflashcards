@@ -813,8 +813,8 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
   );
 });
 
-// ==================== CadernoView — Cadernos de Lei Seca ====================
-const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml, onGenerateFlashcards, lsGenLoading, lsGenStatus, allMaterias = [], allSubcatMap = {} }) => {
+// ==================== CadernoView — Cadernos ====================
+const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml, onGenerateFlashcards, genLoading, genStatus, allMaterias = [], allSubcatMap = {} }) => {
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [viewArticle, setViewArticle] = useState(null); // bloco to view in modal
   const [activeExpIdx, setActiveExpIdx] = useState(0); // active explanation index in modal
@@ -1368,9 +1368,9 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
             )}
 
             {/* Generate status toast */}
-            {lsGenStatus && (
-              <div style={{ padding: "0.55rem 1.5rem", background: lsGenStatus.type === "ok" ? C.green + "18" : C.red + "14", borderBottom: `1px solid ${lsGenStatus.type === "ok" ? C.green : C.red}30`, fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", color: lsGenStatus.type === "ok" ? C.green : C.red, fontWeight: 600 }}>
-                {lsGenStatus.type === "ok" ? `✅ ${lsGenStatus.count} card${lsGenStatus.count > 1 ? "s" : ""} adicionado${lsGenStatus.count > 1 ? "s" : ""} com sucesso` : `❌ ${lsGenStatus.msg}`}
+            {genStatus && (
+              <div style={{ padding: "0.55rem 1.5rem", background: genStatus.type === "ok" ? C.green + "18" : C.red + "14", borderBottom: `1px solid ${genStatus.type === "ok" ? C.green : C.red}30`, fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", color: genStatus.type === "ok" ? C.green : C.red, fontWeight: 600 }}>
+                {genStatus.type === "ok" ? `✅ ${genStatus.count} card${genStatus.count > 1 ? "s" : ""} adicionado${genStatus.count > 1 ? "s" : ""} com sucesso` : `❌ ${genStatus.msg}`}
               </div>
             )}
 
@@ -1464,10 +1464,9 @@ const CadernoView = memo(({ caderno, setCaderno, persist, C, isMobile, safeHtml,
                 >
                   <button
                     onClick={handleGenerateActiveExpFlashcards}
-                    disabled={lsGenLoading || !activeExp}
-                    style={{ background: "none", border: `1px solid ${(lsGenLoading || !activeExp) ? C.border : C.gold}80`, color: (lsGenLoading || !activeExp) ? C.textFaint : C.gold, padding: "0.34rem 0.62rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", cursor: (lsGenLoading || !activeExp) ? "not-allowed" : "pointer", borderRadius: "8px", fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", fontWeight: 600, opacity: (lsGenLoading || !activeExp) ? 0.5 : 1 }}
-                  >
-                    <span style={{ fontSize: "12px" }}>{lsGenLoading ? "⏳" : "⚡"}</span>
+                    disabled={genLoading || !activeExp}
+                    style={{ background: "none", border: `1px solid ${(genLoading || !activeExp) ? C.border : C.gold}80`, color: (genLoading || !activeExp) ? C.textFaint : C.gold, padding: "0.34rem 0.62rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", cursor: (genLoading || !activeExp) ? "not-allowed" : "pointer", borderRadius: "8px", fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", fontWeight: 600, opacity: (genLoading || !activeExp) ? 0.5 : 1 }}>
+                    <span style={{ fontSize: "12px" }}>{genLoading ? "⏳" : "⚡"}</span>
                     Gerar Flashcards
                   </button>
                   <button
@@ -2099,18 +2098,7 @@ export default function App() {
   const [showManualCreate, setShowManualCreate] = useState(false);
   const [studyPerf, setStudyPerf] = useState("todas");
 
-  // ── Lei Seca tab states ──
-  const [lsInput, setLsInput] = useState("");
-  const [lsRamo, setLsRamo] = useState("");
-  const [lsResult, setLsResult] = useState(null);
-  const [lsLoading, setLsLoading] = useState(false);
-  const [lsStatus, setLsStatus] = useState(null);
-  const [lsProgress, setLsProgress] = useState(0);
-  const [lsProgressMsg, setLsProgressMsg] = useState("");
-  const [lsGenMateria, setLsGenMateria] = useState("");
-  const [lsGenSub, setLsGenSub] = useState("");
-  const [lsGenLoading, setLsGenLoading] = useState(false);
-  const [lsGenStatus, setLsGenStatus] = useState(null);
+  // NOTE: Lei Seca / explain UI removed.
 
   const ramoOptions = useMemo(() => [
     "Direito Constitucional",
@@ -2585,8 +2573,8 @@ export default function App() {
   // ── Caderno: salvar explicação — abre modal para editar antes de confirmar ──
   const handleSaveToCaderno = useCallback((item, idx) => {
     const { artigo, lei } = extractArticle(item.dispositivo);
-    const materia = lsRamo.trim() || lsGenMateria.trim() || "Geral";
-    const categoria = lsGenSub.trim();
+    const materia = (genMateria || "").trim() || "Geral";
+    const categoria = (genSubmateria || "").trim();
 
     setCadernoSaveModal({
       item: { ...item },
@@ -2596,7 +2584,7 @@ export default function App() {
       categoria,
       idx,
     });
-  }, [extractArticle, lsGenMateria, lsGenSub, lsRamo]);
+  }, [extractArticle, genMateria, genSubmateria]);
 
   // ── Caderno: confirmar salvar (chamado do modal) ──
   const handleConfirmSaveToCaderno = useCallback((data) => {
@@ -2678,13 +2666,6 @@ export default function App() {
     });
 
     setCadernoSaveModal(null);
-
-    // Remove the saved item from lsResult by stable id
-    setLsResult(prev => {
-      if (!prev || !Array.isArray(prev)) return prev;
-      const filtered = prev.filter(r => r.id !== item.id);
-      return filtered.length > 0 ? filtered : null;
-    });
   }, [persist]);
 
   // ── Caderno: resolver DEDUP (user picks which explanation to keep) ──
@@ -2712,133 +2693,15 @@ export default function App() {
       return updated;
     });
 
-    setLsResult(prev => {
-      if (!prev || !Array.isArray(prev)) return prev;
-      const removeId = cadernoDedupModal.resultItemId || cadernoDedupModal.newExp.id;
-      const filtered = prev.filter(r => r.id !== removeId);
-      return filtered.length > 0 ? filtered : null;
-    });
-
     setCadernoDedupModal(null);
   }, [cadernoDedupModal, persist]);
 
-  // ── Lei Seca: explicar dispositivos ────────────────────────────────────────
-  const handleExplain = useCallback(async () => {
-    if (!lsInput.trim() || !lsRamo.trim() || lsLoading) return;
-    setLsLoading(true); setLsStatus(null); setLsResult(null); setLsGenStatus(null);
-    setLsProgress(0); setLsProgressMsg("");
-
-    // A trilha de explicação pode passar de 5 minutos quando a fase de fusão
-    // percorre modelos de análise e, em caso de falha, aciona a contingência.
-    const explainTimeoutMs = 15 * 60 * 1000;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), explainTimeoutMs);
-
-    try {
-      let res;
-      try {
-        res = await fetch("/api/explain", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: lsInput.trim(), materia: lsRamo.trim() }),
-        });
-      } catch (err) {
-        clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (15min). Tente com menos dispositivos ou divida o texto.");
-        throw err;
-      }
-
-      if (!res.ok) {
-        clearTimeout(timer);
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setLsStatus({ type: "err", msg: errData.error });
-          setLsLoading(false);
-          return;
-        }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
-
-      const contentType = res.headers.get("content-type") || "";
-
-      if (contentType.includes("text/event-stream")) {
-        // ── SSE streaming ──
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let streamDone = false;
-
-        while (!streamDone) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const payload = line.slice(6).trim();
-            if (payload === "[DONE]") { streamDone = true; break; }
-
-            try {
-              const evt = JSON.parse(payload);
-
-              if (evt.error) throw new Error(evt.error);
-
-              if (evt.progress !== undefined) {
-                setLsProgress(evt.progress);
-                if (evt.message) setLsProgressMsg(evt.message);
-              }
-
-              // Partial updates: keep progress bar moving but don't render incomplete results
-              // Results only shown when evt.result arrives (fully complete)
-
-              if (evt.result) {
-                setLsResult(evt.result.map((item) => ({ id: item.id || mkId(), ...item })));
-                if (evt.result.length > 0) setGenUsedToday(prev => prev + 1);
-                setLsStatus({ type: "ok", count: evt.result.length });
-                if (evt.logs) setDevLogs({ endpoint: "explain", logs: evt.logs, ts: Date.now() });
-              }
-            } catch (parseErr) {
-              if (parseErr.message && !parseErr.message.includes("JSON")) throw parseErr;
-            }
-          }
-        }
-        clearTimeout(timer);
-      } else {
-        // ── Fallback JSON (legacy) ──
-        clearTimeout(timer);
-        setGenUsedToday(prev => prev + 1);
-        let parsed;
-        try { parsed = await res.json(); } catch { throw new Error("Resposta inválida da IA. Tente novamente."); }
-
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-          setLsStatus({ type: "err", msg: "Texto insuficiente para explicação jurídica." });
-          setLsLoading(false);
-          return;
-        }
-
-        setLsResult(parsed.map((item) => ({ id: item.id || mkId(), ...item })));
-        setLsStatus({ type: "ok", count: parsed.length });
-      }
-    } catch (err) {
-      clearTimeout(timer);
-      setLsStatus({ type: "err", msg: err.message || "Erro ao explicar." });
-    }
-    setLsLoading(false);
-    setLsProgress(0);
-    setLsProgressMsg("");
-    setLsInput("");
-  }, [lsInput, lsRamo, lsLoading]);
+  // Lei Seca explain feature removed.
 
   // ── Caderno: gerar flashcards a partir de artigo salvo ────────────────────
   const handleGenerateFromCadernoBloco = useCallback(async (explicacoes, materia, categoria = "") => {
-    if (!explicacoes || !explicacoes.length || lsGenLoading) return;
-    setLsGenLoading(true); setLsGenStatus(null);
+    if (!explicacoes || !explicacoes.length || loading) return;
+    setLoading(true); setStatus(null);
     const exemplosText = (e) => Array.isArray(e) && e.length
       ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
       : "";
@@ -2871,8 +2734,8 @@ export default function App() {
       if (!res.ok) {
         let errData; try { errData = await res.json(); } catch { errData = {}; }
         if (res.status === 429 && errData.limitReached) {
-          setLsGenStatus({ type: "err", msg: errData.error });
-          setLsGenLoading(false); return;
+          setStatus({ type: "err", msg: errData.error });
+          setLoading(false); return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
       }
@@ -2883,8 +2746,8 @@ export default function App() {
         parsed = (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) ? raw.cards : raw;
       } catch { throw new Error("Resposta inválida."); }
       if (!Array.isArray(parsed) || parsed.length === 0) {
-        setLsGenStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLsGenLoading(false); return;
+        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
+        setLoading(false); return;
       }
       const nc = parsed
         .map(item => ({
@@ -2894,18 +2757,18 @@ export default function App() {
         }))
         .filter(c => c.front.length > 10 && c.back.length > 5);
       if (!nc.length) {
-        setLsGenStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLsGenLoading(false); return;
+        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
+        setLoading(false); return;
       }
       const updated = [...cards, ...nc];
       setCards(updated); persist({ cards: updated });
-      setLsGenStatus({ type: "ok", count: nc.length });
+      setStatus({ type: "ok", count: nc.length });
     } catch (err) {
       clearTimeout(timer);
-      setLsGenStatus({ type: "err", msg: err.message || "Erro ao gerar." });
+      setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
     }
-    setLsGenLoading(false);
-  }, [lsGenLoading, cards, persist, setCards]);
+    setLoading(false);
+  }, [loading, cards, persist, setCards]);
 
   const handleRateWithStreak = useCallback((cardId, key) => {
     const newCards = handleRate(cardId, key);
@@ -3829,7 +3692,7 @@ export default function App() {
         {activeTab === "cadernos" && (
           <div className="tab-fade" key="cadernos">
             <CadernoView caderno={caderno} setCaderno={setCaderno} persist={persist} C={C} isMobile={isMobile} safeHtml={safeHtml}
-              onGenerateFlashcards={handleGenerateFromCadernoBloco} lsGenLoading={lsGenLoading} lsGenStatus={lsGenStatus} allMaterias={allMaterias} allSubcatMap={derivedSubcatMap} />
+              onGenerateFlashcards={handleGenerateFromCadernoBloco} genLoading={loading} genStatus={status} allMaterias={allMaterias} allSubcatMap={derivedSubcatMap} />
           </div>
         )}
 
