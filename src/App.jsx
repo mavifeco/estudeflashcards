@@ -1073,7 +1073,7 @@ export default function App() {
 
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
-            <StudyTab cards={cards} studyQueue={studyQueue} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} studyPerf={studyPerf} setStudyPerf={setStudyPerf} studyCount={studyCount} setStudyCount={setStudyCount} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
+            <StudyTab cards={cards} studyPool={studyPool} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} studyPerf={studyPerf} setStudyPerf={setStudyPerf} studyCount={studyCount} setStudyCount={setStudyCount} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
           </div>
         )}
 
