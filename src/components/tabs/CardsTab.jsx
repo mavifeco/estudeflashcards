@@ -1,7 +1,7 @@
 import { memo } from "react";
 import Icons from "../Icons.jsx";
 import FlashCard from "../FlashCard.jsx";
-import SmartFilter from " ../ui/SmartFilter.jsx\;
+import SmartFilter from "../ui/SmartFilter.jsx";
 import CardFormModal from "../CardFormModal.jsx";
 import { CARD_FIXED_H } from "../../utils/appCore.js";
 
