@@ -1,9 +1,3 @@
-const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
-
-const PRIMARY_MODEL = "deepseek/deepseek-chat"; 
-const FALLBACK_MODEL = "deepseek-chat";
-
 export async function onRequestPost(context) {
   try {
     const { request, env } = context;
@@ -17,9 +11,21 @@ export async function onRequestPost(context) {
       });
     }
 
-    const systemPrompt = `Você é um especialista em concursos públicos brasileiros. Seu objetivo é analisar o texto bruto extraído de um arquivo PDF de Edital e extrair o "Conteúdo Programático" (Syllabus) das provas objetivas para TODOS os cargos descritos no edital.
+    if (!env.GEMINI_API_KEY) {
+      return new Response(JSON.stringify({ error: "GEMINI_API_KEY não configurada no ambiente." }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
 
-Muitas vezes, um edital possui mais de um cargo (ex: Analista, Técnico). Você deve identificar TODOS eles e separar os conteúdos de forma independente.
+    // gemini-1.5-flash é o melhor custo-benefício. 
+    // Possui 1 Milhão de tokens de contexto (permite ler PDFs imensos) e é extremamente rápido e barato.
+    const MODEL = "gemini-1.5-flash"; 
+    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
+
+    const systemInstruction = `Você é um especialista em concursos públicos brasileiros. Seu objetivo é analisar o texto bruto extraído de um arquivo PDF de Edital e extrair o "Conteúdo Programático" (Syllabus) das provas objetivas para TODOS os cargos descritos no edital.
+
+Muitas vezes, um edital possui mais de um cargo. Você deve identificar TODOS eles e separar os conteúdos de forma independente.
 
 A estrutura hierárquica do conteúdo de cada cargo deve ser estritamente:
 CATEGORIA (ex: Conhecimentos Gerais) -> DISCIPLINA (ex: Língua Portuguesa) -> TÓPICO/SUBCATEGORIA (ex: Ortografia oficial).
@@ -34,7 +40,7 @@ Você deve retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem exp
       "categorias": [
         {
           "id": "gerar-id-categoria-1",
-          "nome": "Conhecimentos Gerais (ou Específicos, etc)",
+          "nome": "Conhecimentos Gerais",
           "disciplinas": [
             {
               "id": "gerar-id-disciplina-1",
@@ -42,7 +48,7 @@ Você deve retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem exp
               "topicos": [
                 {
                   "id": "gerar-id-topico-1",
-                  "nome": "Ortografia oficial.",
+                  "nome": "Ortografia oficial",
                   "dificuldade": "Média", 
                   "tempoEstimado": 45,
                   "concluido": false,
@@ -58,78 +64,50 @@ Você deve retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem exp
 }
 
 Regras:
-1. Ignore regras de isenção, salários, cronograma de datas. O foco é APENAS no Conteúdo Programático.
-2. Defina uma "dificuldade" coerente (Fácil, Média, Difícil) para cada tópico.
-3. Defina um "tempoEstimado" em minutos coerente (ex: 30, 45, 60, 90, 120).
-4. Retorne apenas o JSON puro, começando com { e terminando com }.`;
+1. Ignore isenção, salários, cronograma. Foco APENAS no Conteúdo Programático.
+2. Defina uma "dificuldade" coerente (Fácil, Média, Difícil).
+3. Defina um "tempoEstimado" em minutos (30, 45, 60, 90, 120).
+4. Retorne apenas o JSON puro. Não aborte a geração antes de terminar o JSON.`;
 
-    const safeText = text.length > 150000 ? text.slice(-150000) : text;
+    // Limitando para os últimos 200 mil caracteres (Contexto gigante do Gemini aguenta tranquilo, evita estourar RAM do worker)
+    const safeText = text.length > 200000 ? text.slice(-200000) : text;
 
     let resultJson = null;
     let lastError = null;
 
-    if (env.OPENROUTER_API_KEY) {
-      try {
-        const orResponse = await fetch(OR_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-            "HTTP-Referer": "https://estudeflashcards.com",
-            "X-Title": "EstudeFlashcards Edital Parser"
+    try {
+      const response = await fetch(GEMINI_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [{ text: systemInstruction }]
           },
-          body: JSON.stringify({
-            model: PRIMARY_MODEL,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: `Texto do Edital:\n\n${safeText}` }
-            ],
-            response_format: { type: "json_object" }
-          })
-        });
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: `Texto do Edital:\n\n${safeText}` }]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            maxOutputTokens: 8192 // Limite máximo do Flash, previne o erro "Unterminated string"
+          }
+        })
+      });
 
-        const orData = await orResponse.json();
-        if (orResponse.ok && orData.choices?.[0]?.message?.content) {
-          const raw = orData.choices[0].message.content;
-          const clean = raw.replace(/^```json/m, '').replace(/```$/m, '').trim();
-          resultJson = JSON.parse(clean);
-        } else {
-          lastError = orData.error?.message || "Erro no OpenRouter";
-        }
-      } catch (e) {
-        lastError = e.message;
+      const data = await response.json();
+
+      if (response.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+        const raw = data.candidates[0].content.parts[0].text;
+        // O responseMimeType do Gemini já garante que o retorno seja apenas o JSON, mas fazemos um clean basico por segurança
+        const clean = raw.replace(/^```json/m, '').replace(/```$/m, '').trim();
+        resultJson = JSON.parse(clean);
+      } else {
+        lastError = data.error?.message || "Resposta inválida da API do Google.";
       }
-    }
-
-    if (!resultJson && env.DEEPSEEK_API_KEY) {
-      try {
-        const dsResponse = await fetch(DEEPSEEK_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`
-          },
-          body: JSON.stringify({
-            model: FALLBACK_MODEL,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: `Texto do Edital:\n\n${safeText}` }
-            ],
-            response_format: { type: "json_object" }
-          })
-        });
-
-        const dsData = await dsResponse.json();
-        if (dsResponse.ok && dsData.choices?.[0]?.message?.content) {
-          const raw = dsData.choices[0].message.content;
-          const clean = raw.replace(/^```json/m, '').replace(/```$/m, '').trim();
-          resultJson = JSON.parse(clean);
-        } else {
-          lastError = dsData.error?.message || "Erro no DeepSeek";
-        }
-      } catch (e) {
-        lastError = e.message;
-      }
+    } catch (e) {
+      lastError = e.message;
     }
 
     if (!resultJson) {
