@@ -11,6 +11,7 @@ import usePersistHook from './hooks/usePersist';
 import useCardsHook from './hooks/useCards';
 import useStatsHook from './hooks/useStats';
 import useStudyHook from './hooks/useStudy';
+import { useGeneration } from './hooks/useGeneration.js';
 import {
   SK,
   RATINGS,
@@ -38,9 +39,7 @@ import {
 // Objetos criados fora do render — sem recriação a cada ciclo, compatíveis com memo().
 
 const ST = {
-  // Estilos de texto/label reutilizados em vários lugares
   secLblBase: {
-    /* Short label style (<=3 words) — uppercase, tighter letter-spacing */
     fontSize: "0.62rem",
     letterSpacing: "0.06em",
     textTransform: "uppercase",
@@ -49,15 +48,7 @@ const ST = {
     display: "block",
     marginBottom: "0.5rem",
   },
-  // Layouts flex comuns
-  flexRow: { display: "flex", alignItems: "center" },
-  flexRowWrap: { display: "flex", alignItems: "center", flexWrap: "wrap" },
-  flexCenter: { display: "flex", alignItems: "center", justifyContent: "center" },
-  flexCol: { display: "flex", flexDirection: "column" },
 };
-
-const FOCUS_FONT_STEPS = [1.2, 1.05, 0.92, 0.80, 0.70];
-
 
 // ==================== HOOKS PERSONALIZADOS (código morto removido) ====================
 // useStats e useStudy foram removidos deste arquivo — os hooks reais estão em
@@ -79,6 +70,8 @@ import CadernoView from "./components/caderno/CadernoView.jsx";
 import StatsView from "./components/stats/StatsView.jsx";
 import Header from "./components/layout/Header.jsx";
 import NavTabs from "./components/layout/NavTabs.jsx";
+import CardsTab from "./components/tabs/CardsTab.jsx";
+import StudyTab from "./components/tabs/StudyTab.jsx";
 
 
 
@@ -108,11 +101,6 @@ export default function App() {
   const [dailyGoal, setDailyGoal] = useState(20);
   const [lastFails, setLastFails] = useState([]);
   const [activeTab, setActiveTab] = useState("cards");
-  const [input, setInput] = useState("");
-  const [genMateria, setGenMateria] = useState("");
-  const [genSubmateria, setGenSubmateria] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState(null);
   const [filterMateria, setFilterMateria] = useState("Todas");
   const [filterSub, setFilterSub] = useState("Todas");
   const [filterPerf, setFilterPerf] = useState("todas");
@@ -474,99 +462,7 @@ export default function App() {
     });
   }, [persist, setArchived, setCards, cards, archived]);
 
-  const handleGenerate = useCallback(async () => {
-    if (!input.trim() || loading) return;
-    setLoading(true); setStatus(null);
-    const mat = genMateria || (derivedMaterias[0] || "Geral");
-    const subcats = genSubmateria ? [genSubmateria] : derivedSubcatMap[mat] || [];
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-
-    try {
-      setStatus({ type: "loading", msg: "gerando" });
-
-      let res;
-      try {
-        res = await fetch("/api/generate", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input" }),
-        });
-        clearTimeout(timer);
-      } catch (err) {
-        clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (90s).");
-        throw err;
-      }
-
-      if (!res.ok) {
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setStatus({ type: "err", msg: errData.error });
-          setLoading(false);
-          return;
-        }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
-
-      // Atualiza contador local após geração bem-sucedida
-      setGenUsedToday(prev => prev + 1);
-
-      let parsed;
-      try {
-        const raw = await res.json();
-        // Dev response: { cards, logs, elapsed } — normal response: [...]
-        if (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) {
-          parsed = raw.cards;
-          if (raw.logs) setDevLogs({ endpoint: "generate", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
-        } else {
-          parsed = raw;
-        }
-      } catch {
-        throw new Error("Resposta inválida da IA. Tente novamente.");
-      }
-
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setStatus({ type: "err", msg: "Texto insuficiente para gerar cards jurídicos." });
-        setLoading(false);
-        return;
-      }
-
-      const nc = parsed
-        .map(item => ({
-          front:    (item.frente || "").trim(),
-          back:     (item.verso_resposta || "").trim(),
-          citation: (item.verso_fundamentacao || "").trim(),
-          materia:    mat,
-          submateria: genSubmateria,
-          id: mkId(),
-          createdAt: new Date().toISOString(),
-        }))
-        .filter(c => c.front.length > 10 && c.back.length > 5);
-
-      if (!nc.length) {
-        setStatus({ type: "err", msg: "Não foi possível gerar cards. Tente novamente." });
-        setLoading(false);
-        return;
-      }
-
-      const updated = [...cards, ...nc];
-      setCards(updated);
-      persist({ cards: updated });
-      setStatus({ type: "ok", count: nc.length, mat, sub: genSubmateria });
-      setInput("");
-      setTimeout(() => setStatus(null), 8000);
-
-    } catch (err) {
-      clearTimeout(timer);
-      setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
-    }
-    setLoading(false);
-  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards]);
 
   const handleSaveCard = useCallback((updated) => {
     updateCard(updated);
@@ -597,6 +493,15 @@ export default function App() {
   }, []);
 
   // ── Caderno: salvar explicação — abre modal para editar antes de confirmar ──
+  const {
+    input, setInput,
+    genMateria, setGenMateria,
+    genSubmateria, setGenSubmateria,
+    loading, status, setStatus,
+    handleGenerate,
+    handleGenerateFromCadernoBloco
+  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
+
   const handleSaveToCaderno = useCallback((item, idx) => {
     const { artigo, lei } = extractArticle(item.dispositivo);
     const materia = (genMateria || "").trim() || "Geral";
@@ -725,76 +630,7 @@ export default function App() {
   // Lei Seca explain feature removed.
 
   // ── Caderno: gerar flashcards a partir de artigo salvo ────────────────────
-  const handleGenerateFromCadernoBloco = useCallback(async (explicacoes, materia, categoria = "") => {
-    if (!explicacoes || !explicacoes.length || loading) return;
-    setLoading(true); setStatus(null);
-    const exemplosText = (e) => Array.isArray(e) && e.length
-      ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
-      : "";
-    const explanationText = explicacoes.map((item, idx) => [
-      `BLOCO ${idx + 1}`,
-      `DISPOSITIVO:\n${item.dispositivo || ""}`,
-      item.fundamentacao ? `FUNDAMENTAÇÃO:\n${item.fundamentacao}` : "",
-      item.explicacao ? `EXPLICAÇÃO:\n${item.explicacao}` : "",
-      exemplosText(item.exemplos) ? `EXEMPLOS:\n${exemplosText(item.exemplos)}` : "",
-      item.jurisprudencia ? `JURISPRUDÊNCIA:\n${item.jurisprudencia}` : "",
-    ].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
-    const mat = (materia || "").trim() || "Geral";
-    const sub = (categoria || "").trim();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-    try {
-      let res;
-      try {
-        res = await fetch("/api/generate", {
-          method: "POST", signal: ctrl.signal, credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [], sourceType: "explanation_bundle" }),
-        });
-        clearTimeout(timer);
-      } catch (err) {
-        clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (90s).");
-        throw err;
-      }
-      if (!res.ok) {
-        let errData; try { errData = await res.json(); } catch { errData = {}; }
-        if (res.status === 429 && errData.limitReached) {
-          setStatus({ type: "err", msg: errData.error });
-          setLoading(false); return;
-        }
-        throw new Error(errData.error || `Erro na API: ${res.status}`);
-      }
-      setGenUsedToday(prev => prev + 1);
-      let parsed;
-      try {
-        const raw = await res.json();
-        parsed = (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) ? raw.cards : raw;
-      } catch { throw new Error("Resposta inválida."); }
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLoading(false); return;
-      }
-      const nc = parsed
-        .map(item => ({
-          front: (item.frente || "").trim(), back: (item.verso_resposta || "").trim(),
-          citation: (item.verso_fundamentacao || "").trim(),
-          materia: mat, submateria: sub, id: mkId(), createdAt: new Date().toISOString(),
-        }))
-        .filter(c => c.front.length > 10 && c.back.length > 5);
-      if (!nc.length) {
-        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
-        setLoading(false); return;
-      }
-      const updated = [...cards, ...nc];
-      setCards(updated); persist({ cards: updated });
-      setStatus({ type: "ok", count: nc.length });
-    } catch (err) {
-      clearTimeout(timer);
-      setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
-    }
-    setLoading(false);
-  }, [loading, cards, persist, setCards]);
+
 
   const handleRateWithStreak = useCallback((cardId, key) => {
     const newCards = handleRate(cardId, key);
@@ -1231,423 +1067,13 @@ export default function App() {
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            {/* ── SEÇÃO SUPERIOR: Geração de Cards ── */}
-            <div style={{ marginBottom: "0" }}>
-              <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard }}>
-                <div style={{ display: "flex", gap: "1rem", flexDirection: isMobile ? "column" : "row", alignItems: "stretch" }}>
-                {/* ── Coluna esquerda (70%): textarea ── */}
-                <div style={{ flex: isMobile ? "1 1 auto" : "1 1 0", minWidth: 0, display: "flex", flexDirection: "column" }}>
-                    <div className="section-eyebrow" style={{ marginBottom: "0.6rem" }}>📝 Conteúdo</div>
-                      <label htmlFor="gen-input" style={secLbl}>Cole o conteúdo para gerar flashcards</label>
-                    <textarea id="gen-input" value={input} onChange={(e) => setInput(e.target.value)}
-                      placeholder={"Cole aqui:\n• Uma questão comentada\n• Um artigo de lei\n• Um texto doutrinário"}
-                      style={{ width: "100%", minHeight: isMobile ? "90px" : "120px", maxHeight: "200px", overflowY: "auto", flex: 1, background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.85rem", fontSize: "0.82rem", fontFamily: "'Lora', Georgia, serif", lineHeight: 1.75, resize: "none", outline: "none", boxSizing: "border-box", borderRadius: "12px", transition: "border-color 0.2s" }}
-                      onFocus={handleInputFocus} onBlur={handleInputBlur} />
-                </div>
-
-                {/* ── Separador vertical / horizontal ── */}
-                <div style={{ width: isMobile ? "100%" : "1px", height: isMobile ? "1px" : "auto", background: C.border, flexShrink: 0 }} />
-
-                {/* ── Coluna direita (30%): campos + botões ── */}
-                <div style={{ flex: isMobile ? "1 1 auto" : "0 0 30%", maxWidth: "320px", minWidth: 0, display: "flex", flexDirection: "column" }}>
-                    <div className="section-eyebrow" style={{ marginBottom: "0.6rem" }}>⚡ Gerar Flashcards</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", flex: 1 }}>
-                      <div>
-                        <label style={secLbl}>Disciplina</label>
-                        <select
-                          className="custom-select"
-                          value={genMateria}
-                          onChange={(e) => setGenMateria(e.target.value)}
-                          style={{ background: C.inputBg, borderColor: C.border, color: genMateria ? C.text : C.textFaint }}
-                          onFocus={handleInputFocus} onBlur={handleInputBlur}
-                        >
-                          <option value="">Selecione uma disciplina</option>
-                          {ramoOptions.map(m => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={secLbl}>Categoria</label>
-                        <input value={genSubmateria} onChange={(e) => setGenSubmateria(e.target.value)} placeholder="Ex: Contratos..."
-                          style={{ ...textInpSt, width: "100%" }}
-                          onFocus={handleInputFocus} onBlur={handleInputBlur} />
-                      </div>
-
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "auto" }}>
-                        <button
-                          onClick={handleGenerate}
-                          disabled={loading || !input.trim()}
-                          type="button"
-                          className="btn-action"
-                          style={{
-                            height: "38px",
-                            background: loading || !input.trim() ? "#c8c0a8" : "transparent",
-                            color: loading || !input.trim() ? "#888" : C.gold,
-                            border: loading || !input.trim() ? "none" : `1.5px solid ${C.gold}`,
-                            cursor: loading || !input.trim() ? "not-allowed" : "pointer",
-                            fontFamily: "'Inter', sans-serif", fontWeight: "bold", borderRadius: "10px",
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            gap: "0.45rem", fontSize: "0.78rem", letterSpacing: "0.08em",
-                            textTransform: "uppercase", whiteSpace: "nowrap", width: "100%",
-                            transition: "background 0.2s, color 0.2s, border-color 0.2s",
-                          }}
-                        >
-                          ⚡ Gerar Flashcards
-                        </button>
-                        {generateEstimate && (
-                          <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textAlign: "center" }}>
-                            tempo estimado: {generateEstimate}
-                          </div>
-                        )}
-                        <button
-                          onClick={() => setShowManualCreate(true)}
-                          style={{
-                            background: "transparent", color: C.textDim, border: `1px solid ${C.border}`,
-                            padding: "0 0.9rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif",
-                            cursor: "pointer", borderRadius: "10px", display: "flex", alignItems: "center",
-                            gap: "0.35rem", whiteSpace: "nowrap", height: "34px", width: "100%", justifyContent: "center",
-                          }}
-                        >
-                          <Icons.Plus color={C.textDim} size={12} /> Adicionar Manualmente
-                        </button>
-                        {keyType !== "dev" && (() => {
-                          const lim = keyType === "paid" ? 30 : keyType === "test" ? 50 : 3;
-                          const remaining = Math.max(0, lim - (genUsedToday ?? 0));
-                          if (remaining === 0) return (
-                            <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
-                              Limite atingido · <span style={{ color: C.gold }}>crie manualmente à vontade ✏️</span>
-                            </div>
-                          );
-                          return (
-                            <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textAlign: "center" }}>
-                              {remaining} {remaining === 1 ? "geração disponível" : "gerações disponíveis"} hoje
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              {/* Status messages */}
-              {loading && (
-                <div style={{ marginTop: "0.85rem", padding: "0.9rem 1.1rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "12px", display: "flex", alignItems: "center", gap: "0.85rem" }}>
-                  <div style={{ width: "18px", height: "18px", border: `2px solid ${C.border}`, borderTop: `2px solid ${C.goldMid}`, borderRadius: "50%", animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
-                  <span style={{ fontSize: "0.84rem", color: C.textDim, fontFamily: "'Inter', sans-serif", lineHeight: 1.5 }}>
-                    Seus flashcards estão sendo gerados, por favor aguarde...
-                  </span>
-                </div>
-              )}
-
-              {!loading && status?.type === "ok" && (
-                <div style={{ marginTop: "0.85rem", padding: "0.9rem 1.1rem", background: C.green + "18", border: `1.5px solid ${C.green}`, borderRadius: "12px", display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                  <span style={{ fontSize: "1.25rem", lineHeight: 1, flexShrink: 0 }}>✅</span>
-                  <div>
-                    <div style={{ fontSize: "0.88rem", color: C.green, fontFamily: "'Inter', sans-serif", fontWeight: "bold" }}>
-                      {status.count} card{status.count > 1 ? "s" : ""} adicionado{status.count > 1 ? "s" : ""} à sua coleção
-                    </div>
-                    {(status.mat || status.sub) && (
-                      <div style={{ fontSize: "0.7rem", color: C.textDim, fontFamily: "'Inter', sans-serif", marginTop: "0.18rem" }}>
-                        {status.mat}{status.sub ? ` · ${status.sub}` : ""}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {!loading && status?.type === "err" && (
-                <div style={{ marginTop: "0.75rem", padding: "0.7rem 1rem", background: C.red + "14", border: `1px solid ${C.red}`, borderRadius: "10px", fontSize: "0.8rem", fontFamily: "'Inter', sans-serif", color: C.red }}>
-                  {status.msg}
-                </div>
-              )}
-            </div>
-
-            {/* ── Divisor assimétrico ── */}
-            <div style={{ position: "relative", margin: "1.5rem 0", height: "1px" }}>
-              <div style={{ position: "absolute", left: 0, right: "60%", height: "1px", background: `linear-gradient(90deg, transparent, ${C.goldMid})` }} />
-              <div style={{ position: "absolute", left: "40%", right: 0, height: "1px", background: `linear-gradient(90deg, ${C.goldMid}, transparent)` }} />
-              <div style={{ position: "absolute", left: "50%", top: "-3px", transform: "translateX(-50%)", width: "7px", height: "7px", borderRadius: "50%", background: C.goldMid }} />
-            </div>
-
-            {/* ── SEÇÃO INFERIOR: Lista de Cards ── */}
-            <div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", gap: "0.6rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.58rem", letterSpacing: "0.12em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif" }}>{filteredCards.length} card{filteredCards.length !== 1 ? "s" : ""}</span>
-                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                  <SmartFilter materias={derivedMaterias} subcatMap={derivedSubcatMap} filterMateria={filterMateria} setFilterMateria={setFilterMateria} filterSub={filterSub} setFilterSub={setFilterSub} filterPerf={filterPerf} setFilterPerf={setFilterPerf} C={C} isMobile={isMobile} />
-                </div>
-              </div>
-              {filterMateria !== "Todas" && (derivedSubcatMap[filterMateria] || []).length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.9rem", paddingBottom: "0.7rem", borderBottom: `1px solid ${C.divider}` }}>
-                  <span style={{ fontSize: "0.52rem", letterSpacing: "0.12em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", alignSelf: "center", marginRight: "0.2rem" }}>Sub:</span>
-                  {["Todas", ...(derivedSubcatMap[filterMateria] || [])].map((s) => (
-                    <button key={s} onClick={() => setFilterSub(s)} aria-pressed={filterSub === s}
-                      style={{ background: filterSub === s ? C.goldMid : C.surface, border: `1px solid ${filterSub === s ? C.goldMid : C.border}`, color: filterSub === s ? "#fff" : C.textDim, padding: "0.22rem 0.55rem", fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "20px" }}>
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {filteredCards.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "3rem", color: C.textFaint, fontFamily: "'Inter', sans-serif" }}>
-                  {cards.length === 0 ? (
-                    <div style={{ marginBottom: "0.5rem" }}>Nenhum card criado ainda. Use a área acima para gerar.</div>
-                  ) : "Nenhum card encontrado."}
-                </div>
-              ) : (
-                <>
-                  <div className="card-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${cols},1fr)`, gap: "1rem", alignItems: "start" }}>
-                    {pagedCards.map((card) => (
-                      <FlashCard key={card.id} card={card} onArchive={archiveCard} onChangeMateria={changeMateria} onEdit={setEditingCard} onFlag={handleFlag} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
-                    ))}
-                  </div>
-                  {filteredCards.length > pagedCards.length && (
-                    <div style={{ textAlign: "center", marginTop: "1.2rem" }}>
-                      <button
-                        onClick={() => setCardPage(p => p + 1)}
-                        style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, padding: "0.55rem 1.4rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "10px" }}
-                      >
-                        Carregar mais ({filteredCards.length - pagedCards.length} restantes)
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+            <CardsTab input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} secLbl={secLbl} textInpSt={textInpSt} handleSaveCard={handleSaveCard} setEditingCard={setEditingCard} editingCard={editingCard} setShowManualCreate={setShowManualCreate} showManualCreate={showManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} cardPage={cardPage} setCardPage={setCardPage} btnStyle={btnStyle} archived={archived} setArchived={setArchived} persist={persist} setCards={setCards} handleSaveToCaderno={handleSaveToCaderno} />
           </div>
         )}
 
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
-            {/* ── Seção Estudar Flashcards ── */}
-            <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard }}>
-              {/* Section label */}
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontFamily: "'Inter', sans-serif", fontSize: "0.62rem", letterSpacing: "0.12em", color: C.gold, textTransform: "uppercase", fontWeight: 700, marginBottom: "0.75rem" }}>
-                <span style={{ display: "inline-block", width: "6px", height: "6px", borderTop: `1.5px solid ${C.gold}`, borderRight: `1.5px solid ${C.gold}`, transform: "rotate(45deg)", flexShrink: 0 }} />
-                Estudar Flashcards
-              </div>
-
-              {(() => {
-                const QTDS = [
-                  { label: "10",   value: 10 },
-                  { label: "20",   value: 20 },
-                  { label: "50",   value: 50 },
-                  { label: "Todos", value: "all" },
-                ];
-                const MODES = [
-                  { key: "due",     label: "Inéditos",    count: studyDue,          badge: "New",          badgeBg: "#1A6FD4",          badgeColor: "#fff" },
-                  { key: "flagged", label: "Sinalizados", count: flaggedCnt,         badge: "Para revisar", badgeBg: `${C.gold}22`,      badgeColor: C.gold },
-                  { key: "all",     label: "Todos",       count: studyPool.length,   badge: "Completo",     badgeBg: C.surface,          badgeColor: C.textDim },
-                ];
-                const isEmpty =
-                  (studyFilter === "due"     && studyDue === 0)    ||
-                  (studyFilter === "flagged" && flaggedCnt === 0)   ||
-                  (studyFilter === "all"     && studyPool.length === 0);
-                const filterText = [
-                  studyMateria !== "Todas" ? (studySub !== "Todas" ? studySub : studyMateria) : null,
-                  studyPerf !== "todas" ? FILTER_OPTIONS.find(f => f.key === studyPerf)?.label : null,
-                ].filter(Boolean).join(" · ");
-                const iniciar = () => {
-                  let pool = [...studyPool];
-                  if (studyFilter === "due")     pool = pool.filter(c => !c.nextReview || c.nextReview <= todayLocal());
-                  if (studyFilter === "flagged") pool = pool.filter(c => c.flagged);
-                  if (pool.length === 0) return;
-                  const q = buildQueue(pool);
-                  const toStart = studyCount === "all" ? q : q.slice(0, studyCount);
-                  setFocusQueue(toStart);
-                };
-
-                return (
-                  <>
-                    <div style={{
-                      display: "flex",
-                      alignItems: "stretch",
-                      background: C.card,
-                      border: `1px solid ${C.border}`,
-                      borderRadius: "12px",
-                      overflow: "visible",
-                      width: "100%",
-                      flexWrap: "nowrap",
-                      flexDirection: isMobile ? "column" : "row",
-                    }}>
-                      {/* Filter column */}
-                      <div style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "center",
-                        gap: "5px",
-                        padding: isMobile ? "10px 14px" : "11px 16px",
-                        borderRight: isMobile ? "none" : `1px solid ${C.border}`,
-                        borderBottom: isMobile ? `1px solid ${C.border}` : "none",
-                        flex: isMobile ? "1 0 100%" : "0 0 auto",
-                        minWidth: isMobile ? "100%" : "150px",
-                        boxSizing: "border-box",
-                        position: "relative",
-                      }}>
-                        <SmartFilter
-                          materias={derivedMaterias}
-                          subcatMap={derivedSubcatMap}
-                          filterMateria={studyMateria}
-                          setFilterMateria={setStudyMateria}
-                          filterSub={studySub}
-                          setFilterSub={setStudySub}
-                          filterPerf={studyPerf}
-                          setFilterPerf={setStudyPerf}
-                          C={C}
-                          isMobile={isMobile}
-                          dropdownAlign="left"
-                          compact
-                        />
-                        {filterText && (
-                          <div style={{
-                            fontSize: "0.7rem",
-                            color: C.gold,
-                            fontFamily: "'Inter', sans-serif",
-                            fontWeight: 500,
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            maxWidth: "100%",
-                          }}>{filterText}</div>
-                        )}
-                      </div>
-
-                      {/* Mode tabs */}
-                      {MODES.map((m) => {
-                        const active = studyFilter === m.key;
-                        return (
-                          <div
-                            key={m.key}
-                            onClick={() => setStudyFilter(m.key)}
-                            role="button"
-                            aria-pressed={active}
-                            style={{
-                              flex: isMobile ? "1 0 100%" : 1,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "10px",
-                              padding: isMobile ? "12px 10px" : "16px 20px",
-                              cursor: "pointer",
-                              position: "relative",
-                              borderRight: isMobile ? "none" : `1px solid ${C.border}`,
-                              borderBottom: isMobile ? `1px solid ${C.border}` : "none",
-                              background: active ? `${C.gold}12` : "transparent",
-                              transition: "background 0.15s",
-                              userSelect: "none",
-                              boxSizing: "border-box",
-                              borderRadius: "0",
-                            }}>
-                            {active && <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: "3px", background: C.gold }} />}
-                            <div style={{
-                              fontFamily: "'Lora', 'Georgia', serif",
-                              fontSize: isMobile ? "1.5rem" : "1.9rem",
-                              fontWeight: 400,
-                              color: active ? C.gold : C.text,
-                              lineHeight: 1,
-                              minWidth: isMobile ? "28px" : "38px",
-                              transition: "color 0.15s",
-                            }}>{m.count}</div>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }}>
-                              <span style={{
-                                fontSize: "0.58rem",
-                                letterSpacing: "0.1em",
-                                textTransform: "uppercase",
-                                color: active ? C.goldMid : C.textDim,
-                                fontFamily: "'Inter', sans-serif",
-                                fontWeight: 600,
-                                transition: "color 0.15s",
-                              }}>{m.label}</span>
-                              <span style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                fontSize: "0.58rem",
-                                letterSpacing: "0.04em",
-                                textTransform: "uppercase",
-                                padding: "2px 7px",
-                                borderRadius: "20px",
-                                fontFamily: "'Inter', sans-serif",
-                                fontWeight: 600,
-                                background: m.badgeBg,
-                                color: m.badgeColor,
-                                width: "fit-content",
-                                whiteSpace: "nowrap",
-                              }}>{m.badge}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Session controls */}
-                      <div style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "center",
-                        gap: "9px",
-                        padding: isMobile ? "14px" : "13px 18px",
-                        flex: isMobile ? "1 0 100%" : "0 0 auto",
-                        minWidth: isMobile ? "100%" : "210px",
-                        boxSizing: "border-box",
-                        borderBottom: "none",
-                        borderRadius: "0 12px 12px 0",
-                      }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "nowrap" }}>
-                          <span style={{ fontSize: "0.52rem", letterSpacing: "0.1em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", marginRight: "2px", whiteSpace: "nowrap" }}>Sessão</span>
-                          {QTDS.map((q) => {
-                            const active = studyCount === q.value;
-                            return (
-                              <button key={String(q.value)} onClick={() => setStudyCount(q.value)}
-                                style={{
-                                  fontFamily: "'Georgia', serif",
-                                  fontSize: "0.72rem",
-                                  color: active ? "#fff" : C.textDim,
-                                  background: active ? C.gold : C.surface,
-                                  border: `1px solid ${active ? C.gold : C.border}`,
-                                  borderRadius: "20px",
-                                  padding: "3px 9px",
-                                  cursor: "pointer",
-                                  transition: "all 0.15s",
-                                  whiteSpace: "nowrap",
-                                }}>{q.label}</button>
-                            );
-                          })}
-                        </div>
-                        <button onClick={iniciar} disabled={isEmpty}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "8px",
-                            background: isEmpty ? C.surface : C.gold,
-                            color: isEmpty ? C.textFaint : "#fff",
-                            border: isEmpty ? `1px solid ${C.border}` : "none",
-                            borderRadius: "8px",
-                            padding: "9px 0",
-                            fontFamily: "'Georgia', serif",
-                            fontSize: "0.72rem",
-                            letterSpacing: "0.12em",
-                            textTransform: "uppercase",
-                            cursor: isEmpty ? "not-allowed" : "pointer",
-                            width: "100%",
-                            transition: "background 0.15s",
-                            boxShadow: isEmpty ? "none" : "0 2px 8px rgba(0,0,0,0.18)",
-                          }}>
-                          <svg width="10" height="10" viewBox="0 0 11 11" fill="none" style={{ flexShrink: 0 }}>
-                            <polygon points="2,1 10,5.5 2,10" fill={isEmpty ? C.textFaint : "#fff"} />
-                          </svg>
-                          Iniciar sessão
-                        </button>
-                      </div>
-                    </div>
-
-                    {studyFilter === "due" && studyDue === 0 && (
-                      <div style={{ marginTop: "0.75rem", padding: "0.75rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "10px", textAlign: "center", fontFamily: "'Inter', sans-serif", fontSize: "0.78rem", color: C.green }}>✓ Nenhum card inédito!</div>
-                    )}
-                    {studyFilter === "flagged" && flaggedCnt === 0 && (
-                      <div style={{ marginTop: "0.75rem", padding: "0.75rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "10px", textAlign: "center", fontFamily: "'Inter', sans-serif", fontSize: "0.78rem", color: C.textFaint }}>Nenhum card sinalizado neste filtro.</div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
+            <StudyTab cards={cards} studyQueue={studyQueue} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} studyPerf={studyPerf} setStudyPerf={setStudyPerf} studyCount={studyCount} setStudyCount={setStudyCount} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} btnStyle={btnStyle} flaggedCnt={flaggedCnt} />
           </div>
         )}
 

@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import apiClient from "../api/client.js";
 import { mkId } from "../utils/appCore.js";
 
 export function useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs) {
@@ -48,14 +47,16 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
         throw new Error(errData.error || `Erro na API: ${res.status}`);
       }
 
+      // Atualiza contador local após geração bem-sucedida
       setGenUsedToday(prev => prev + 1);
 
       let parsed;
       try {
         const raw = await res.json();
+        // Dev response: { cards, logs, elapsed } — normal response: [...]
         if (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) {
           parsed = raw.cards;
-          if (raw.logs && setDevLogs) setDevLogs({ endpoint: "generate", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
+          if (raw.logs) setDevLogs({ endpoint: "generate", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
         } else {
           parsed = raw;
         }
@@ -101,24 +102,31 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
     setLoading(false);
   }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs]);
 
-  const handleGenerateFromCadernoBloco = useCallback(async (cadernoId, materia, categoria, rawText) => {
-    if (loading) return;
+  const handleGenerateFromCadernoBloco = useCallback(async (explicacoes, materia, categoria = "") => {
+    if (!explicacoes || !explicacoes.length || loading) return;
     setLoading(true); setStatus(null);
-    const subcats = categoria ? [categoria] : derivedSubcatMap[materia] || [];
+    const exemplosText = (e) => Array.isArray(e) && e.length
+      ? e.map((ex, idx) => `Exemplo ${idx + 1}: ${ex}`).join("\n")
+      : "";
+    const explanationText = explicacoes.map((item, idx) => [
+      `BLOCO ${idx + 1}`,
+      `DISPOSITIVO:\n${item.dispositivo || ""}`,
+      item.fundamentacao ? `FUNDAMENTAÇÃO:\n${item.fundamentacao}` : "",
+      item.explicacao ? `EXPLICAÇÃO:\n${item.explicacao}` : "",
+      exemplosText(item.exemplos) ? `EXEMPLOS:\n${exemplosText(item.exemplos)}` : "",
+      item.jurisprudencia ? `JURISPRUDÊNCIA:\n${item.jurisprudencia}` : "",
+    ].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
+    const mat = (materia || "").trim() || "Geral";
+    const sub = (categoria || "").trim();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 90000);
-
     try {
-      setStatus({ type: "loading", msg: "gerando do caderno" });
-
       let res;
       try {
         res = await fetch("/api/generate", {
-          method: "POST",
-          signal: ctrl.signal,
-          credentials: "include",
+          method: "POST", signal: ctrl.signal, credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: rawText.trim(), subject: materia, subcats, sourceType: "caderno_bloco" }),
+          body: JSON.stringify({ payload: explanationText, subject: mat, subcats: sub ? [sub] : [], sourceType: "explanation_bundle" }),
         });
         clearTimeout(timer);
       } catch (err) {
@@ -126,70 +134,44 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
         if (err.name === "AbortError") throw new Error("Tempo limite (90s).");
         throw err;
       }
-
       if (!res.ok) {
-        let errData;
-        try { errData = await res.json(); } catch { errData = {}; }
+        let errData; try { errData = await res.json(); } catch { errData = {}; }
         if (res.status === 429 && errData.limitReached) {
           setStatus({ type: "err", msg: errData.error });
-          setLoading(false);
-          return;
+          setLoading(false); return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
       }
-
       setGenUsedToday(prev => prev + 1);
-
       let parsed;
       try {
         const raw = await res.json();
-        if (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) {
-          parsed = raw.cards;
-          if (raw.logs && setDevLogs) setDevLogs({ endpoint: "generate_caderno", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
-        } else {
-          parsed = raw;
-        }
-      } catch {
-        throw new Error("Resposta inválida da IA.");
-      }
-
+        parsed = (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) ? raw.cards : raw;
+      } catch { throw new Error("Resposta inválida."); }
       if (!Array.isArray(parsed) || parsed.length === 0) {
-        setStatus({ type: "err", msg: "Texto insuficiente." });
-        setLoading(false);
-        return;
+        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
+        setLoading(false); return;
       }
-
       const nc = parsed
         .map(item => ({
-          front:    (item.frente || "").trim(),
-          back:     (item.verso_resposta || "").trim(),
+          front: (item.frente || "").trim(), back: (item.verso_resposta || "").trim(),
           citation: (item.verso_fundamentacao || "").trim(),
-          materia:    materia,
-          submateria: categoria,
-          id: mkId(),
-          createdAt: new Date().toISOString(),
-          cadernoId: cadernoId,
+          materia: mat, submateria: sub, id: mkId(), createdAt: new Date().toISOString(),
         }))
         .filter(c => c.front.length > 10 && c.back.length > 5);
-
       if (!nc.length) {
-        setStatus({ type: "err", msg: "Nenhum card válido gerado." });
-        setLoading(false);
-        return;
+        setStatus({ type: "err", msg: "Não foi possível gerar cards." });
+        setLoading(false); return;
       }
-
       const updated = [...cards, ...nc];
-      setCards(updated);
-      persist({ cards: updated });
-      setStatus({ type: "ok", count: nc.length, mat: materia, sub: categoria });
-      setTimeout(() => setStatus(null), 8000);
-
+      setCards(updated); persist({ cards: updated });
+      setStatus({ type: "ok", count: nc.length });
     } catch (err) {
       clearTimeout(timer);
       setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
     }
     setLoading(false);
-  }, [loading, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs]);
+  }, [loading, cards, persist, setCards, setGenUsedToday, setDevLogs]);
 
   return {
     input, setInput,
