@@ -46,9 +46,7 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                   setFocusQueue(toStart);
                 };
 
-                const [studyPerf, setStudyPerf] = useState("todas");
-  const [studyCount, setStudyCount] = useState(20);
-  return (
+                return (
                   <>
                     <div style={{
                       display: "flex",
@@ -106,9 +104,7 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                       {/* Mode tabs */}
                       {MODES.map((m) => {
                         const active = studyFilter === m.key;
-                        const [studyPerf, setStudyPerf] = useState("todas");
-  const [studyCount, setStudyCount] = useState(20);
-  return (
+                        return (
                           <div
                             key={m.key}
                             onClick={() => setStudyFilter(m.key)}
@@ -187,9 +183,7 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                           <span style={{ fontSize: "0.52rem", letterSpacing: "0.1em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", marginRight: "2px", whiteSpace: "nowrap" }}>Sessão</span>
                           {QTDS.map((q) => {
                             const active = studyCount === q.value;
-                            const [studyPerf, setStudyPerf] = useState("todas");
-  const [studyCount, setStudyCount] = useState(20);
-  return (
+                            return (
                               <button key={String(q.value)} onClick={() => setStudyCount(q.value)}
                                 style={{
                                   fontFamily: "'Georgia', serif",
