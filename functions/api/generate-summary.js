@@ -30,7 +30,7 @@ O resumo DEVE:
 4. Focar naquilo que mais cai em provas.
 ${focusText}
 
-Formatação: Responda em HTML limpo, usando <h3>, <ul>, <li>, <strong>, e <p>. Não use markdown (```html). Não coloque <style>.`;
+Formatação: Responda em HTML limpo, usando <h3>, <ul>, <li>, <strong>, e <p>. Não use blocos de código markdown (como \`\`\`html). Não coloque <style>.`;
 
     let resultHtml = null;
     let lastError = null;
