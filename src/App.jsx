@@ -1021,10 +1021,9 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === "cadernos" && (
-          <div className="tab-fade" key="cadernos">
-            <MateriaisTab caderno={caderno} setCaderno={setCaderno} persist={persist} C={C} isMobile={isMobile} safeHtml={safeHtml}
-              onGenerateFlashcards={handleGenerateFromCadernoBloco} genLoading={loading} genStatus={status} allMaterias={allMaterias} allSubcatMap={derivedSubcatMap} />
+        {activeTab === "materiais" && (
+          <div className="tab-fade" key="materiais">
+            <MateriaisTab C={C} isMobile={isMobile} />
           </div>
         )}
 

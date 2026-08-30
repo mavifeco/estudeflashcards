@@ -21,7 +21,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
 
   return (
       <nav style={{ display: "flex", borderBottom: `1px solid ${C.border}`, padding: `0 ${isMobile ? "0.3rem" : "1.2rem"}`, background: C.surface, overflowX: "auto" }}>
-        {[["cards", `Cards (${cardsLength})`], ["estudar", "Estudar"], ["Materiais", "Materiais"], ["stats", "Estatísticas"]].map(([key, label]) => (
+        {[["cards", `Cards (${cardsLength})`], ["estudar", "Estudar"], ["materiais", "Materiais"], ["stats", "Estatísticas"]].map(([key, label]) => (
           <button key={key} onClick={() => setActiveTab(key)} aria-selected={activeTab === key} role="tab" style={tabSt(activeTab === key)}>{label}</button>
         ))}
       </nav>
