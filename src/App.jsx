@@ -101,11 +101,6 @@ export default function App() {
   const [dailyGoal, setDailyGoal] = useState(20);
   const [lastFails, setLastFails] = useState([]);
   const [activeTab, setActiveTab] = useState("cards");
-  const [filterMateria, setFilterMateria] = useState("Todas");
-  const [filterSub, setFilterSub] = useState("Todas");
-  const [filterPerf, setFilterPerf] = useState("todas");
-  const [cardPage, setCardPage] = useState(0); // paginação da aba cards (40 por página)
-  const CARDS_PER_PAGE = 40;
   const [showArchive, setShowArchive] = useState(false);
   const [showConta, setShowConta] = useState(false);
   const [editingCard, setEditingCard] = useState(null);
@@ -113,21 +108,6 @@ export default function App() {
   const [studyPerf, setStudyPerf] = useState("todas");
 
   // NOTE: Lei Seca / explain UI removed.
-
-  const ramoOptions = useMemo(() => [
-    "Direito Constitucional",
-    "Direito Penal",
-    "Direito Civil",
-    "Direito Administrativo",
-    "Direito Tributário",
-    "Direito Trabalhista",
-    "Direito Processual Civil",
-    "Direito Processual Penal",
-    "Direito Empresarial",
-    "Direito Ambiental",
-    "Direito Previdenciário",
-    "Direito Internacional",
-  ], []);
 
   // ── Dev-only logs ──
   const [devLogs, setDevLogs] = useState(null);
@@ -191,7 +171,7 @@ export default function App() {
 
   const studyHook = useStudyHook(cards, persist);
   const { studyMateria, setStudyMateria, studySub, setStudySub, studyFilter, setStudyFilter, focusQueue, setFocusQueue, studyPool, studyDue, handleSessionEnd } = studyHook;
-  const [studyCount, setStudyCount] = useState(20);
+
 
   // Cards sinalizados dentro do pool atual de estudo
   const flaggedCnt = useMemo(() => studyPool.filter(c => c.flagged).length, [studyPool]);
@@ -743,43 +723,6 @@ export default function App() {
     persist({ revisoes: nova_lista });
   }, [persist, cards, setFocusQueue]);
 
-  const filteredCards = useMemo(
-    () => cards.filter((c) => {
-      const mM = filterMateria === "Todas" || c.materia === filterMateria;
-      const mS = filterSub === "Todas" || (c.submateria || "") === (filterSub === "Todas" ? "" : filterSub);
-
-      const lastKey = c.reviewHistory?.length
-        ? c.reviewHistory[c.reviewHistory.length - 1].key
-        : null;
-
-      const mR = filterPerf === "todas" ? true
-        : filterPerf === "novo"     ? !c.reviewHistory?.length
-        : filterPerf === "pendente" ? !c.nextReview || c.nextReview <= todayLocal()
-        : lastKey === filterPerf;
-
-      return mM && mS && mR;
-    }),
-    [cards, filterMateria, filterSub, filterPerf]
-  );
-
-  // Reset to page 0 when filters change
-  const prevFilterRef = useRef({ filterMateria, filterSub, filterPerf });
-
-  if (prevFilterRef.current.filterMateria !== filterMateria ||
-      prevFilterRef.current.filterSub !== filterSub ||
-      prevFilterRef.current.filterPerf !== filterPerf) {
-    prevFilterRef.current = { filterMateria, filterSub, filterPerf };
-    if (cardPage !== 0) setCardPage(0);
-  }
-
-  const pagedCards = useMemo(
-    () => filteredCards.slice(0, (cardPage + 1) * CARDS_PER_PAGE),
-    [filteredCards, cardPage]
-  );
-
-  // Colunas fixas: 4 no desktop, 1 no mobile
-  const cols = isMobile ? 1 : 4;
-
   // Estilos que dependem de C e isMobile — memoizados para não criar objetos novos a cada render
 
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
@@ -1067,13 +1010,13 @@ export default function App() {
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            <CardsTab archiveCard={archiveCard} filteredCards={filteredCards} filterMateria={filterMateria} setFilterMateria={setFilterMateria} filterSub={filterSub} setFilterSub={setFilterSub} filterPerf={filterPerf} setFilterPerf={setFilterPerf} pagedCards={pagedCards} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} secLbl={secLbl} textInpSt={textInpSt} handleSaveCard={handleSaveCard} setEditingCard={setEditingCard} editingCard={editingCard} setShowManualCreate={setShowManualCreate} showManualCreate={showManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} cardPage={cardPage} setCardPage={setCardPage} archived={archived} setArchived={setArchived} persist={persist} setCards={setCards} handleSaveToCaderno={handleSaveToCaderno} />
+            <CardsTab archiveCard={archiveCard} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} secLbl={secLbl} textInpSt={textInpSt} handleSaveCard={handleSaveCard} setEditingCard={setEditingCard} editingCard={editingCard} setShowManualCreate={setShowManualCreate} showManualCreate={showManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} archived={archived} setArchived={setArchived} persist={persist} setCards={setCards} handleSaveToCaderno={handleSaveToCaderno} />
           </div>
         )}
 
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
-            <StudyTab cards={cards} studyPool={studyPool} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} studyPerf={studyPerf} setStudyPerf={setStudyPerf} studyCount={studyCount} setStudyCount={setStudyCount} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
+            <StudyTab cards={cards} studyPool={studyPool} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
           </div>
         )}
 

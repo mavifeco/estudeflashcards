@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { memo, useState, useMemo, useRef } from "react";
+import { todayLocal } from "../../utils/appCore.js";
 import Icons from "../Icons.jsx";
 import FlashCard from "../FlashCard.jsx";
 import SmartFilter from "../ui/SmartFilter.jsx";
@@ -20,7 +21,48 @@ const ramoOptions = [
   "Direito Internacional",
 ];
 
-const CardsTab = memo(({ archiveCard, filteredCards, filterMateria, setFilterMateria, filterSub, setFilterSub, filterPerf, setFilterPerf, pagedCards, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, cardPage, setCardPage, archived, setArchived, persist, setCards, handleSaveToCaderno }) => (
+const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, archived, setArchived, persist, setCards, handleSaveToCaderno }) => {
+  const [filterMateria, setFilterMateria] = useState("Todas");
+    const [filterSub, setFilterSub] = useState("Todas");
+    const [filterPerf, setFilterPerf] = useState("todas");
+    const [cardPage, setCardPage] = useState(0); // paginação da aba cards (40 por página)
+    const CARDS_PER_PAGE = 40;
+  
+  const filteredCards = useMemo(
+      () => cards.filter((c) => {
+        const mM = filterMateria === "Todas" || c.materia === filterMateria;
+        const mS = filterSub === "Todas" || (c.submateria || "") === (filterSub === "Todas" ? "" : filterSub);
+  
+        const lastKey = c.reviewHistory?.length
+          ? c.reviewHistory[c.reviewHistory.length - 1].key
+          : null;
+  
+        const mR = filterPerf === "todas" ? true
+          : filterPerf === "novo"     ? !c.reviewHistory?.length
+          : filterPerf === "pendente" ? !c.nextReview || c.nextReview <= todayLocal()
+          : lastKey === filterPerf;
+  
+        return mM && mS && mR;
+      }),
+      [cards, filterMateria, filterSub, filterPerf]
+    );
+  
+    // Reset to page 0 when filters change
+    const prevFilterRef = useRef({ filterMateria, filterSub, filterPerf });
+  
+    if (prevFilterRef.current.filterMateria !== filterMateria ||
+        prevFilterRef.current.filterSub !== filterSub ||
+        prevFilterRef.current.filterPerf !== filterPerf) {
+      prevFilterRef.current = { filterMateria, filterSub, filterPerf };
+      if (cardPage !== 0) setCardPage(0);
+    }
+  
+    const pagedCards = useMemo(
+      () => filteredCards.slice(0, (cardPage + 1) * CARDS_PER_PAGE),
+      [filteredCards, cardPage]
+    );
+  
+  return (
   <>
             {/* ── SEÇÃO SUPERIOR: Geração de Cards ── */}
             <div style={{ marginBottom: "0" }}>
@@ -205,6 +247,7 @@ const CardsTab = memo(({ archiveCard, filteredCards, filterMateria, setFilterMat
               )}
             </div>
   </>
-));
+  );
+});
 
 export default CardsTab;

@@ -1,8 +1,12 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import SmartFilter from "../ui/SmartFilter.jsx";
 import { todayLocal, FILTER_OPTIONS, buildQueue } from "../../utils/appCore.js";
 
-const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, studyPerf, setStudyPerf, studyCount, setStudyCount, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => (
+const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => {
+  
+  const [studyPerf, setStudyPerf] = useState("todas");
+  const [studyCount, setStudyCount] = useState(20);
+  return (
   <>
             {/* ── Seção Estudar Flashcards ── */}
             <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard }}>
@@ -42,7 +46,9 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                   setFocusQueue(toStart);
                 };
 
-                return (
+                const [studyPerf, setStudyPerf] = useState("todas");
+  const [studyCount, setStudyCount] = useState(20);
+  return (
                   <>
                     <div style={{
                       display: "flex",
@@ -100,7 +106,9 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                       {/* Mode tabs */}
                       {MODES.map((m) => {
                         const active = studyFilter === m.key;
-                        return (
+                        const [studyPerf, setStudyPerf] = useState("todas");
+  const [studyCount, setStudyCount] = useState(20);
+  return (
                           <div
                             key={m.key}
                             onClick={() => setStudyFilter(m.key)}
@@ -179,7 +187,9 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
                           <span style={{ fontSize: "0.52rem", letterSpacing: "0.1em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", marginRight: "2px", whiteSpace: "nowrap" }}>Sessão</span>
                           {QTDS.map((q) => {
                             const active = studyCount === q.value;
-                            return (
+                            const [studyPerf, setStudyPerf] = useState("todas");
+  const [studyCount, setStudyCount] = useState(20);
+  return (
                               <button key={String(q.value)} onClick={() => setStudyCount(q.value)}
                                 style={{
                                   fontFamily: "'Georgia', serif",
@@ -235,6 +245,7 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
               })()}
             </div>
   </>
-));
+  );
+});
 
 export default StudyTab;
