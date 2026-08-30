@@ -20,7 +20,7 @@ const ramoOptions = [
   "Direito Internacional",
 ];
 
-const CardsTab = memo(({ filteredCards, filterMateria, setFilterMateria, filterSub, setFilterSub, filterPerf, setFilterPerf, pagedCards, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, cardPage, setCardPage, archived, setArchived, persist, setCards, handleSaveToCaderno }) => (
+const CardsTab = memo(({ archiveCard, filteredCards, filterMateria, setFilterMateria, filterSub, setFilterSub, filterPerf, setFilterPerf, pagedCards, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, secLbl, textInpSt, handleSaveCard, setEditingCard, editingCard, setShowManualCreate, showManualCreate, changeMateria, handleFlag, cardPage, setCardPage, archived, setArchived, persist, setCards, handleSaveToCaderno }) => (
   <>
             {/* ── SEÇÃO SUPERIOR: Geração de Cards ── */}
             <div style={{ marginBottom: "0" }}>
@@ -186,7 +186,7 @@ const CardsTab = memo(({ filteredCards, filterMateria, setFilterMateria, filterS
                 </div>
               ) : (
                 <>
-                  <div className="card-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${cols},1fr)`, gap: "1rem", alignItems: "start" }}>
+                  <div className="card-grid" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(1, 1fr)" : "repeat(4, 1fr)", gap: "1rem", alignItems: "start" }}>
                     {pagedCards.map((card) => (
                       <FlashCard key={card.id} card={card} onArchive={archiveCard} onChangeMateria={changeMateria} onEdit={setEditingCard} onFlag={handleFlag} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
                     ))}

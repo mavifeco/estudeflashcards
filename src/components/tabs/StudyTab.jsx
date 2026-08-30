@@ -1,6 +1,6 @@
 import { memo } from "react";
 import SmartFilter from "../ui/SmartFilter.jsx";
-import { todayLocal } from "../../utils/appCore.js";
+import { todayLocal, FILTER_OPTIONS, buildQueue } from "../../utils/appCore.js";
 
 const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, studyPerf, setStudyPerf, studyCount, setStudyCount, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => (
   <>
