@@ -119,6 +119,55 @@ export const RobotIcon = memo(({ color = "currentColor", size = 18 }) => (
 ));
 
 // Icon map for backward compatibility with existing code
+
+export const ChevronLeftIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="15 18 9 12 15 6"></polyline>
+  </svg>
+));
+
+export const ChevronUpIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </svg>
+));
+
+export const ChevronDownIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="6 9 12 15 18 9"></polyline>
+  </svg>
+));
+
+export const TargetIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>
+  </svg>
+));
+
+export const CheckIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12"></polyline>
+  </svg>
+));
+
+export const ClockIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>
+  </svg>
+));
+
+export const PlayIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+  </svg>
+));
+
+export const BookOpenIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+  </svg>
+));
+
 const Icons = {
   Moon: MoonIcon,
   Sun: SunIcon,
@@ -136,6 +185,15 @@ const Icons = {
   Download: DownloadIcon,
   Upload: UploadIcon,
   Robot: RobotIcon,
+
+  ChevronLeft: ChevronLeftIcon,
+  ChevronUp: ChevronUpIcon,
+  ChevronDown: ChevronDownIcon,
+  Target: TargetIcon,
+  Check: CheckIcon,
+  Clock: ClockIcon,
+  Play: PlayIcon,
+  BookOpen: BookOpenIcon,
 };
 
 export default Icons;

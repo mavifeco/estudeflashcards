@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import SmartFilter from "../ui/SmartFilter.jsx";
+import EditalManager from "../edital/EditalManager.jsx";
 import { todayLocal, FILTER_OPTIONS, buildQueue } from "../../utils/appCore.js";
 
 const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => {
@@ -8,6 +9,9 @@ const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFi
   const [studyCount, setStudyCount] = useState(20);
   return (
   <>
+            {/* Gerenciador de Editais Verticalizados */}
+            <EditalManager C={C} isMobile={isMobile} />
+
             {/* ── Seção Estudar Flashcards ── */}
             <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard }}>
               {/* Section label */}
