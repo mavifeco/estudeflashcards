@@ -143,12 +143,6 @@ export default function EditalView({ edital, onBack, onUpdate, C }) {
     setActiveTimerTopicoId(null);
   };
 
-  const getDifficultyColor = (diff) => {
-    if (diff === "Fácil") return { bg: `${C.green}22`, color: C.green };
-    if (diff === "Difícil") return { bg: `${C.red}22`, color: C.red };
-    return { bg: `${C.gold}22`, color: C.gold }; 
-  };
-
   const ActionButtons = ({ onEdit, onUp, onDown, onAdd }) => (
     <div style={{ display: "flex", gap: "2px", opacity: 0.6 }}>
       {onUp && <button onClick={onUp} style={{ background:"none", border:"none", color: C.textDim, cursor:"pointer" }}><Icons.ChevronUp size={14}/></button>}
@@ -259,7 +253,6 @@ export default function EditalView({ edital, onBack, onUpdate, C }) {
                             {(!disc.topicos || disc.topicos.length === 0) && <p style={{color:C.textDim, fontSize:"0.75rem", padding:"10px 30px"}}>Nenhum tópico.</p>}
                             
                             {disc.topicos?.map((t, topIdx) => {
-                              const diffColors = getDifficultyColor(t.dificuldade);
                               return (
                                 <div key={t.id} style={{ display: "flex", gap: "10px", padding: "10px 1rem 10px 30px", borderBottom: topIdx < disc.topicos.length - 1 ? `1px solid ${C.border}` : "none", alignItems: "center" }}>
                                   
@@ -275,9 +268,6 @@ export default function EditalView({ edital, onBack, onUpdate, C }) {
 
                                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
                                     {t.tempoGasto > 0 && <span style={{ fontSize:"0.6rem", color:C.green, fontWeight:"bold" }}>{t.tempoGasto}m estudados</span>}
-                                    <span style={{ fontSize: "0.6rem", padding: "2px 6px", borderRadius: "12px", background: diffColors.bg, color: diffColors.color, fontWeight: "bold" }}>
-                                      {t.dificuldade || "Média"}
-                                    </span>
                                     <button onClick={() => startTimer(cat.id, disc.id, t)} style={{ background: "transparent", border: `1px solid ${C.gold}`, borderRadius: "12px", cursor: "pointer", padding: "2px 8px", display: "flex", alignItems: "center", gap: "4px", color: C.gold, fontSize: "0.65rem" }} title="Iniciar Pomodoro">
                                       <Icons.Play size={10} /> Pomodoro
                                     </button>
