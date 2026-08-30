@@ -2409,6 +2409,7 @@ export default function App() {
     // Merge: keep existing cards, add or replace by id
     const mergedCards = [...existingCards];
     const existingIds = new Set(mergedCards.map(c => c?.id).filter(Boolean));
+
     for (const nc of newCards) {
       if (nc?.id && existingIds.has(nc.id)) {
         const idx = mergedCards.findIndex(c => c?.id === nc.id);
@@ -2420,6 +2421,7 @@ export default function App() {
 
     const mergedArchived = [...existingArchived];
     const existingArchIds = new Set(mergedArchived.map(c => c?.id).filter(Boolean));
+
     for (const ac of newArchived) {
       if (ac?.id && existingArchIds.has(ac.id)) {
         const idx = mergedArchived.findIndex(c => c?.id === ac.id);
@@ -2430,15 +2432,32 @@ export default function App() {
     }
 
     const sk = data?.stats?.streak || { count: 0, lastDate: null };
-    const dg = data?.stats?.dailyGoal || 20; const lf = data?.stats?.lastFails || [];
+    const dg = data?.stats?.dailyGoal || 20;
+    const lf = data?.stats?.lastFails || [];
     const sabRaw = data?.statsActivityByDay || data?.stats?.statsActivityByDay || data?.stats?.activityByDay || null;
     const sab = sabRaw && typeof sabRaw === "object" && Object.keys(sabRaw).length ? sabRaw : null;
     const slge = data?.statsLastGoalEdit || data?.stats?.statsLastGoalEdit || data?.stats?.lastGoalEdit || null;
-    setCards(mergedCards); setArchived(mergedArchived); setStreak(sk); setDailyGoal(dg); setLastFails(lf);
+
+    setCards(mergedCards);
+    setArchived(mergedArchived);
+    setStreak(sk);
+    setDailyGoal(dg);
+    setLastFails(lf);
     setStatsActivityByDay(sab);
     setStatsLastGoalEdit(slge);
     setRevisoes(Array.isArray(data?.revisoes) ? data.revisoes : []);
-    persist({ cards: mergedCards, archived: mergedArchived, streak: sk, dailyGoal: dg, lastFails: lf, statsActivityByDay: sab, statsLastGoalEdit: slge, revisoes: Array.isArray(data?.revisoes) ? data.revisoes : [] });
+
+    const revisoesData = Array.isArray(data?.revisoes) ? data.revisoes : [];
+    persist({
+      cards: mergedCards,
+      archived: mergedArchived,
+      streak: sk,
+      dailyGoal: dg,
+      lastFails: lf,
+      statsActivityByDay: sab,
+      statsLastGoalEdit: slge,
+      revisoes: revisoesData,
+    });
   }, [persist, setArchived, setCards, cards, archived]);
 
   const handleGenerate = useCallback(async () => {
@@ -2536,7 +2555,10 @@ export default function App() {
   }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards]);
 
   const handleSaveCard = useCallback((updated) => {
-    updateCard(updated); setEditingCard(null); setShowManualCreate(false);
+    updateCard(updated);
+    setEditingCard(null);
+    setShowManualCreate(false);
+
     if (!cards.find((c) => c.id === updated.id)) {
       setStatus({ type: "ok", count: 1, msg: "1 card adicionado à sua coleção" });
       setTimeout(() => setStatus(null), 3000);
@@ -2546,13 +2568,17 @@ export default function App() {
   // ── Caderno: extrair artigo principal de um dispositivo ──
   const extractArticle = useCallback((dispositivo) => {
     if (!dispositivo) return { artigo: "Desconhecido", lei: "" };
+
     // Matches "Art. 155", "Art. 5º", "Art. 121-A" etc.
     const m = dispositivo.match(/Art\.?\s*(\d+[\w\-°º]*)/i);
     const artigo = m ? `Art. ${m[1]}` : dispositivo.slice(0, 40);
+
     // Try to extract the law name after a dash or from common patterns
-    const leiMatch = dispositivo.match(/\b(C[PF]|CC|CDC|CLT|CF|CTN|CPC|CPP|ECA|LCP|LEP|CP|LINDB)\b/i)
-      || dispositivo.match(/Lei\s*(?:n[.ºo°]?\s*)?[\d.]+/i);
+    const leiMatch =
+      dispositivo.match(/\b(C[PF]|CC|CDC|CLT|CF|CTN|CPC|CPP|ECA|LCP|LEP|CP|LINDB)\b/i) ||
+      dispositivo.match(/Lei\s*(?:n[.ºo°]?\s*)?[\d.]+/i);
     const lei = leiMatch ? leiMatch[0] : "";
+
     return { artigo, lei };
   }, []);
 
@@ -2561,6 +2587,7 @@ export default function App() {
     const { artigo, lei } = extractArticle(item.dispositivo);
     const materia = lsRamo.trim() || lsGenMateria.trim() || "Geral";
     const categoria = lsGenSub.trim();
+
     setCadernoSaveModal({
       item: { ...item },
       artigo,
@@ -2575,6 +2602,7 @@ export default function App() {
   const handleConfirmSaveToCaderno = useCallback((data) => {
     const { item, artigo, lei, materia, categoria } = data;
     const dispositivo = item.dispositivo || "";
+
     const normalizedExp = {
       explicacao: item.explicacao || "",
       exemplos: item.exemplos ?? [],
@@ -2585,47 +2613,72 @@ export default function App() {
 
     setCaderno(prev => {
       const updated = JSON.parse(JSON.stringify(prev));
+
       // Find or create the page for this materia
       let page = updated.find(p => p.materia === materia);
       if (!page) {
         page = { id: mkId(), materia, blocos: [], createdAt: new Date().toISOString() };
         updated.push(page);
       }
+
       const normalizedLei = (lei || "").trim();
-      // Find or create the bloco for this article and law. Same artigo in different leis must stay separated.
+
+      // Find or create the bloco for this article and law.
+      // Same artigo in different leis must stay separated.
       let bloco = page.blocos.find(b => b.artigo === artigo && (b.lei?.trim() || "") === normalizedLei);
+
       if (!bloco) {
-        bloco = { id: mkId(), artigo, titulo: "", categoria: categoria?.trim() || "", lei: normalizedLei, explicacoes: [], cardIds: [], anotacao: "", createdAt: new Date().toISOString() };
+        bloco = {
+          id: mkId(),
+          artigo,
+          titulo: "",
+          categoria: categoria?.trim() || "",
+          lei: normalizedLei,
+          explicacoes: [],
+          cardIds: [],
+          anotacao: "",
+          createdAt: new Date().toISOString(),
+        };
         page.blocos.push(bloco);
       } else if (!bloco.categoria && categoria?.trim()) {
         bloco.categoria = categoria.trim();
       }
+
       // Check for duplicate dispositivo
       const existing = bloco.explicacoes.find(e => e.dispositivo === dispositivo);
+
       if (existing) {
         // Open dedup modal instead of saving directly
         setCadernoDedupModal({
-          materia, artigo, dispositivo,
+          materia,
+          artigo,
+          dispositivo,
           resultItemId: item.id,
           existingExp: existing,
           newExp: {
-            id: mkId(), dispositivo,
+            id: mkId(),
+            dispositivo,
             ...normalizedExp,
             savedAt: new Date().toISOString(),
           },
         });
         return prev; // don't update yet
       }
+
       // No duplicate — add new explicacao
       bloco.explicacoes.push({
-        id: mkId(), dispositivo,
+        id: mkId(),
+        dispositivo,
         ...normalizedExp,
         savedAt: new Date().toISOString(),
       });
+
       persist({ caderno: updated });
       return updated;
     });
+
     setCadernoSaveModal(null);
+
     // Remove the saved item from lsResult by stable id
     setLsResult(prev => {
       if (!prev || !Array.isArray(prev)) return prev;
@@ -2637,28 +2690,35 @@ export default function App() {
   // ── Caderno: resolver DEDUP (user picks which explanation to keep) ──
   const handleDedupResolve = useCallback((keepNew) => {
     if (!cadernoDedupModal) return;
+
     const { materia, artigo, existingExp, newExp } = cadernoDedupModal;
+
     setCaderno(prev => {
       const updated = JSON.parse(JSON.stringify(prev));
       const page = updated.find(p => p.materia === materia);
       if (!page) return prev;
+
       const bloco = page.blocos.find(b => b.artigo === artigo);
       if (!bloco) return prev;
+
       if (keepNew) {
         // Replace existing with new
         const idx = bloco.explicacoes.findIndex(e => e.id === existingExp.id);
         if (idx >= 0) bloco.explicacoes[idx] = newExp;
       }
       // If keepNew is false, we just discard the new one (keep existing)
+
       persist({ caderno: updated });
       return updated;
     });
+
     setLsResult(prev => {
       if (!prev || !Array.isArray(prev)) return prev;
       const removeId = cadernoDedupModal.resultItemId || cadernoDedupModal.newExp.id;
       const filtered = prev.filter(r => r.id !== removeId);
       return filtered.length > 0 ? filtered : null;
     });
+
     setCadernoDedupModal(null);
   }, [cadernoDedupModal, persist]);
 
@@ -2849,32 +2909,37 @@ export default function App() {
 
   const handleRateWithStreak = useCallback((cardId, key) => {
     const newCards = handleRate(cardId, key);
-    if (newCards) {
-      const t = todayLocal();
-      const y = yesterdayLocal();
-      const todayCount = newCards.reduce(
-        (s, c) => s + (c.reviewHistory?.filter((r) => r.date === t).length || 0), 0
-      );
-      let newStreak = { ...streak };
 
-      // Zera streak se o último dia registrado não é hoje nem ontem
-      // (significa que passou pelo menos 1 dia sem bater a meta)
-      if (newStreak.lastDate && newStreak.lastDate !== t && newStreak.lastDate !== y) {
-        newStreak = { count: 0, lastDate: newStreak.lastDate };
-      }
+    if (!newCards) return;
 
-      // Incrementa streak apenas quando bate a meta pela primeira vez hoje
-      if (todayCount >= dailyGoal && newStreak.lastDate !== t) {
-        newStreak = { count: newStreak.lastDate === y ? newStreak.count + 1 : 1, lastDate: t };
-      }
+    const t = todayLocal();
+    const y = yesterdayLocal();
 
-      setStreak(newStreak);
-      setStatsActivityByDay((prev) => {
-        const nextActivity = { ...(prev || {}), [t]: (prev?.[t] || 0) + 1 };
-        persist({ cards: newCards, streak: newStreak, statsActivityByDay: nextActivity });
-        return nextActivity;
-      });
+    const todayCount = newCards.reduce(
+      (s, c) => s + (c.reviewHistory?.filter((r) => r.date === t).length || 0),
+      0
+    );
+
+    let newStreak = { ...streak };
+
+    // Zera streak se o último dia registrado não é hoje nem ontem
+    // (significa que passou pelo menos 1 dia sem bater a meta)
+    if (newStreak.lastDate && newStreak.lastDate !== t && newStreak.lastDate !== y) {
+      newStreak = { count: 0, lastDate: newStreak.lastDate };
     }
+
+    // Incrementa streak apenas quando bate a meta pela primeira vez hoje
+    if (todayCount >= dailyGoal && newStreak.lastDate !== t) {
+      newStreak = { count: newStreak.lastDate === y ? newStreak.count + 1 : 1, lastDate: t };
+    }
+
+    setStreak(newStreak);
+
+    setStatsActivityByDay((prev) => {
+      const nextActivity = { ...(prev || {}), [t]: (prev?.[t] || 0) + 1 };
+      persist({ cards: newCards, streak: newStreak, statsActivityByDay: nextActivity });
+      return nextActivity;
+    });
   }, [handleRate, streak, persist, dailyGoal]);
 
   // ==================== ESTATÍSTICAS (controle de meta + reset) ====================
@@ -2883,10 +2948,12 @@ export default function App() {
   const handleDailyGoalChange = useCallback(
     (value) => {
       const t = todayLocal();
+
       if (statsLastGoalEdit === t) {
         alert("Meta diária já foi ajustada hoje. Zere as estatísticas para ajustar novamente.");
         return;
       }
+
       const next = Math.max(1, Math.min(300, parseInt(value, 10) || 20));
       setDailyGoal(next);
       setStatsLastGoalEdit(t);
@@ -2898,6 +2965,7 @@ export default function App() {
   const handleResetStats = useCallback(() => {
     if (!window.confirm("Atenção: isso vai zerar o heatmap, streak, histórico de revisões e taxa de acerto de todos os cards. Os cards em si não serão apagados. Continuar?")) return;
     if (!window.confirm("Confirmar? Esta ação é irreversível.")) return;
+
     // Zera histórico SRS de cada card (mantém frente/verso/matéria)
     const resetCards = cards.map(c => ({
       ...c,
@@ -2907,10 +2975,12 @@ export default function App() {
       nextReview: null,
       easeFactor: 2.5,
     }));
+
     setCards(resetCards);
     setStatsActivityByDay({});
     setStatsLastGoalEdit(null);
     setStreak({ count: 0, lastDate: null });
+
     persist({
       cards: resetCards,
       statsActivityByDay: {},
@@ -2929,11 +2999,13 @@ export default function App() {
   const handleRevisoesChange = useCallback((nova_lista) => {
     // Detecta o sinal especial de sessão SRS emitido pela agenda
     const srsSignal = nova_lista.find(r => r._srsSession);
+
     if (srsSignal) {
       // Remove o sinal temporário e inicia o FocusMode com os cards selecionados
       const listaLimpa = nova_lista.filter(r => !r._srsSession);
       setRevisoes(listaLimpa);
       persist({ revisoes: listaLimpa });
+
       // Monta a fila de foco com os cards do sinal
       const pool = cards.filter(c => srsSignal.cardIds.includes(c.id));
       if (pool.length > 0) {
@@ -2941,6 +3013,7 @@ export default function App() {
       }
       return;
     }
+
     setRevisoes(nova_lista);
     persist({ revisoes: nova_lista });
   }, [persist, cards, setFocusQueue]);
@@ -2949,11 +3022,16 @@ export default function App() {
     () => cards.filter((c) => {
       const mM = filterMateria === "Todas" || c.materia === filterMateria;
       const mS = filterSub === "Todas" || (c.submateria || "") === (filterSub === "Todas" ? "" : filterSub);
-      const lastKey = c.reviewHistory?.length ? c.reviewHistory[c.reviewHistory.length - 1].key : null;
+
+      const lastKey = c.reviewHistory?.length
+        ? c.reviewHistory[c.reviewHistory.length - 1].key
+        : null;
+
       const mR = filterPerf === "todas" ? true
         : filterPerf === "novo"     ? !c.reviewHistory?.length
         : filterPerf === "pendente" ? !c.nextReview || c.nextReview <= todayLocal()
         : lastKey === filterPerf;
+
       return mM && mS && mR;
     }),
     [cards, filterMateria, filterSub, filterPerf]
@@ -2961,6 +3039,7 @@ export default function App() {
 
   // Reset to page 0 when filters change
   const prevFilterRef = useRef({ filterMateria, filterSub, filterPerf });
+
   if (prevFilterRef.current.filterMateria !== filterMateria ||
       prevFilterRef.current.filterSub !== filterSub ||
       prevFilterRef.current.filterPerf !== filterPerf) {
@@ -2978,35 +3057,54 @@ export default function App() {
 
   // Estilos que dependem de C e isMobile — memoizados para não criar objetos novos a cada render
   const tabSt = useCallback((act) => ({
-    background: act ? C.gold + "18" : "none", border: "none",
+    background: act ? C.gold + "18" : "none",
+    border: "none",
     padding: isMobile ? "0.65rem 0.6rem" : "0.72rem 1rem",
     fontSize: isMobile ? "0.65rem" : "0.67rem",
-    letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Inter', sans-serif",
-    cursor: "pointer", color: act ? C.gold : C.textFaint,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    fontFamily: "'Inter', sans-serif",
+    cursor: "pointer",
+    color: act ? C.gold : C.textFaint,
     borderBottom: act ? `2px solid ${C.goldMid}` : "2px solid transparent",
     borderRadius: act ? "8px 8px 0 0" : "0",
-    marginBottom: "-1px", whiteSpace: "nowrap", fontWeight: act ? 600 : 500,
+    marginBottom: "-1px",
+    whiteSpace: "nowrap",
+    fontWeight: act ? 600 : 500,
     transition: "color 0.2s, border-color 0.2s, background 0.2s",
   }), [isMobile, C]);
 
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
 
   const hdrBtnSt = useMemo(() => ({
-    background: "none", border: `1px solid ${C.border}`, color: C.textFaint,
-    padding: "0.32rem 0.5rem", cursor: "pointer", borderRadius: "10px",
-    display: "flex", alignItems: "center", justifyContent: "center",
+    background: "none",
+    border: `1px solid ${C.border}`,
+    color: C.textFaint,
+    padding: "0.32rem 0.5rem",
+    cursor: "pointer",
+    borderRadius: "10px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
     transition: "border-color 0.2s, background 0.2s",
   }), [C]);
 
   const textInpSt = useMemo(() => ({
-    background: C.inputBg, border: `1px solid ${C.border}`, color: C.text,
-    padding: "0 12px", fontSize: "12px", fontFamily: "var(--font-ui)",
-    height: "40px", outline: "none", borderRadius: "8px", boxSizing: "border-box",
+    background: C.inputBg,
+    border: `1px solid ${C.border}`,
+    color: C.text,
+    padding: "0 12px",
+    fontSize: "12px",
+    fontFamily: "var(--font-ui)",
+    height: "40px",
+    outline: "none",
+    borderRadius: "8px",
+    boxSizing: "border-box",
     transition: "border-color 0.15s",
   }), [C]);
 
   const handleInputFocus = useCallback((e) => { e.target.style.borderColor = C.borderStrong; }, [C]);
-  const handleInputBlur  = useCallback((e) => { e.target.style.borderColor = C.border; }, [C]);
+  const handleInputBlur = useCallback((e) => { e.target.style.borderColor = C.border; }, [C]);
   const showConsentBanner = analyticsConsent === "unknown";
 
   const consentBanner = (
