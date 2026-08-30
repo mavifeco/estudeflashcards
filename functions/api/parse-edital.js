@@ -1,7 +1,7 @@
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
 
-const PRIMARY_MODEL = "deepseek/deepseek-chat"; // Using standard chat model as it has high context window and good instruction following
+const PRIMARY_MODEL = "deepseek/deepseek-chat"; 
 const FALLBACK_MODEL = "deepseek-chat";
 
 export async function onRequestPost(context) {
@@ -17,23 +17,40 @@ export async function onRequestPost(context) {
       });
     }
 
-    const systemPrompt = `Você é um especialista em concursos públicos brasileiros. Seu objetivo é analisar o texto bruto extraído de um arquivo PDF de Edital e identificar o "Conteúdo Programático" (Syllabus) das provas objetivas.
-Você deve organizar as matérias e tópicos e retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem explicações adicionais, seguindo EXATAMENTE este formato:
+    const systemPrompt = `Você é um especialista em concursos públicos brasileiros. Seu objetivo é analisar o texto bruto extraído de um arquivo PDF de Edital e extrair o "Conteúdo Programático" (Syllabus) das provas objetivas para TODOS os cargos descritos no edital.
+
+Muitas vezes, um edital possui mais de um cargo (ex: Analista, Técnico). Você deve identificar TODOS eles e separar os conteúdos de forma independente.
+
+A estrutura hierárquica do conteúdo de cada cargo deve ser estritamente:
+CATEGORIA (ex: Conhecimentos Gerais) -> DISCIPLINA (ex: Língua Portuguesa) -> TÓPICO/SUBCATEGORIA (ex: Ortografia oficial).
+
+Você deve retornar EXCLUSIVAMENTE um objeto JSON válido, sem markdown, sem explicações adicionais, seguindo EXATAMENTE este formato:
 {
-  "cargo": "Nome do Cargo Principal (ex: Escrevente Técnico Judiciário)",
   "instituicao": "Nome do Órgão e Banca (ex: TJSP - VUNESP)",
-  "blocos": [
+  "cargos": [
     {
-      "id": "gerar-id-unico-1",
-      "nome": "Nome da Matéria (ex: BLOCO I: Língua Portuguesa)",
-      "topicos": [
+      "id": "gerar-id-cargo-1",
+      "nome": "Nome Completo do Cargo",
+      "categorias": [
         {
-          "id": "gerar-id-unico-2",
-          "numero": "1",
-          "descricao": "Ortografia oficial.",
-          "dificuldade": "Média", 
-          "tempoEstimado": 45,
-          "concluido": false
+          "id": "gerar-id-categoria-1",
+          "nome": "Conhecimentos Gerais (ou Específicos, etc)",
+          "disciplinas": [
+            {
+              "id": "gerar-id-disciplina-1",
+              "nome": "Língua Portuguesa",
+              "topicos": [
+                {
+                  "id": "gerar-id-topico-1",
+                  "nome": "Ortografia oficial.",
+                  "dificuldade": "Média", 
+                  "tempoEstimado": 45,
+                  "concluido": false,
+                  "tempoGasto": 0
+                }
+              ]
+            }
+          ]
         }
       ]
     }
@@ -44,16 +61,13 @@ Regras:
 1. Ignore regras de isenção, salários, cronograma de datas. O foco é APENAS no Conteúdo Programático.
 2. Defina uma "dificuldade" coerente (Fácil, Média, Difícil) para cada tópico.
 3. Defina um "tempoEstimado" em minutos coerente (ex: 30, 45, 60, 90, 120).
-4. Retorne apenas o JSON. Se falhar, retorne um objeto JSON vazio com erro.`;
+4. Retorne apenas o JSON puro, começando com { e terminando com }.`;
 
-    // Truque: limitar o tamanho do texto para as últimas 40.000 caracteres, onde geralmente fica o Anexo de Conteúdo Programático.
-    // Mas para segurança, enviamos até 100k caracteres (cerca de 30k tokens).
     const safeText = text.length > 150000 ? text.slice(-150000) : text;
 
     let resultJson = null;
     let lastError = null;
 
-    // Tenta OpenRouter
     if (env.OPENROUTER_API_KEY) {
       try {
         const orResponse = await fetch(OR_URL, {
@@ -76,7 +90,9 @@ Regras:
 
         const orData = await orResponse.json();
         if (orResponse.ok && orData.choices?.[0]?.message?.content) {
-          resultJson = JSON.parse(orData.choices[0].message.content);
+          const raw = orData.choices[0].message.content;
+          const clean = raw.replace(/^```json/m, '').replace(/```$/m, '').trim();
+          resultJson = JSON.parse(clean);
         } else {
           lastError = orData.error?.message || "Erro no OpenRouter";
         }
@@ -85,7 +101,6 @@ Regras:
       }
     }
 
-    // Fallback DeepSeek
     if (!resultJson && env.DEEPSEEK_API_KEY) {
       try {
         const dsResponse = await fetch(DEEPSEEK_URL, {
@@ -106,7 +121,9 @@ Regras:
 
         const dsData = await dsResponse.json();
         if (dsResponse.ok && dsData.choices?.[0]?.message?.content) {
-          resultJson = JSON.parse(dsData.choices[0].message.content);
+          const raw = dsData.choices[0].message.content;
+          const clean = raw.replace(/^```json/m, '').replace(/```$/m, '').trim();
+          resultJson = JSON.parse(clean);
         } else {
           lastError = dsData.error?.message || "Erro no DeepSeek";
         }

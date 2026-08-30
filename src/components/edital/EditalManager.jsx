@@ -3,9 +3,9 @@ import Icons from "../Icons.jsx";
 import EditalView from "./EditalView.jsx";
 import { mockEdital } from "./mockEdital.js";
 import { extractTextFromPDF } from "../../utils/pdfParser.js";
+import ModalBase from "../ModalBase.jsx";
 
 export default function EditalManager({ C, isMobile }) {
-  // Inicializa a partir do localStorage
   const [editais, setEditais] = useState(() => {
     try {
       const saved = localStorage.getItem("user_editais");
@@ -18,9 +18,9 @@ export default function EditalManager({ C, isMobile }) {
   const [activeEditalId, setActiveEditalId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [pendingCargos, setPendingCargos] = useState(null); // Para modal de seleção de cargos
   const fileInputRef = useRef(null);
 
-  // Salva no localStorage sempre que mudar
   useEffect(() => {
     localStorage.setItem("user_editais", JSON.stringify(editais));
   }, [editais]);
@@ -39,6 +39,16 @@ export default function EditalManager({ C, isMobile }) {
     }
   };
 
+  const saveSelectedCargo = (cargoObj, instituicao) => {
+    const newEdital = {
+      ...cargoObj,
+      instituicao,
+      id: cargoObj.id || `edital-${Date.now()}`
+    };
+    setEditais(prev => [newEdital, ...prev]);
+    setPendingCargos(null);
+  };
+
   const onFileChange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -52,10 +62,7 @@ export default function EditalManager({ C, isMobile }) {
     setError(null);
 
     try {
-      // 1. Extrair texto do PDF no navegador
       const text = await extractTextFromPDF(file);
-      
-      // 2. Enviar para a API fazer o parsing
       const res = await fetch("/api/parse-edital", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -63,18 +70,15 @@ export default function EditalManager({ C, isMobile }) {
       });
 
       const data = await res.json();
-      
-      if (!res.ok) {
-        throw new Error(data.error || "Erro ao processar edital.");
+      if (!res.ok) throw new Error(data.error || "Erro ao processar edital.");
+
+      if (data.cargos && data.cargos.length > 1) {
+        setPendingCargos({ instituicao: data.instituicao, cargos: data.cargos });
+      } else if (data.cargos && data.cargos.length === 1) {
+        saveSelectedCargo(data.cargos[0], data.instituicao);
+      } else {
+        throw new Error("Nenhum cargo encontrado no edital.");
       }
-
-      // Adiciona um ID para o edital recém-criado se a IA não gerou
-      const newEdital = {
-        ...data,
-        id: data.id || `edital-${Date.now()}`
-      };
-
-      setEditais(prev => [newEdital, ...prev]);
     } catch (err) {
       console.error(err);
       setError(err.message || "Erro desconhecido ao processar o arquivo.");
@@ -84,29 +88,20 @@ export default function EditalManager({ C, isMobile }) {
     }
   };
 
-  // Se um edital estiver selecionado, renderiza o View
   if (activeEdital) {
     return <EditalView edital={activeEdital} onBack={() => setActiveEditalId(null)} onUpdate={handleUpdateEdital} C={C} />;
   }
 
-  // Senão, renderiza a lista de Editais (caixas)
   return (
     <div style={{ padding: "1.2rem", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard, display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       
-      {/* HEADER DA LISTA */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px", fontFamily: "'Inter', sans-serif", fontSize: "0.62rem", letterSpacing: "0.12em", color: C.gold, textTransform: "uppercase", fontWeight: 700 }}>
           <span style={{ display: "inline-block", width: "6px", height: "6px", borderTop: `1.5px solid ${C.gold}`, borderRight: `1.5px solid ${C.gold}`, transform: "rotate(45deg)", flexShrink: 0 }} />
           Meus Editais Verticalizados
         </div>
         
-        <input 
-          type="file" 
-          accept="application/pdf" 
-          ref={fileInputRef} 
-          style={{ display: "none" }} 
-          onChange={onFileChange}
-        />
+        <input type="file" accept="application/pdf" ref={fileInputRef} style={{ display: "none" }} onChange={onFileChange} />
         <button 
           onClick={() => fileInputRef.current && fileInputRef.current.click()}
           disabled={loading}
@@ -122,12 +117,24 @@ export default function EditalManager({ C, isMobile }) {
         </div>
       )}
 
-      {/* AVISO / INFO */}
-      <div style={{ background: `${C.border}33`, padding: "1rem", borderRadius: "8px", fontSize: "0.8rem", color: C.textDim, lineHeight: 1.4 }}>
-        Faça o upload do seu edital em PDF e a Inteligência Artificial fará a leitura, separação por blocos e montagem automática do cronograma de estudos. (Até 10 editais).
-      </div>
+      {/* Modal Seleção de Cargos */}
+      {pendingCargos && (
+        <ModalBase title="Selecione o Cargo" labelId="cargo-select" onClose={() => setPendingCargos(null)} C={C}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "1rem" }}>
+            <p style={{ fontSize: "0.85rem", color: C.textDim, margin: "0 0 10px 0" }}>O edital <strong>{pendingCargos.instituicao}</strong> possui múltiplos cargos. Selecione qual deseja salvar:</p>
+            {pendingCargos.cargos.map((cargo, idx) => (
+              <button 
+                key={idx}
+                onClick={() => saveSelectedCargo(cargo, pendingCargos.instituicao)}
+                style={{ padding: "12px", background: C.card, border: `1px solid ${C.border}`, borderRadius: "8px", color: C.text, textAlign: "left", cursor: "pointer", fontSize: "0.9rem", transition: "background 0.2s", ":hover": { background: `${C.gold}22` } }}
+              >
+                {cargo.nome}
+              </button>
+            ))}
+          </div>
+        </ModalBase>
+      )}
 
-      {/* GRID DE CAIXAS (EDITAIS) */}
       {editais.length === 0 ? (
         <div style={{ padding: "2rem", textAlign: "center", color: C.textFaint, fontSize: "0.85rem" }}>
           Você ainda não possui nenhum edital verticalizado. Clique em "Novo Edital" para enviar o PDF.
@@ -135,10 +142,17 @@ export default function EditalManager({ C, isMobile }) {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, 1fr)", gap: "1rem" }}>
           {editais.map((edital) => {
-            // Calcula % rápido para a caixa
-            const total = edital.blocos?.reduce((acc, b) => acc + (b.topicos?.length || 0), 0) || 0;
-            const concluidos = edital.blocos?.reduce((acc, b) => acc + (b.topicos?.filter(t => t.concluido).length || 0), 0) || 0;
+            let total = 0; let concluidos = 0;
+            edital.categorias?.forEach(c => {
+              c.disciplinas?.forEach(d => {
+                d.topicos?.forEach(t => {
+                  total++;
+                  if (t.concluido) concluidos++;
+                });
+              });
+            });
             const pct = total > 0 ? Math.round((concluidos / total) * 100) : 0;
+            const materiasCount = edital.categorias?.reduce((acc, c) => acc + (c.disciplinas?.length || 0), 0) || 0;
 
             return (
               <div 
@@ -149,13 +163,12 @@ export default function EditalManager({ C, isMobile }) {
                 <button 
                   onClick={(e) => handleDeleteEdital(e, edital.id)}
                   style={{ position: "absolute", top: "8px", right: "8px", background: "transparent", border: "none", color: C.textFaint, cursor: "pointer", padding: "4px" }}
-                  title="Excluir"
                 >
                   <Icons.Trash size={14} />
                 </button>
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.5rem", paddingRight: "20px" }}>
-                  <h3 style={{ fontSize: "1rem", fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.2 }}>{edital.cargo}</h3>
+                  <h3 style={{ fontSize: "1rem", fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.2 }}>{edital.cargo || edital.nome}</h3>
                 </div>
                 
                 <span style={{ display: "inline-block", background: `${C.gold}22`, color: C.gold, padding: "2px 6px", borderRadius: "4px", fontSize: "0.6rem", fontWeight: "bold", marginBottom: "0.8rem" }}>
@@ -163,7 +176,7 @@ export default function EditalManager({ C, isMobile }) {
                 </span>
 
                 <div style={{ fontSize: "0.75rem", color: C.textDim, display: "flex", alignItems: "center", gap: "6px", marginBottom: "1rem" }}>
-                  <Icons.BookOpen size={12} /> {edital.blocos?.length || 0} Matérias | {total} Tópicos
+                  <Icons.BookOpen size={12} /> {materiasCount} Matérias | {total} Tópicos
                 </div>
 
                 <div style={{ width: "100%", height: "6px", background: C.border, borderRadius: "3px", overflow: "hidden", marginBottom: "4px" }}>
