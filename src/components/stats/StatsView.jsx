@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, memo } from "react";
 import { todayLocal, RATINGS, mkId } from "../../utils/appCore.js";
 import useStatsHook from "../../hooks/useStats.js";
 
