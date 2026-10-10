@@ -2,6 +2,11 @@
 // Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo, cadernos
 // de Lei Seca, estatísticas e configurações. Gerencia o estado global e os modais.
 
+import { useAppStore } from './store/useAppStore.js';
+import DevLogPanel from './components/ui/DevLogPanel.jsx';
+import CadernoSaveModal from './components/caderno/CadernoSaveModal.jsx';
+import CadernoDedupModal from './components/caderno/CadernoDedupModal.jsx';
+import ArchiveModal from './components/ui/ArchiveModal.jsx';
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo, useLayoutEffect } from "react";
 
 // LoginScreen carregado lazily — só baixado quando o usuário não está autenticado
@@ -72,7 +77,6 @@ import Header from "./components/layout/Header.jsx";
 import NavTabs from "./components/layout/NavTabs.jsx";
 import CardsTab from "./components/tabs/CardsTab.jsx";
 import StudyTab from "./components/tabs/StudyTab.jsx";
-import MateriaisTab from "./components/tabs/MateriaisTab.jsx";
 
 
 
@@ -84,57 +88,22 @@ import MateriaisTab from "./components/tabs/MateriaisTab.jsx";
 
 // ==================== COMPONENTE PRINCIPAL ====================
 export default function App() {
-  const [authToken, setAuthToken] = useState(localStorage.getItem('authToken'));
-  const [user, setUser] = useState(null);
-  // Chave de ativação
-  const [keyType, setKeyType]           = useState(localStorage.getItem('keyType') || null);
-  const [genUsedToday, setGenUsedToday] = useState(0);
-  const [genLimit, setGenLimit]         = useState(null);
-  const [genExpiresAt, setGenExpiresAt]   = useState(localStorage.getItem('genExpiresAt') || null);
-  const [activatedKey, setActivatedKey]   = useState(localStorage.getItem('activatedKey') || null);
-  const [showActivation, setShowActivation] = useState(false);
-  const [featureFlags, setFeatureFlags] = useState({});
-  const [aiEstimate, setAiEstimate] = useState(null);
-  const [aiOpsSummary, setAiOpsSummary] = useState(null);
-  const [analyticsConsent, setAnalyticsConsent] = useState("unknown");
-  const [dark, setDark] = useState('light');
-  const [streak, setStreak] = useState({ count: 0, lastDate: null });
-  const [dailyGoal, setDailyGoal] = useState(20);
-  const [lastFails, setLastFails] = useState([]);
-  const [activeTab, setActiveTab] = useState("cards");
-  const [showArchive, setShowArchive] = useState(false);
-  const [showConta, setShowConta] = useState(false);
-  const [editingCard, setEditingCard] = useState(null);
-  const [showManualCreate, setShowManualCreate] = useState(false);
+  const {
+    authToken, setAuthToken, user, setUser,
+    keyType, setKeyType, genUsedToday, setGenUsedToday, genLimit, setGenLimit, genExpiresAt, setGenExpiresAt,
+    activatedKey, setActivatedKey, showActivation, setShowActivation,
+    featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, aiOpsSummary, setAiOpsSummary,
+    analyticsConsent, setAnalyticsConsent, dark, setDark, streak, setStreak, dailyGoal, setDailyGoal,
+    lastFails, setLastFails, activeTab, setActiveTab, showArchive, setShowArchive, showConta, setShowConta,
+    editingCard, setEditingCard, showManualCreate, setShowManualCreate,
+    devLogs, setDevLogs,
+    statsActivityByDay, setStatsActivityByDay, statsLastGoalEdit, setStatsLastGoalEdit,
+    revisoes, setRevisoes, caderno, setCaderno,
+    cadernoSaveModal, setCadernoSaveModal, cadernoDedupModal, setCadernoDedupModal
+  } = useAppStore();
   const [studyPerf, setStudyPerf] = useState("todas");
-
-  // NOTE: Lei Seca / explain UI removed.
-
-  // ── Dev-only logs ──
-  const [devLogs, setDevLogs] = useState(null);
-  const [showLogsPanel, setShowLogsPanel] = useState(false);
-  const [devLogsExpanded, setDevLogsExpanded] = useState(false);
-  const [devLogsShowAll, setDevLogsShowAll] = useState(false);
-  const [openDevLogMap, setOpenDevLogMap] = useState({});
-
-  const toggleDevLogOpen = useCallback((i) => {
-    setOpenDevLogMap(prev => ({ ...prev, [i]: !prev[i] }));
-  }, []);
-
-  // ── Scroll-to-top ──
   const [scrolled, setScrolled] = useState(false);
 
-  // Registros usados apenas para a seção de estatísticas (heatmap + controle de edição da meta)
-  const [statsActivityByDay, setStatsActivityByDay] = useState(null);
-  const [statsLastGoalEdit, setStatsLastGoalEdit] = useState(null);
-  // Revisões agendadas (manuais + visualização SRS)
-  const [revisoes, setRevisoes] = useState([]);
-  // ── Cadernos (notebook de Lei Seca) ──
-  const [caderno, setCaderno] = useState([]);
-  // Modal para salvar explicação no caderno (edit-before-save)
-  const [cadernoSaveModal, setCadernoSaveModal] = useState(null);
-  // Modal DEDUP: quando existe explicação duplicada
-  const [cadernoDedupModal, setCadernoDedupModal] = useState(null);
 
   const { persist, dataRef } = usePersistHook({}, authToken);
   const cardsHook = useCardsHook([], [], persist);
@@ -892,115 +861,11 @@ export default function App() {
           C={C} />
       )}
 
-      {/* ── Modal: Salvar no Caderno (editar antes de confirmar) ── */}
-      {cadernoSaveModal && (
-        <ModalBase title="Salvar no Caderno" labelId="caderno-save-title" onClose={() => setCadernoSaveModal(null)} C={C} maxWidth="480px"
-          footer={<>
-            <button onClick={() => setCadernoSaveModal(null)} style={{ background: "none", border: `1px solid ${C.border}`, color: C.textDim, padding: "0.6rem 1.2rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", fontWeight: 500, cursor: "pointer", borderRadius: "999px" }}>Cancelar</button>
-            <button
-              onClick={() => {
-                if (!cadernoSaveModal.artigo?.trim()) {
-                  setCadernoSaveModal(prev => ({ ...prev, _artigoError: true }));
-                  return;
-                }
-                handleConfirmSaveToCaderno(cadernoSaveModal);
-              }}
-              style={{ background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, color: "#fff", border: "none", padding: "0.6rem 1.5rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", fontWeight: 600, borderRadius: "999px" }}
-            >
-              📓 Confirmar
-            </button>
-          </>}
-        >
-          <div>
-            <label style={{ ...ST.secLblBase, color: C.textFaint }}>Disciplina</label>
-            <select
-              className="custom-select"
-              value={cadernoSaveModal.materia || ""}
-              onChange={(e) => setCadernoSaveModal(prev => ({ ...prev, materia: e.target.value }))}
-              style={{ background: C.inputBg, borderColor: C.border, color: cadernoSaveModal.materia ? C.text : C.textFaint }}
-            >
-              <option value="">Selecione uma disciplina</option>
-              {allMaterias.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </div>
+      <CadernoSaveModal modalData={cadernoSaveModal} onClose={() => setCadernoSaveModal(null)} onConfirm={handleConfirmSaveToCaderno} allMaterias={allMaterias} derivedSubcatMap={derivedSubcatMap} C={C} />
 
-          <div>
-            <label style={{ ...ST.secLblBase, color: C.textFaint }}>Categoria</label>
-            <input value={cadernoSaveModal.categoria || ""} onChange={(e) => setCadernoSaveModal(prev => ({ ...prev, categoria: e.target.value }))}
-              placeholder="Opcional"
-              list="caderno-save-sub-list"
-              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.5rem 0.75rem", fontSize: "0.84rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "12px", boxSizing: "border-box" }} />
-            <datalist id="caderno-save-sub-list">
-              {(derivedSubcatMap[cadernoSaveModal.materia] || []).map(s => <option key={s} value={s} />)}
-            </datalist>
-          </div>
+      <CadernoDedupModal modalData={cadernoDedupModal} onClose={() => setCadernoDedupModal(null)} onResolve={handleDedupResolve} C={C} />
 
-          <div>
-            <label style={{ ...ST.secLblBase, color: C.textFaint }}>Artigo</label>
-            <input value={cadernoSaveModal.artigo || ""} onChange={(e) => setCadernoSaveModal(prev => ({ ...prev, artigo: e.target.value, _artigoError: false }))}
-              style={{ width: "100%", background: C.inputBg, border: `1px solid ${cadernoSaveModal._artigoError ? C.red : C.border}`, color: C.text, padding: "0.5rem 0.75rem", fontSize: "0.84rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "12px", boxSizing: "border-box" }}
-            />
-            {cadernoSaveModal._artigoError && <div style={{ fontSize: "0.65rem", color: C.red, marginTop: "0.2rem", fontFamily: "'Inter', sans-serif" }}>Artigo é obrigatório</div>}
-          </div>
-
-          <div>
-            <label style={{ ...ST.secLblBase, color: C.textFaint }}>Legislação</label>
-            <input placeholder="Opcional" value={cadernoSaveModal.lei || ""} onChange={(e) => setCadernoSaveModal(prev => ({ ...prev, lei: e.target.value }))}
-              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.5rem 0.75rem", fontSize: "0.84rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "12px", boxSizing: "border-box" }} />
-          </div>
-
-          <div style={{ padding: "0.7rem 0.9rem", background: C.surface, borderRadius: "10px", borderLeft: `3px solid ${C.goldMid}`, fontSize: "0.78rem", lineHeight: 1.7, color: C.textMid, fontFamily: "'Lora', Georgia, serif", fontStyle: "italic" }}
-            dangerouslySetInnerHTML={{ __html: safeHtml(cadernoSaveModal.item?.dispositivo || '') }}
-          />
-        </ModalBase>
-      )}
-
-      {/* ── Modal: DEDUP — explicação duplicada detectada ── */}
-      {cadernoDedupModal && (
-        <ModalBase title="Explicação duplicada" labelId="caderno-dedup-title" onClose={() => setCadernoDedupModal(null)} C={C} maxWidth="560px">
-          <div style={{ fontSize: "0.78rem", color: C.textDim, fontFamily: "'Inter', sans-serif", lineHeight: 1.6, marginBottom: "0.5rem" }}>
-            Já existe uma explicação para <strong style={{ color: C.text }}>{cadernoDedupModal.dispositivo}</strong> no artigo <strong style={{ color: C.text }}>{cadernoDedupModal.artigo}</strong>. Qual deseja manter?
-          </div>
-          <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "1fr 1fr" }}>
-            <div style={{ padding: "0.9rem", background: C.card, border: `1px solid ${C.border}`, borderRadius: "12px", fontSize: "0.78rem", lineHeight: 1.7, color: C.text, maxHeight: "200px", overflowY: "auto" }}>
-              <div style={{ fontSize: "0.5rem", letterSpacing: "0.1em", textTransform: "uppercase", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: "bold", marginBottom: "0.3rem" }}>Existente</div>
-              <div dangerouslySetInnerHTML={{ __html: safeHtml(cadernoDedupModal.existingExp.explicacao || "") }} />
-            </div>
-            <div style={{ padding: "0.9rem", background: C.card, border: `1.5px solid ${C.goldMid}`, borderRadius: "12px", fontSize: "0.78rem", lineHeight: 1.7, color: C.text, maxHeight: "200px", overflowY: "auto" }}>
-              <div style={{ fontSize: "0.5rem", letterSpacing: "0.1em", textTransform: "uppercase", color: C.gold, fontFamily: "'Inter', sans-serif", fontWeight: "bold", marginBottom: "0.3rem" }}>Nova</div>
-              <div dangerouslySetInnerHTML={{ __html: safeHtml(cadernoDedupModal.newExp.explicacao || "") }} />
-            </div>
-          </div>
-          <div style={{ display: "flex", justifyContent: "center", gap: "0.6rem", marginTop: "0.5rem" }}>
-            <button onClick={() => handleDedupResolve(false)} style={{ background: C.surface, border: `1px solid ${C.border}`, color: C.textDim, padding: "0.6rem 1.2rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "999px", fontWeight: 500 }}>Manter existente</button>
-            <button onClick={() => handleDedupResolve(true)} style={{ background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, color: "#fff", border: "none", padding: "0.6rem 1.2rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "999px", fontWeight: 600 }}>Usar nova</button>
-          </div>
-        </ModalBase>
-      )}
-
-      {showArchive && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 500, display: "flex", justifyContent: "flex-end" }} onClick={() => setShowArchive(false)}>
-          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} />
-          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
-            style={{ position: "relative", width: isMobile ? "92vw" : "420px", height: "100vh", background: C.bg, boxShadow: "-8px 0 32px rgba(0,0,0,0.15)", overflowY: "auto", display: "flex", flexDirection: "column" }}>
-            <div style={{ padding: "1.1rem 1.4rem", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", background: C.surface, flexShrink: 0 }}>
-              <div>
-                <div style={{ fontSize: "0.92rem", color: C.text, fontWeight: 600 }}>Arquivo</div>
-                <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.06em", marginTop: "0.1rem" }}>{archived.length} card{archived.length !== 1 ? "s" : ""}</div>
-              </div>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                {archived.length > 0 && <button onClick={clearArchive} style={{ background: "none", border: "1px solid rgba(220,38,38,0.3)", color: C.red, padding: "0.32rem 0.7rem", fontSize: "0.68rem", cursor: "pointer", fontFamily: "'Inter', sans-serif", borderRadius: "999px" }}>Excluir tudo</button>}
-                <button onClick={() => setShowArchive(false)} style={{ background: C.surface, border: `1px solid ${C.border}`, color: C.textFaint, padding: "0.35rem 0.6rem", fontSize: "0.85rem", cursor: "pointer", borderRadius: "10px" }}>✕</button>
-              </div>
-            </div>
-            <div style={{ padding: "1rem", flex: 1 }}>
-              {archived.length === 0
-                ? <div style={{ textAlign: "center", padding: "3rem", color: C.textFaint, fontFamily: "'Inter', sans-serif" }}>Nenhum card arquivado.</div>
-                : archived.map((card) => <ArchivedCard key={card.id} card={card} onRestore={restoreCard} onDelete={deleteArchived} C={C} />)}
-            </div>
-          </div>
-        </div>
-      )}
+      <ArchiveModal C={C} isMobile={isMobile} archived={archived} onClear={clearArchive} onRestore={restoreCard} onDelete={deleteArchived} />
 
       <div style={{ height: "3px", background: `linear-gradient(90deg,${C.gold},${C.goldLight},${C.gold})` }} />
       <Header isMobile={isMobile} C={C} canAccessBeta={canAccessBeta} archived={archived} setShowArchive={setShowArchive} setShowConta={setShowConta} dark={dark} toggleDark={toggleDark} />
@@ -1018,12 +883,6 @@ export default function App() {
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
             <StudyTab cards={cards} studyPool={studyPool} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
-          </div>
-        )}
-
-        {activeTab === "materiais" && (
-          <div className="tab-fade" key="materiais">
-            <MateriaisTab C={C} isMobile={isMobile} />
           </div>
         )}
 
@@ -1067,140 +926,7 @@ export default function App() {
           </button>
         )}
 
-        {/* ── Dev-only combined Log Panel ── */}
-        {keyType === "dev" && (aiOpsSummary || devLogs) && (
-          <>
-            <button
-              onClick={() => setShowLogsPanel(v => !v)}
-              style={{
-                position: "fixed", bottom: "1rem", right: "1rem", zIndex: 900,
-                width: "40px", height: "40px", borderRadius: "50%",
-                background: C.surface, border: `1px solid ${C.border}`,
-                color: C.textDim, cursor: "pointer", fontSize: "1rem",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                boxShadow: "0 2px 10px rgba(0,0,0,0.2)",
-              }}
-              title="Logs de IA e debug (dev only)"
-            >
-              🧾
-            </button>
-            {showLogsPanel && (
-              <div style={{
-                position: "fixed", bottom: devLogsExpanded ? "2rem" : "3.8rem", right: "1rem", zIndex: 900,
-                width: isMobile ? "calc(100vw - 2rem)" : (devLogsExpanded ? "calc(100vw - 4rem)" : "460px"), maxHeight: devLogsExpanded ? "85vh" : "55vh",
-                background: C.card, border: `1px solid ${C.border}`, borderRadius: "14px",
-                boxShadow: "0 6px 24px rgba(0,0,0,0.26)", overflowY: "auto",
-                color: C.text,
-              }}>
-                <div style={{ padding: "0.65rem 0.95rem", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", background: C.surface, borderRadius: "14px 14px 0 0" }}>
-                  <span style={{ fontFamily: "'Inter', sans-serif", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim }}>
-                    Logs unificados
-                  </span>
-                  <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
-                    <button onClick={() => setDevLogsExpanded(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.95rem" }} title="Expandir painel">{devLogsExpanded ? "🗗" : "🗖"}</button>
-                    <button onClick={() => setDevLogsShowAll(v => !v)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Mostrar todos os textos">{devLogsShowAll ? "Ocultar textos" : "Mostrar tudo"}</button>
-                    <button onClick={async () => {
-                      try {
-                        const res = await fetch('/api/metrics/reset', { method: 'POST', credentials: 'include' });
-                        if (!res.ok) throw new Error('reset failed');
-                        const s = await fetch('/api/metrics/summary?windowHours=24', { credentials: 'include' });
-                        if (s.ok) {
-                          const data = await s.json();
-                          setAiOpsSummary(data);
-                        } else {
-                          setAiOpsSummary(null);
-                        }
-                      } catch {
-                        setAiOpsSummary(null);
-                      }
-                    }} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.78rem" }} title="Zerar estatísticas">Zerar</button>
-                    <button onClick={() => setShowLogsPanel(false)} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.85rem" }}>✕</button>
-                  </div>
-                </div>
-
-                {aiOpsSummary && (
-                  <div style={{ padding: "0.8rem 0.95rem", borderBottom: devLogs ? `1px solid ${C.divider}` : "none" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: 700, marginBottom: "0.45rem", color: C.text }}>Saúde IA</div>
-                    <div style={{ fontSize: "0.82rem", color: C.textDim, lineHeight: 1.5 }}>
-                      Generate: p50 {Math.round((aiOpsSummary?.endpoints?.generate?.p50Ms || 0) / 1000)}s · p90 {Math.round((aiOpsSummary?.endpoints?.generate?.p90Ms || 0) / 1000)}s
-                    </div>
-                    <div style={{ fontSize: "0.82rem", color: C.textDim, lineHeight: 1.5, marginTop: "0.3rem" }}>
-                      Explain: p50 {Math.round((aiOpsSummary?.endpoints?.explain?.p50Ms || 0) / 1000)}s · p90 {Math.round((aiOpsSummary?.endpoints?.explain?.p90Ms || 0) / 1000)}s
-                    </div>
-                    <div style={{ marginTop: "0.75rem", fontSize: "0.7rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint }}>Providers</div>
-                    <div style={{ marginTop: "0.5rem", display: "grid", gap: "0.5rem" }}>
-                      {(aiOpsSummary.providers || []).slice(0, 8).map((p) => {
-                        const errPct = p.errorRate == null ? null : Math.round(p.errorRate * 100);
-                        const okColor = errPct == null ? C.textFaint : errPct >= 50 ? C.red : errPct >= 20 ? C.goldMid : C.green;
-                        return (
-                          <div key={p.provider} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", padding: "0.4rem 0", borderBottom: `1px solid ${C.divider}` }}>
-                            <span style={{ fontFamily: "monospace", color: C.text }}>{p.provider}</span>
-                            <span style={{ color: okColor, fontFamily: "'Inter', sans-serif", fontSize: "0.78rem" }}>
-                              {errPct == null ? "n/a" : `${errPct}% erro`} · {p.attempts} tent.
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {Array.isArray(aiOpsSummary.errorBuckets) && aiOpsSummary.errorBuckets.length > 0 && (
-                      <div style={{ marginTop: "0.8rem" }}>
-                        <div style={{ fontSize: "0.7rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint }}>Top erros</div>
-                        <div style={{ marginTop: "0.4rem", display: "grid", gap: "0.35rem" }}>
-                          {aiOpsSummary.errorBuckets.slice(0, 5).map((e) => (
-                            <div key={e.errorCode} style={{ display: "flex", justifyContent: "space-between", color: C.textDim, fontSize: "0.78rem" }}>
-                              <span style={{ fontFamily: "monospace" }}>{e.errorCode}</span>
-                              <span>{e.count}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {devLogs && (
-                  <div style={{ padding: "0.8rem 0.95rem" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: 700, marginBottom: "0.45rem", color: C.text }}>Depuração</div>
-                    <div style={{ fontSize: "0.72rem", color: C.textDim, marginBottom: "0.75rem" }}>
-                      {devLogs.endpoint.toUpperCase()} · {devLogs.logs.length} chamadas{devLogs.elapsed ? ` · ${(devLogs.elapsed / 1000).toFixed(1)}s` : ""}
-                    </div>
-                    {devLogs.logs.map((log, i) => (
-                      <div key={i} style={{ padding: "0.55rem 0", borderBottom: i < devLogs.logs.length - 1 ? `1px solid ${C.divider}` : "none" }}>
-                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
-                          <span style={{ fontSize: "0.78rem", lineHeight: 1 }}>{log.ok ? "✅" : "❌"}</span>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ color: C.text, fontSize: "0.82rem", marginBottom: "0.15rem", display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <div>
-                                <span style={{ color: C.gold, fontWeight: 700 }}>{log.provider}</span>
-                                <span style={{ color: C.textDim }}> · {log.model}</span>
-                                {log.step && <span style={{ color: C.textDim }}> · {log.step}</span>}
-                              </div>
-                              <div>
-                                <button onClick={() => toggleDevLogOpen(i)} style={{ background: 'none', border: 'none', color: C.textFaint, cursor: 'pointer', fontSize: '0.78rem', marginRight: '0.4rem' }}>{openDevLogMap[i] || devLogsShowAll ? 'Ocultar' : 'Ver'}</button>
-                              </div>
-                            </div>
-                            {log.error && <div style={{ color: C.red, fontSize: "0.74rem", marginTop: "0.1rem" }}>{log.error}</div>}
-                            {(devLogsShowAll || openDevLogMap[i]) && (
-                              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.78rem', marginTop: '0.45rem', background: C.surface, padding: '0.6rem', borderRadius: '8px', overflowX: 'auto', maxHeight: devLogsExpanded ? '50vh' : '18vh' }}>
-                                {log.raw || log.text || JSON.stringify(log, null, 2)}
-                              </pre>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {!aiOpsSummary && !devLogs && (
-                  <div style={{ padding: "1rem", color: C.textDim, fontSize: "0.82rem" }}>
-                    Sem registros disponíveis no momento.
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
+        <DevLogPanel C={C} isMobile={isMobile} />
 
         <div style={{ marginTop: "2.5rem", paddingTop: "1rem", borderTop: `1px solid ${C.divider}`, textAlign: "center", fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em" }}>
           criado por: mavifeco@outlook.com
