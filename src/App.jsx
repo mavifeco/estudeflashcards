@@ -1,90 +1,40 @@
 // src/App.jsx
-// Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo, cadernos
-// de Lei Seca, estatísticas e configurações. Gerencia o estado global e os modais.
+// Componente raiz da aplicação. Contém toda a UI pós-login: flashcards, estudo,
+// estatísticas e configurações. Orquestra hooks, dados em nuvem e modais.
 
-import { useAppStore } from './store/useAppStore.js';
-import DevLogPanel from './components/ui/DevLogPanel.jsx';
-import CadernoSaveModal from './components/caderno/CadernoSaveModal.jsx';
-import CadernoDedupModal from './components/caderno/CadernoDedupModal.jsx';
-import ArchiveModal from './components/ui/ArchiveModal.jsx';
-import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo, useLayoutEffect } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from "react";
 
-// LoginScreen carregado lazily — só baixado quando o usuário não está autenticado
-const LoginScreen = lazy(() => import('./LoginScreen'));
-import useWindowWidthHook from './hooks/useWindowWidth';
-import usePersistHook from './hooks/usePersist';
-import useCardsHook from './hooks/useCards';
-import useStatsHook from './hooks/useStats';
-import useStudyHook from './hooks/useStudy';
-import { useGeneration } from './hooks/useGeneration.js';
+import { useAppStore } from "./store/useAppStore.js";
+import useWindowWidthHook from "./hooks/useWindowWidth";
+import usePersistHook from "./hooks/usePersist";
+import useCardsHook from "./hooks/useCards";
+import useStudyHook from "./hooks/useStudy";
+import { useGeneration } from "./hooks/useGeneration.js";
 import {
   SK,
-  RATINGS,
-  FILTER_OPTIONS,
-  FONT_SIZES,
-  CARD_FIXED_H,
-  HDR_H,
-  FTR_H,
   initSrsConfig,
   todayLocal,
   yesterdayLocal,
-  mkId,
-  safeHtml,
-  getNextDays,
   buildQueue,
   mkC,
-  focusFontSize,
-} from './utils/appCore';
+} from "./utils/appCore";
+import { readAnalyticsConsent, persistAnalyticsConsent } from "./utils/analytics.js";
 
-// ==================== CONSTANTES LOCAIS ====================
-// (Constantes de domínio foram movidas para appCore.js e são importadas acima.
-//  Mantemos aqui apenas o que é exclusivo deste arquivo.)
-
-// ==================== ESTILOS ESTÁTICOS COMPARTILHADOS ====================
-// Objetos criados fora do render — sem recriação a cada ciclo, compatíveis com memo().
-
-const ST = {
-  secLblBase: {
-    fontSize: "0.62rem",
-    letterSpacing: "0.06em",
-    textTransform: "uppercase",
-    fontFamily: "var(--font-ui)",
-    fontWeight: 600,
-    display: "block",
-    marginBottom: "0.5rem",
-  },
-};
-
-// ==================== HOOKS PERSONALIZADOS (código morto removido) ====================
-// useStats e useStudy foram removidos deste arquivo — os hooks reais estão em
-// src/hooks/useStats.js e src/hooks/useStudy.js e são importados no topo.
-
-// ==================== COMPONENTES ====================
-
-import Icons from "./components/Icons.jsx";
-import ModalBase from "./components/ModalBase.jsx";
-import FlashCard from "./components/FlashCard.jsx";
-import ArchivedCard from "./components/ArchivedCard.jsx";
 import CardFormModal from "./components/CardFormModal.jsx";
-import { readAnalyticsConsent, persistAnalyticsConsent } from './utils/analytics.js';
 import FocusMode from "./components/study/FocusMode.jsx";
-import SmartFilter from "./components/ui/SmartFilter.jsx";
 import ActivationScreen from "./components/account/ActivationScreen.jsx";
 import ContaModal from "./components/account/ContaModal.jsx";
-import CadernoView from "./components/caderno/CadernoView.jsx";
 import StatsView from "./components/stats/StatsView.jsx";
 import Header from "./components/layout/Header.jsx";
 import NavTabs from "./components/layout/NavTabs.jsx";
 import CardsTab from "./components/tabs/CardsTab.jsx";
 import StudyTab from "./components/tabs/StudyTab.jsx";
+import ArchiveModal from "./components/ui/ArchiveModal.jsx";
+import DevLogPanel from "./components/ui/DevLogPanel.jsx";
 
+// LoginScreen carregado lazily — só baixado quando o usuário não está autenticado
+const LoginScreen = lazy(() => import("./LoginScreen"));
 
-
-
-
-// ==================== CadernoView — Cadernos ====================
-
-// StatsView — heatmap 120d, agenda semanal, stats por matéria reformuladas
 
 // ==================== COMPONENTE PRINCIPAL ====================
 export default function App() {
@@ -92,16 +42,14 @@ export default function App() {
     authToken, setAuthToken, user, setUser,
     keyType, setKeyType, genUsedToday, setGenUsedToday, genLimit, setGenLimit, genExpiresAt, setGenExpiresAt,
     activatedKey, setActivatedKey, showActivation, setShowActivation,
-    featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, aiOpsSummary, setAiOpsSummary,
+    featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, setAiOpsSummary,
     analyticsConsent, setAnalyticsConsent, dark, setDark, streak, setStreak, dailyGoal, setDailyGoal,
-    lastFails, setLastFails, activeTab, setActiveTab, showArchive, setShowArchive, showConta, setShowConta,
+    lastFails, setLastFails, activeTab, setActiveTab, setShowArchive, showConta, setShowConta,
     editingCard, setEditingCard, showManualCreate, setShowManualCreate,
     devLogs, setDevLogs,
     statsActivityByDay, setStatsActivityByDay, statsLastGoalEdit, setStatsLastGoalEdit,
     revisoes, setRevisoes, caderno, setCaderno,
-    cadernoSaveModal, setCadernoSaveModal, cadernoDedupModal, setCadernoDedupModal
   } = useAppStore();
-  const [studyPerf, setStudyPerf] = useState("todas");
   const [scrolled, setScrolled] = useState(false);
 
 
@@ -115,13 +63,6 @@ export default function App() {
     cards.forEach(c => { if (c.materia) seen.add(c.materia); });
     return [...seen].sort((a, b) => a.localeCompare(b, "pt"));
   }, [cards]);
-
-  // allMaterias: matérias de cards + cadernos combinadas
-  const allMaterias = useMemo(() => {
-    const seen = new Set(derivedMaterias);
-    (caderno || []).forEach(p => { if (p.materia) seen.add(p.materia); });
-    return [...seen].sort((a, b) => a.localeCompare(b, "pt"));
-  }, [derivedMaterias, caderno]);
 
   // derivedSubcatMap: usa Set internamente para evitar includes() O(n) dentro do loop
   const derivedSubcatMap = useMemo(() => {
@@ -148,7 +89,12 @@ export default function App() {
 
   const C = useMemo(() => mkC(dark), [dark]);
   const ww = useWindowWidthHook();
-  const isMobile = ww < 580;
+  const isMobile = ww < 768;
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", dark);
+  }, [dark]);
+
   const canAccessBeta = useMemo(() => {
     if (typeof featureFlags.can_access_beta === "boolean") return featureFlags.can_access_beta;
     return keyType === "dev" || keyType === "test";
@@ -156,12 +102,12 @@ export default function App() {
 
   useEffect(() => {
     setAnalyticsConsent(readAnalyticsConsent());
-  }, []);
+  }, [setAnalyticsConsent]);
 
   const setConsent = useCallback((value) => {
     persistAnalyticsConsent(value);
     setAnalyticsConsent(value);
-  }, []);
+  }, [setAnalyticsConsent]);
 
   // Rastreia scroll para exibir botão de volta ao topo
   useEffect(() => {
@@ -170,7 +116,9 @@ export default function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Mantém o dataRef atualizado — inclui TODOS os campos persistidos
+  // Mantém o dataRef atualizado — inclui TODOS os campos persistidos.
+  // `caderno` não tem mais UI, mas segue sendo reenviado intacto: /api/sync substitui o
+  // estado inteiro, então omitir o campo apagaria os cadernos legados do usuário na nuvem.
   useEffect(() => {
     dataRef.current = {
       cards,
@@ -266,7 +214,7 @@ export default function App() {
       } catch (err) { console.error("[loadData]", err); }
     };
     loadData();
-  }, [authToken, setArchived, setCards]);
+  }, [authToken, setArchived, setCaderno, setCards, setDailyGoal, setDark, setGenExpiresAt, setGenLimit, setGenUsedToday, setKeyType, setLastFails, setRevisoes, setShowActivation, setStatsActivityByDay, setStatsLastGoalEdit, setStreak]);
 
   // Busca flags resolvidas por tipo de chave + overrides por usuário.
   useEffect(() => {
@@ -289,7 +237,7 @@ export default function App() {
     };
 
     loadFlags();
-  }, [authToken, keyType]);
+  }, [authToken, keyType, setFeatureFlags]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -311,7 +259,7 @@ export default function App() {
     loadAiEstimate();
     const id = setInterval(loadAiEstimate, 60000);
     return () => clearInterval(id);
-  }, [authToken]);
+  }, [authToken, setAiEstimate]);
 
   useEffect(() => {
     if (!authToken || !canAccessBeta) return;
@@ -333,7 +281,7 @@ export default function App() {
     loadAiOpsSummary();
     const id = setInterval(loadAiOpsSummary, 60000);
     return () => clearInterval(id);
-  }, [authToken, canAccessBeta]);
+  }, [authToken, canAccessBeta, setAiOpsSummary]);
 
   const formatEstimate = useCallback((endpoint) => {
     const est = aiEstimate?.endpoints?.[endpoint];
@@ -344,13 +292,12 @@ export default function App() {
   }, [aiEstimate]);
 
   const generateEstimate = formatEstimate("generate");
-  const explainEstimate = formatEstimate("explain");
 
   const toggleDark = useCallback(() => {
     const next = dark === 'light' ? 'dark' : dark === 'dark' ? 'amoled' : 'light';
     setDark(next);
     persist({ dark: next });
-  }, [dark, persist]);
+  }, [dark, persist, setDark]);
 
   const handleImport = useCallback((data) => {
     const newCards = Array.isArray(data?.cards) ? data.cards : [];
@@ -410,9 +357,16 @@ export default function App() {
       statsLastGoalEdit: slge,
       revisoes: revisoesData,
     });
-  }, [persist, setArchived, setCards, cards, archived]);
+  }, [cards, archived, setCards, setArchived, setStreak, setDailyGoal, setLastFails, setStatsActivityByDay, setStatsLastGoalEdit, setRevisoes, persist]);
 
-
+  // ── Geração de flashcards por IA ──
+  const {
+    input, setInput,
+    genMateria, setGenMateria,
+    genSubmateria, setGenSubmateria,
+    loading, status, setStatus,
+    handleGenerate,
+  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
 
   const handleSaveCard = useCallback((updated) => {
     updateCard(updated);
@@ -423,164 +377,7 @@ export default function App() {
       setStatus({ type: "ok", count: 1, msg: "1 card adicionado à sua coleção" });
       setTimeout(() => setStatus(null), 3000);
     }
-  }, [updateCard, cards]);
-
-  // ── Caderno: extrair artigo principal de um dispositivo ──
-  const extractArticle = useCallback((dispositivo) => {
-    if (!dispositivo) return { artigo: "Desconhecido", lei: "" };
-
-    // Matches "Art. 155", "Art. 5º", "Art. 121-A" etc.
-    const m = dispositivo.match(/Art\.?\s*(\d+[\w\-°º]*)/i);
-    const artigo = m ? `Art. ${m[1]}` : dispositivo.slice(0, 40);
-
-    // Try to extract the law name after a dash or from common patterns
-    const leiMatch =
-      dispositivo.match(/\b(C[PF]|CC|CDC|CLT|CF|CTN|CPC|CPP|ECA|LCP|LEP|CP|LINDB)\b/i) ||
-      dispositivo.match(/Lei\s*(?:n[.ºo°]?\s*)?[\d.]+/i);
-    const lei = leiMatch ? leiMatch[0] : "";
-
-    return { artigo, lei };
-  }, []);
-
-  // ── Caderno: salvar explicação — abre modal para editar antes de confirmar ──
-  const {
-    input, setInput,
-    genMateria, setGenMateria,
-    genSubmateria, setGenSubmateria,
-    loading, status, setStatus,
-    handleGenerate,
-    handleGenerateFromCadernoBloco
-  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
-
-  const handleSaveToCaderno = useCallback((item, idx) => {
-    const { artigo, lei } = extractArticle(item.dispositivo);
-    const materia = (genMateria || "").trim() || "Geral";
-    const categoria = (genSubmateria || "").trim();
-
-    setCadernoSaveModal({
-      item: { ...item },
-      artigo,
-      lei,
-      materia,
-      categoria,
-      idx,
-    });
-  }, [extractArticle, genMateria, genSubmateria]);
-
-  // ── Caderno: confirmar salvar (chamado do modal) ──
-  const handleConfirmSaveToCaderno = useCallback((data) => {
-    const { item, artigo, lei, materia, categoria } = data;
-    const dispositivo = item.dispositivo || "";
-
-    const normalizedExp = {
-      explicacao: item.explicacao || "",
-      exemplos: item.exemplos ?? [],
-      jurisprudencia: item.jurisprudencia ?? item.jurisprudencias ?? "",
-      pena: item.pena ?? null,
-      fundamentacao: item.fundamentacao ?? "",
-    };
-
-    setCaderno(prev => {
-      const updated = JSON.parse(JSON.stringify(prev));
-
-      // Find or create the page for this materia
-      let page = updated.find(p => p.materia === materia);
-      if (!page) {
-        page = { id: mkId(), materia, blocos: [], createdAt: new Date().toISOString() };
-        updated.push(page);
-      }
-
-      const normalizedLei = (lei || "").trim();
-
-      // Find or create the bloco for this article and law.
-      // Same artigo in different leis must stay separated.
-      let bloco = page.blocos.find(b => b.artigo === artigo && (b.lei?.trim() || "") === normalizedLei);
-
-      if (!bloco) {
-        bloco = {
-          id: mkId(),
-          artigo,
-          titulo: "",
-          categoria: categoria?.trim() || "",
-          lei: normalizedLei,
-          explicacoes: [],
-          cardIds: [],
-          anotacao: "",
-          createdAt: new Date().toISOString(),
-        };
-        page.blocos.push(bloco);
-      } else if (!bloco.categoria && categoria?.trim()) {
-        bloco.categoria = categoria.trim();
-      }
-
-      // Check for duplicate dispositivo
-      const existing = bloco.explicacoes.find(e => e.dispositivo === dispositivo);
-
-      if (existing) {
-        // Open dedup modal instead of saving directly
-        setCadernoDedupModal({
-          materia,
-          artigo,
-          dispositivo,
-          resultItemId: item.id,
-          existingExp: existing,
-          newExp: {
-            id: mkId(),
-            dispositivo,
-            ...normalizedExp,
-            savedAt: new Date().toISOString(),
-          },
-        });
-        return prev; // don't update yet
-      }
-
-      // No duplicate — add new explicacao
-      bloco.explicacoes.push({
-        id: mkId(),
-        dispositivo,
-        ...normalizedExp,
-        savedAt: new Date().toISOString(),
-      });
-
-      persist({ caderno: updated });
-      return updated;
-    });
-
-    setCadernoSaveModal(null);
-  }, [persist]);
-
-  // ── Caderno: resolver DEDUP (user picks which explanation to keep) ──
-  const handleDedupResolve = useCallback((keepNew) => {
-    if (!cadernoDedupModal) return;
-
-    const { materia, artigo, existingExp, newExp } = cadernoDedupModal;
-
-    setCaderno(prev => {
-      const updated = JSON.parse(JSON.stringify(prev));
-      const page = updated.find(p => p.materia === materia);
-      if (!page) return prev;
-
-      const bloco = page.blocos.find(b => b.artigo === artigo);
-      if (!bloco) return prev;
-
-      if (keepNew) {
-        // Replace existing with new
-        const idx = bloco.explicacoes.findIndex(e => e.id === existingExp.id);
-        if (idx >= 0) bloco.explicacoes[idx] = newExp;
-      }
-      // If keepNew is false, we just discard the new one (keep existing)
-
-      persist({ caderno: updated });
-      return updated;
-    });
-
-    setCadernoDedupModal(null);
-  }, [cadernoDedupModal, persist]);
-
-  // Lei Seca explain feature removed.
-
-  // ── Caderno: gerar flashcards a partir de artigo salvo ────────────────────
-
+  }, [updateCard, cards, setEditingCard, setShowManualCreate, setStatus]);
 
   const handleRateWithStreak = useCallback((cardId, key) => {
     const newCards = handleRate(cardId, key);
@@ -615,7 +412,7 @@ export default function App() {
       persist({ cards: newCards, streak: newStreak, statsActivityByDay: nextActivity });
       return nextActivity;
     });
-  }, [handleRate, streak, persist, dailyGoal]);
+  }, [handleRate, streak, dailyGoal, setStreak, setStatsActivityByDay, persist]);
 
   // ==================== ESTATÍSTICAS (controle de meta + reset) ====================
   const canEditDailyGoalToday = statsLastGoalEdit !== todayLocal();
@@ -634,7 +431,7 @@ export default function App() {
       setStatsLastGoalEdit(t);
       persist({ dailyGoal: next, statsLastGoalEdit: t });
     },
-    [statsLastGoalEdit, persist]
+    [statsLastGoalEdit, setDailyGoal, setStatsLastGoalEdit, persist]
   );
 
   const handleResetStats = useCallback(() => {
@@ -662,7 +459,7 @@ export default function App() {
       statsLastGoalEdit: null,
       streak: { count: 0, lastDate: null },
     });
-  }, [persist, cards, setCards]);
+  }, [cards, setCards, setStatsActivityByDay, setStatsLastGoalEdit, setStreak, persist]);
 
   // Toggle de sinalização — persiste flag: true/false no card
   const handleFlag = useCallback((cardId) => {
@@ -691,11 +488,8 @@ export default function App() {
 
     setRevisoes(nova_lista);
     persist({ revisoes: nova_lista });
-  }, [persist, cards, setFocusQueue]);
+  }, [setRevisoes, persist, cards, setFocusQueue]);
 
-  // Estilos que dependem de C e isMobile — memoizados para não criar objetos novos a cada render
-
-  const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
 
 
   const textInpSt = useMemo(() => ({
@@ -845,7 +639,6 @@ export default function App() {
       {focusQueue && (
         <FocusMode queue={focusQueue} onClose={() => setFocusQueue(null)} onRate={handleRateWithStreak} onSessionEnd={handleSessionEnd} onFlag={handleFlag} cards={cards} C={C} dark={dark} isMobile={isMobile} />
       )}
-      {/* ALTERAÇÃO 9: passa allMaterias e allSubcatMap para os modais */}
       {editingCard && (
         <CardFormModal card={editingCard} onSave={handleSaveCard} onClose={() => setEditingCard(null)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
       )}
@@ -861,10 +654,6 @@ export default function App() {
           C={C} />
       )}
 
-      <CadernoSaveModal modalData={cadernoSaveModal} onClose={() => setCadernoSaveModal(null)} onConfirm={handleConfirmSaveToCaderno} allMaterias={allMaterias} derivedSubcatMap={derivedSubcatMap} C={C} />
-
-      <CadernoDedupModal modalData={cadernoDedupModal} onClose={() => setCadernoDedupModal(null)} onResolve={handleDedupResolve} C={C} />
-
       <ArchiveModal C={C} isMobile={isMobile} archived={archived} onClear={clearArchive} onRestore={restoreCard} onDelete={deleteArchived} />
 
       <div style={{ height: "3px", background: `linear-gradient(90deg,${C.gold},${C.goldLight},${C.gold})` }} />
@@ -872,22 +661,30 @@ export default function App() {
 
       <NavTabs activeTab={activeTab} setActiveTab={setActiveTab} cardsLength={cards.length} isMobile={isMobile} C={C} />
 
-      <main style={{ padding: isMobile ? "1rem" : "1.4rem", maxWidth: "1400px", margin: "0 auto" }}>
+      <main style={{
+        padding: isMobile
+          ? "1.25rem clamp(1rem, 4vw, 2.5rem) calc(84px + env(safe-area-inset-bottom, 16px))"
+          : "1.6rem clamp(1rem, 4vw, 2.5rem) 2.5rem",
+        maxWidth: "1200px",
+        margin: "0 auto",
+        width: "100%",
+        boxSizing: "border-box",
+      }}>
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            <CardsTab archiveCard={archiveCard} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} secLbl={secLbl} textInpSt={textInpSt} handleSaveCard={handleSaveCard} setEditingCard={setEditingCard} editingCard={editingCard} setShowManualCreate={setShowManualCreate} showManualCreate={showManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} archived={archived} setArchived={setArchived} persist={persist} setCards={setCards} handleSaveToCaderno={handleSaveToCaderno} />
+            <CardsTab archiveCard={archiveCard} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
           </div>
         )}
 
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
-            <StudyTab cards={cards} studyPool={studyPool} studyDue={studyDue} statsActivityByDay={statsActivityByDay} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} setStreak={setStreak} flaggedCnt={flaggedCnt} />
+            <StudyTab studyPool={studyPool} studyDue={studyDue} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} flaggedCnt={flaggedCnt} />
           </div>
         )}
 
         {activeTab === "stats" && (
-          <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "#8a7455", fontFamily: "'Inter', sans-serif", fontSize: "0.8rem" }}>Carregando estatísticas...</div>}>
+          <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: C.goldMid, fontFamily: "'Inter', sans-serif", fontSize: "0.85rem" }}>Carregando estatísticas...</div>}>
           <div className="tab-fade" key="stats">
             <StatsView
               cards={cards} streak={streak} dailyGoal={dailyGoal}
@@ -909,18 +706,31 @@ export default function App() {
         {scrolled && activeTab === "cards" && (
           <button
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            aria-label="Voltar ao topo da página"
+            title="Voltar ao topo"
             style={{
               position: "fixed",
-              bottom: canAccessBeta && devLogs ? "4.5rem" : "1rem",
-              right: "1rem",
+              bottom: isMobile
+                ? "calc(74px + env(safe-area-inset-bottom, 12px))"
+                : (canAccessBeta && devLogs ? "4.5rem" : "1.5rem"),
+              right: isMobile ? "1rem" : "1.5rem",
               zIndex: 900,
-              width: "36px", height: "36px", borderRadius: "50%",
-              background: C.surface, border: `1px solid ${C.border}`,
-              color: C.textDim, cursor: "pointer", fontSize: "1rem",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
+              width: "44px",
+              height: "44px",
+              minWidth: "44px",
+              minHeight: "44px",
+              borderRadius: "50%",
+              background: C.surface,
+              border: `1px solid ${C.border}`,
+              color: C.textDim,
+              cursor: "pointer",
+              fontSize: "1.1rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 4px 14px rgba(0, 0, 0, 0.16)",
+              transition: "transform 0.18s, background 0.18s",
             }}
-            title="Voltar ao topo"
           >
             ↑
           </button>
@@ -928,9 +738,19 @@ export default function App() {
 
         <DevLogPanel C={C} isMobile={isMobile} />
 
-        <div style={{ marginTop: "2.5rem", paddingTop: "1rem", borderTop: `1px solid ${C.divider}`, textAlign: "center", fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em" }}>
-          criado por: mavifeco@outlook.com
-        </div>
+        <footer style={{
+          marginTop: "3rem",
+          paddingTop: "1.25rem",
+          borderTop: `1px solid ${C.divider}`,
+          textAlign: "center",
+          fontSize: "0.75rem",
+          color: C.textDim,
+          fontFamily: "'Inter', sans-serif",
+          letterSpacing: "0.02em",
+          lineHeight: 1.6,
+        }}>
+          Criado por: <a href="mailto:mavifeco@outlook.com" style={{ color: C.goldMid, textDecoration: "none", fontWeight: 500, transition: "color 0.15s" }}>mavifeco@outlook.com</a>
+        </footer>
       </main>
       {showConsentBanner && consentBanner}
     </div>

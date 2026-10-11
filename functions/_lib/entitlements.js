@@ -1,39 +1,31 @@
 // Sistema de permissões e limites de uso por plano (free/paid/test/dev)
-// - Centraliza regras de permissões (generate/explain/beta/priority)
+// - Centraliza regras de permissões (generate/beta/priority)
 // - Resolve entitlements usando activation keys e overrides manuais
 // - Exporta: resolveUserEntitlements, setEntitlementOverride, removeEntitlementOverride, isEntitlementsShadowMode
 const ENTITLEMENTS_BY_PLAN = {
   free: {
     can_access_generate: true,
-    can_access_explain: false,
     can_access_beta: false,
     can_access_priority_models: false,
     generate_daily_limit: 3,
-    explain_daily_limit: 0,
   },
   paid: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: false,
     can_access_priority_models: true,
     generate_daily_limit: 30,
-    explain_daily_limit: 1,
   },
   test: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: true,
     can_access_priority_models: true,
     generate_daily_limit: 50,
-    explain_daily_limit: 3,
   },
   dev: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: true,
     can_access_priority_models: true,
     generate_daily_limit: null,
-    explain_daily_limit: null,
   },
 };
 

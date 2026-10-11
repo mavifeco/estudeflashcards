@@ -1,8 +1,0 @@
- # src/.gitignore
- # Regras de ignore específicas para a pasta `src` (artefatos de desenvolvimento/local)
- # Mantido aqui para evitar commitar dependências e builds locais quando esta pasta
- # for usada como sub-pacote durante desenvolvimento.
-
-node_modules
-.env
-dist

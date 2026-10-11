@@ -7,33 +7,32 @@ Plataforma de estudo jurídico com IA para transformar leitura passiva em revis�
 
 ## Proposta de Valor
 
-O EstudeFlashcards une três motores em um único fluxo:
+O EstudeFlashcards une IA e ciência cognitiva em um fluxo direto de estudo:
 
-- Gerador de flashcards com IA: converte textos, lei seca e comentários em perguntas de alto valor de memorização.
-- Modo de estudo com repetição espaçada (SRS): mostra o card certo na hora certa para reduzir esquecimento.
-- Caderno de Lei Seca com explicações estruturadas: organiza dispositivos por artigo e permite gerar novos flashcards a partir da explicação.
+- Gerador de flashcards com IA: converte textos e conteúdos em perguntas e respostas de alto valor de memorização.
+- Modo de estudo com repetição espaçada (SRS): calcula o momento ideal para revisar cada card e maximizar a retenção.
+- Gestão completa de cards: organize por matéria e submateria, sinalize cards difíceis e acompanhe estatísticas de aprendizado.
 
 Resultado prático: menos tempo organizando material e mais tempo estudando com método.
 
 ## Como o Sistema Funciona
 
 ### 1. Entrada
-O usuário cola conteúdo jurídico, define disciplina/categoria e escolhe entre gerar cards ou explicar lei seca.
+O usuário cola o conteúdo de estudo, define disciplina/categoria e aciona a geração.
 
 ### 2. Processamento com IA
-A API interpreta o conteúdo e retorna estrutura de estudo pronta:
+A API interpreta o conteúdo e retorna flashcards objetivos com:
 
-- cards (frente, verso e fundamentação)
-- explicações didáticas por dispositivo
-- exemplos práticos
-- jurisprudência quando aplicável
+- frente (pergunta ou lacuna clara)
+- verso (resposta direta e explicativa)
+- fundamentação / dispositivo legal quando aplicável
 
 ### 3. Organização
-Os dados ficam em três espaços de trabalho:
+Os dados ficam organizados em abas dedicadas:
 
-- Cards: banco principal de revisão
-- Estudar: sessão com filtros e controle de volume
-- Cadernos: material consolidado por artigo para revisão temática
+- Cards: banco principal com busca, filtros por matéria e paginação rápida
+- Estudar: sessão imersiva (Modo Foco) guiada pelo algoritmo SRS
+- Estatísticas: acompanhamento de metas diárias, streak e retenção
 
 ### 4. Retenção
 No modo estudo, cada resposta atualiza o intervalo de revisão. O algoritmo prioriza o que está vencido e reduz revisões desnecessárias.
@@ -95,7 +94,7 @@ O pipeline multi-IA foi reforçado para reduzir falhas sem perder redundância:
 - disciplina/tipo de direito informado pelo usuário (sem classificação automática por IA)
 - orquestração de fallback com múltiplos provedores e priorização de estabilidade
 - monitoramento operacional por endpoint e por provider
-- estimativa de tempo exibida para geração de cards e explicações
+- estimativa de tempo exibida para geração de cards
 
 Isso melhora previsibilidade para o usuário e reduz impacto de instabilidade em provedores gratuitos.
 

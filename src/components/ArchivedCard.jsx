@@ -3,7 +3,6 @@
 
 import { memo, useMemo } from "react";
 import { safeHtml } from "../utils/appCore";
-import Icons from "./Icons.jsx";
 
 export const ArchivedCard = memo(({ card, onRestore, onDelete, C }) => {
   const fHtml = useMemo(() => safeHtml(card.front, false), [card.front]);

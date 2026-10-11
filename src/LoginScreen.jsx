@@ -4,6 +4,7 @@
 
 import { useGoogleLogin } from '@react-oauth/google'
 import { memo, useEffect, useRef, useState } from 'react'
+import BalancaIcon from './components/ui/BalancaIcon.jsx'
 
 /* Color palette (light) */
 const C = {
@@ -14,21 +15,6 @@ const C = {
   green: '#16a34a', red: '#dc2626',
   cream2: '#f5f0e4',
 }
-
-const BalancaIcon = ({ size = 40, color = C.goldMid }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
-    <rect x="22" y="56" width="20" height="4" rx="2" fill={color} />
-    <rect x="30" y="18" width="4" height="40" rx="2" fill={color} />
-    <circle cx="32" cy="16" r="4" fill={color} />
-    <rect x="6" y="14" width="52" height="4" rx="2" fill={color} />
-    <line x1="12" y1="18" x2="8"  y2="32" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>
-    <line x1="12" y1="18" x2="16" y2="32" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>
-    <path d="M4 32 Q12 42 20 32" stroke={color} strokeWidth="2.5" fill={color} fillOpacity=".15" strokeLinecap="round"/>
-    <line x1="52" y1="18" x2="48" y2="32" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>
-    <line x1="52" y1="18" x2="56" y2="32" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>
-    <path d="M44 32 Q52 42 60 32" stroke={color} strokeWidth="2.5" fill={color} fillOpacity=".15" strokeLinecap="round"/>
-  </svg>
-)
 
 const FloatingCard = ({ front, back, delay = 0 }) => {
   const [flipped, setFlipped] = useState(false)
@@ -182,7 +168,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
             </h1>
 
             <p style={{ fontSize: 'clamp(14px,1.1vw,16px)', lineHeight: 1.8, color: C.textDim, fontFamily: "'Lora', Georgia, serif", marginBottom: '24px', animation: 'fadeUp 0.6s ease 0.2s both' }}>
-              Flashcards gerados por IA, repetição espaçada e explicações detalhadas de Lei Seca — tudo o que você precisa para estudar de forma mais inteligente.
+              Flashcards gerados por IA com repetição espaçada — tudo o que você precisa para memorizar e dominar os conteúdos com alta retenção.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start', animation: 'fadeUp 0.6s ease 0.3s both' }}>
@@ -223,15 +209,15 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
       <section style={{ padding: '0 clamp(16px,5vw,72px) clamp(48px,8vh,80px)', maxWidth: '1100px', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 'clamp(22px,3vw,32px)', fontWeight: 600, color: C.text, marginBottom: '8px' }}>Como funciona</h2>
-          <p style={{ fontSize: '14px', color: C.textDim, fontFamily: "'Lora', Georgia, serif" }}>Ferramentas pensadas para quem estuda Direito</p>
+          <p style={{ fontSize: '14px', color: C.textDim, fontFamily: "'Lora', Georgia, serif" }}>Ferramentas pensadas para quem estuda com foco e constância</p>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
           {[
-            { icon: '⚡', title: 'Flashcards com IA', desc: 'Cole qualquer conteúdo jurídico e a IA gera flashcards prontos para revisão.' },
-            { icon: '📖', title: 'Lei Seca Explicada', desc: 'Explicações detalhadas de artigos, incisos e parágrafos com exemplos práticos.' },
-            { icon: '🔁', title: 'Repetição Espaçada', desc: 'Algoritmo SRS que agenda revisões no momento ideal para fixar o conteúdo.' },
-            { icon: '📓', title: 'Caderno de Artigos', desc: 'Salve e organize artigos por disciplina e categoria, tudo em um só lugar.' },
+            { icon: '⚡', title: 'Flashcards com IA', desc: 'Cole qualquer texto ou conteúdo e a IA gera flashcards objetivos prontos para estudo.' },
+            { icon: '🔁', title: 'Repetição Espaçada', desc: 'Algoritmo SRS que agenda revisões no momento ideal para fixar o conteúdo na memória.' },
+            { icon: '📊', title: 'Métricas e Retenção', desc: 'Acompanhe seu streak diário, taxa de retenção e agenda de revisões por disciplina.' },
+            { icon: '🎯', title: 'Modo Foco', desc: 'Sessões de estudo imersivas com atalhos de teclado e histórico de desempenho.' },
           ].map((f, i) => (
             <div key={i} className="feature-card" style={{ animation: `fadeUp 0.5s ease ${0.1 * i}s both` }}>
               <div style={{ fontSize: '28px', marginBottom: '12px' }}>{f.icon}</div>

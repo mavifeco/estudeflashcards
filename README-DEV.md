@@ -72,7 +72,6 @@ Arquivos:
 3. functions/api/activate.js
 4. functions/api/auth/login.js
 5. functions/api/generate.js
-6. functions/api/explain.js
 
 Como validar:
 1. Fazer request para qualquer endpoint.
@@ -225,7 +224,6 @@ Objetivo:
 Arquivos:
 1. functions/_lib/rate-limit.js
 2. functions/api/generate.js
-3. functions/api/explain.js
 
 Comportamento:
 1. Chave de controle por endpoint + usuario + IP em janelas de tempo.
@@ -239,7 +237,7 @@ Tabela criada automaticamente:
 ### 4.9 Painel de metricas operacionais de IA
 
 Objetivo:
-1. Medir latencia real de generate/explain para operacao comercial.
+1. Medir latencia real de generate para operacao comercial.
 2. Expor estimativa de tempo para o usuario no frontend.
 3. Expor painel tecnico de saude por provider para administracao.
 
@@ -258,7 +256,7 @@ Implementado:
 5. Endpoint autenticado de resumo operacional: GET /api/metrics/summary.
 6. Endpoint admin operacional: GET /api/metrics/ai (x-admin-secret).
 7. Painel visual no frontend (beta/dev) com latencia, saude por provider e buckets de erro.
-6. Exibicao no frontend de tempo estimado para gerar e explicar.
+8. Exibicao no frontend de tempo estimado para gerar flashcards.
 
 Tabela criada automaticamente:
 1. ai_request_metrics
@@ -267,19 +265,15 @@ Tabela criada automaticamente:
 
 Objetivo:
 1. Reduzir erros sem abrir mao de multi-IA com backups.
-2. Remover classificacao automatica de ramo por IA.
-3. Priorizar providers mais estaveis para operacao comercial.
+2. Priorizar providers mais estaveis para operacao comercial de flashcards.
 
 Arquivos:
-1. functions/api/explain.js
-2. src/App.jsx
+1. functions/api/generate.js
 
 Implementado:
-1. Disciplina/tipo de direito agora e obrigatoria no backend de explain.
-2. Classificacao automatica por IA removida do pipeline.
-3. Orquestracao de failover ajustada: Groq e Mistral priorizados; OpenRouter mantido como backup intermediario.
-4. Timeout por provider refinado para reduzir travamentos.
-5. Registro de tentativas e erros por provider para auditoria operacional.
+1. Orquestracao de failover ajustada: Groq e Mistral priorizados; OpenRouter mantido como backup intermediario.
+2. Timeout por provider refinado para reduzir travamentos.
+3. Registro de tentativas e erros por provider para auditoria operacional.
 
 ## 5) Variaveis de Ambiente
 
@@ -304,8 +298,6 @@ Rate limit:
 1. RATE_LIMIT_MODE (monitor ou enforce; default monitor)
 2. RATE_LIMIT_GENERATE_WINDOW_SECONDS
 3. RATE_LIMIT_GENERATE_IP_LIMIT
-4. RATE_LIMIT_EXPLAIN_WINDOW_SECONDS
-5. RATE_LIMIT_EXPLAIN_IP_LIMIT
 
 Metricas IA:
 1. AI_METRICS_ADMIN_SECRET (segredo para endpoint admin /api/metrics/ai)
@@ -423,7 +415,7 @@ Validar contrato API:
 1. abrir /api/v1/openapi
 
 Validar metricas operacionais:
-1. GET /api/metrics/estimate autenticado deve retornar p50/p90 para generate/explain.
+1. GET /api/metrics/estimate autenticado deve retornar p50/p90 para generate.
 2. GET /api/metrics/summary autenticado deve retornar providers e errorBuckets.
 3. GET /api/metrics/ai com x-admin-secret deve retornar resumo por provider.
 
@@ -479,7 +471,7 @@ Antes de deploy:
 Pos deploy:
 1. Validar X-Request-Id nas respostas.
 2. Validar eventos de analytics chegando.
-3. Validar rotas criticas de login, generate, explain, sync, flags, entitlements e billing.
+3. Validar rotas criticas de login, generate, sync, flags, entitlements e billing.
 
 ## 11) Historico Curto (estado atual)
 
@@ -493,4 +485,4 @@ Ja concluido:
 7. Topico 7: Entitlements por plano (enforced x simulado + override admin).
 8. Topico 8: Rate limit por IP + usuario em modo monitoramento com bypass dev.
 9. Topico 10: Painel de metricas operacionais de IA + estimativa de tempo no frontend.
-10. Topico 15: Confiabilidade do pipeline multi-IA com disciplina obrigatoria no explain.
+10. Topico 15: Confiabilidade do pipeline multi-IA de flashcards com failover automatico.

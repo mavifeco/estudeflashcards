@@ -82,8 +82,6 @@ export const apiClient = {
     return response.json();
   },
 
-  // `explain` endpoint was removed; frontend should not call it.
-
   /**
    * Sync data with cloud
    */

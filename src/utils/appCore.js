@@ -15,10 +15,6 @@ export const RATINGS = [
   { key: "easy", label: "Fácil", quality: 5, color: "#0011ff" },
 ];
 
-// Mantém a exportação para compatibilidade com código que importa diretamente
-export const FIXED_INTERVALS = {
-  get: (key) => getInterval(key),
-};
 
 export const FILTER_OPTIONS = [
   { key: "novo", label: "Novos" },
@@ -171,75 +167,6 @@ export const buildQueue = (pool) => {
     .flatMap((k) => shuffleArray(groups[k]));
 };
 
-// ==================== PARSER / INPUT CLEANING ====================
-export const cleanInput = (text) => {
-  return text
-    .split("\n")
-    .filter((line) => {
-      const t = line.trim();
-      if (!t) return true;
-      if (/^\d+[.)]\s*$/.test(t)) return false;
-      if (/^(questão|gabarito|comentário|banca|ano|cargo|prova|fonte|alternativa correta)[:\s]/i.test(t)) return false;
-      if (/\d+\s*(alunos?|pessoas?|candidatos?)\s*(acertaram|erraram)/i.test(t)) return false;
-      return true;
-    })
-    .join("\n")
-    .replace(/\n{4,}/g, "\n\n")
-    .trim();
-};
-
-export const parseCards = (text, materia, submateria = "") => {
-  if (!text?.trim()) return [];
-  const headerRe = /^[*_\s]*(card\s*\d*[:.-]?|frente[:.-]?|verso[:.-]?|\d+[:.)-]\s*)[*_\s]*/i;
-  const blocks = text
-    .split(/\n[\s]*---[\s]*\n|\n[\s]*---[\s]*$|^[\s]*---[\s]*\n/)
-    .map((b) => b.trim())
-    .filter((b) => b.length > 15);
-  const cards = [];
-  for (const block of blocks) {
-    const frenteMatch = block.match(/^FRENTE:\s*([\s\S]+?)(?=\n\s*\nVERSO:|$)/im);
-    const versoMatch = block.match(/VERSO:\s*([\s\S]+)$/im);
-    if (frenteMatch && versoMatch) {
-      const front = frenteMatch[1].trim();
-      const back = versoMatch[1].trim();
-      if (front.length > 10 && back.length > 5) {
-        cards.push({ front, back, materia, submateria, id: mkId(), createdAt: new Date().toISOString() });
-        continue;
-      }
-    }
-    const lines = block.split("\n").filter((l) => !headerRe.test(l.trim()) && l.trim().length > 0);
-    if (lines.length < 2) continue;
-    const byP = block
-      .replace(/^.*?(frente[:.-]?|pergunta[:.-]?)\s*/im, "")
-      .split(/\n\s*\n/)
-      .map((p) => p.replace(headerRe, "").trim())
-      .filter((p) => p.length > 5);
-    if (byP.length >= 2) {
-      const front = byP[0];
-      const back = byP.slice(1).join("\n\n");
-      if (front.length > 10 && back.length > 5) {
-        cards.push({ front, back, materia, submateria, id: mkId(), createdAt: new Date().toISOString() });
-        continue;
-      }
-    }
-    const vi = lines.findIndex(
-      (l, i) => i > 0 && (/^(verso|resposta|gabarito)[:.-]?\s*/i.test(l) || l.trim() === "")
-    );
-    if (vi > 0) {
-      const front = lines.slice(0, vi).join("\n").replace(headerRe, "").trim();
-      const back = lines.slice(vi).join("\n").replace(/^(verso|resposta)[:.-]?\s*/im, "").trim();
-      if (front.length > 10 && back.length > 5) {
-        cards.push({ front, back, materia, submateria, id: mkId(), createdAt: new Date().toISOString() });
-        continue;
-      }
-    }
-    const front = lines[0].replace(headerRe, "").trim();
-    const back = lines.slice(1).join("\n").trim();
-    if (front.length > 10 && back.length > 5)
-      cards.push({ front, back, materia, submateria, id: mkId(), createdAt: new Date().toISOString() });
-  }
-  return cards;
-};
 
 // ==================== THEME / STYLE ====================
 export const mkC = (mode) => {
@@ -250,7 +177,7 @@ export const mkC = (mode) => {
       bg: "#000000", surface: "#0a0a08", card: "#111110", versoBack: "#0d0d0b",
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.12)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
-      text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#a89878", textFaint: "#8a7a62",
+      text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#b0a288", textFaint: "#9c8e76",
       green: "#4ade80", red: "#f87171", shadowCard: "0 12px 54px rgba(0,0,0,0.92)",
       inputBg: "#0a0a08", heatmapEmpty: "rgba(160,140,80,0.06)",
     };
@@ -261,18 +188,18 @@ export const mkC = (mode) => {
       bg: "#1a1a18", surface: "#222220", card: "#2a2a27", versoBack: "#262624",
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.14)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
-      text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#a89878", textFaint: "#8a7a62",
-      green: "#4ade80", red: "#f87171", shadowCard: "0 12px 48px rgba(0,0,0,0.70)",
+      text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#b0a288", textFaint: "#9c8e76",
+      green: "#4ade80", red: "#f87171", shadowCard: "0 8px 32px rgba(0,0,0,0.60)",
       inputBg: "#1e1e1c", heatmapEmpty: "rgba(160,140,80,0.08)",
     };
   }
 
   return {
     bg: "#f8f7f4", surface: "#ffffff", card: "#ffffff", versoBack: "#faf9f6",
-    border: "rgba(0,0,0,0.13)", borderStrong: "rgba(0,0,0,0.22)", divider: "rgba(0,0,0,0.08)",
+    border: "rgba(0,0,0,0.12)", borderStrong: "rgba(0,0,0,0.22)", divider: "rgba(0,0,0,0.08)",
     gold: "#9a7209", goldMid: "#b8860b", goldLight: "#d4a520",
-    text: "#1a1a1a", textMid: "#3a3a3a", textDim: "#555555", textFaint: "#777777",
-    green: "#16a34a", red: "#dc2626", shadowCard: "0 4px 16px rgba(0,0,0,0.10), 0 2px 8px rgba(0,0,0,0.08)",
+    text: "#1a1208", textMid: "#3d352b", textDim: "#54493b", textFaint: "#6e6252",
+    green: "#1b753b", red: "#c53030", shadowCard: "0 1px 2px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.06)",
     inputBg: "#ffffff", heatmapEmpty: "rgba(0,0,0,0.04)",
   };
 };

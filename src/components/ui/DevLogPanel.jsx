@@ -72,9 +72,6 @@ export default function DevLogPanel({ C, isMobile }) {
               <div style={{ fontSize: "0.82rem", color: C.textDim, lineHeight: 1.5 }}>
                 Generate: p50 {Math.round((aiOpsSummary?.endpoints?.generate?.p50Ms || 0) / 1000)}s · p90 {Math.round((aiOpsSummary?.endpoints?.generate?.p90Ms || 0) / 1000)}s
               </div>
-              <div style={{ fontSize: "0.82rem", color: C.textDim, lineHeight: 1.5, marginTop: "0.3rem" }}>
-                Explain: p50 {Math.round((aiOpsSummary?.endpoints?.explain?.p50Ms || 0) / 1000)}s · p90 {Math.round((aiOpsSummary?.endpoints?.explain?.p90Ms || 0) / 1000)}s
-              </div>
               <div style={{ marginTop: "0.75rem", fontSize: "0.7rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint }}>Providers</div>
               <div style={{ marginTop: "0.5rem", display: "grid", gap: "0.5rem" }}>
                 {(aiOpsSummary.providers || []).slice(0, 8).map((p) => {

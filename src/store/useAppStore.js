@@ -22,8 +22,26 @@ export const useAppStore = create((set) => ({
   setShowActivation: (val) => set({ showActivation: val }),
 
   // Settings & Theme
-  dark: 'light',
-  setDark: (val) => set({ dark: val }),
+  dark: (() => {
+    try {
+      const saved = localStorage.getItem('theme_preference');
+      if (saved) return saved;
+      if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+      }
+    } catch {
+      // fallback
+    }
+    return 'light';
+  })(),
+  setDark: (val) => {
+    try {
+      localStorage.setItem('theme_preference', val);
+    } catch {
+      // ignore storage errors
+    }
+    set({ dark: val });
+  },
   
   // App Navigation & Modals
   activeTab: 'cards',
@@ -51,13 +69,9 @@ export const useAppStore = create((set) => ({
   revisoes: [],
   setRevisoes: (val) => set({ revisoes: val }),
 
-  // Caderno
+  // Dados legados mantidos para persistência íntegra no sync
   caderno: [],
   setCaderno: (val) => set({ caderno: val }),
-  cadernoSaveModal: null,
-  setCadernoSaveModal: (val) => set({ cadernoSaveModal: val }),
-  cadernoDedupModal: null,
-  setCadernoDedupModal: (val) => set({ cadernoDedupModal: val }),
 
   // Analytics, Dev & Telemetry
   featureFlags: {},

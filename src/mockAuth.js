@@ -1,6 +1,6 @@
 // src/mockAuth.js
 // Mock de autenticação usado em desenvolvimento (DEV only).
-// Intercepta chamadas `fetch` para rotas de API (ex: /api/auth/login, /api/generate, /api/explain)
+// Intercepta chamadas `fetch` para rotas de API (ex: /api/auth/login, /api/generate)
 // e fornece respostas fake para facilitar testes locais sem backend.
 const DEV_ACCESS_KEY = "7v!#Kz9$p@L2m&Qx*c4F"
 const DEV_USER = {
@@ -90,8 +90,6 @@ Qual o prazo de prescrição para ato de improbidade?
         }, 1000)
       })
     }
-
-    // `/api/explain` mock removed (endpoint deprecated)
 
     // Para outras requisições, usa fetch real
     return originalFetch.apply(this, args)

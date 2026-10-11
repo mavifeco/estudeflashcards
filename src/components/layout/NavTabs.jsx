@@ -1,29 +1,131 @@
-import { useCallback } from "react";
+import { useMemo } from "react";
+import Icons from "../Icons.jsx";
 
 export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile, C }) {
-  const tabSt = useCallback((act) => ({
-    background: act ? C.gold + "18" : "none",
-    border: "none",
-    padding: isMobile ? "0.65rem 0.6rem" : "0.72rem 1rem",
-    fontSize: isMobile ? "0.65rem" : "0.67rem",
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-    fontFamily: "'Inter', sans-serif",
-    cursor: "pointer",
-    color: act ? C.gold : C.textFaint,
-    borderBottom: act ? `2px solid ${C.goldMid}` : "2px solid transparent",
-    borderRadius: act ? "8px 8px 0 0" : "0",
-    marginBottom: "-1px",
-    whiteSpace: "nowrap",
-    fontWeight: act ? 600 : 500,
-    transition: "color 0.2s, border-color 0.2s, background 0.2s",
-  }), [isMobile, C]);
+  const tabs = useMemo(() => [
+    { key: "cards", label: `Cards (${cardsLength})`, shortLabel: `Cards (${cardsLength})`, icon: Icons.BookOpen },
+    { key: "estudar", label: "Estudar", shortLabel: "Estudar", icon: Icons.Play },
+    { key: "stats", label: "Estatísticas", shortLabel: "Estatísticas", icon: Icons.Target },
+  ], [cardsLength]);
 
-  return (
-      <nav style={{ display: "flex", borderBottom: `1px solid ${C.border}`, padding: `0 ${isMobile ? "0.3rem" : "1.2rem"}`, background: C.surface, overflowX: "auto" }}>
-        {[["cards", `Cards (${cardsLength})`], ["estudar", "Estudar"], ["stats", "Estatísticas"]].map(([key, label]) => (
-          <button key={key} onClick={() => setActiveTab(key)} aria-selected={activeTab === key} role="tab" style={tabSt(activeTab === key)}>{label}</button>
-        ))}
+  // Navegação mobile: Barra fixa inferior (Bottom Navigation)
+  if (isMobile) {
+    return (
+      <nav
+        role="tablist"
+        aria-label="Navegação Principal"
+        style={{
+          position: "fixed",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 850,
+          background: C.surface,
+          borderTop: `1px solid ${C.border}`,
+          backdropFilter: "blur(16px)",
+          WebkitBackdropFilter: "blur(16px)",
+          paddingBottom: "max(env(safe-area-inset-bottom), 6px)",
+          paddingTop: "4px",
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          boxShadow: "0 -4px 20px rgba(0, 0, 0, 0.08)",
+        }}
+      >
+        {tabs.map((tab) => {
+          const act = activeTab === tab.key;
+          const IconComp = tab.icon;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              role="tab"
+              aria-selected={act}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "3px",
+                minHeight: "48px",
+                padding: "4px 8px",
+                border: "none",
+                background: "transparent",
+                cursor: "pointer",
+                color: act ? C.goldMid : C.textDim,
+                transition: "color 0.18s, transform 0.15s",
+              }}
+            >
+              <div style={{
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "2px 14px",
+                borderRadius: "16px",
+                background: act ? `${C.goldMid}20` : "transparent",
+                transition: "background 0.18s",
+              }}>
+                <IconComp color={act ? C.goldMid : C.textDim} size={18} />
+              </div>
+              <span style={{
+                fontSize: "0.68rem",
+                fontFamily: "'Inter', sans-serif",
+                fontWeight: act ? 600 : 500,
+                letterSpacing: "0.02em",
+                whiteSpace: "nowrap",
+              }}>
+                {tab.shortLabel}
+              </span>
+            </button>
+          );
+        })}
       </nav>
+    );
+  }
+
+  // Navegação desktop: Abas clássicas no topo
+  return (
+    <nav
+      role="tablist"
+      aria-label="Navegação Principal"
+      style={{
+        display: "flex",
+        borderBottom: `1px solid ${C.border}`,
+        padding: "0 1.75rem",
+        background: C.surface,
+        gap: "0.5rem",
+      }}
+    >
+      {tabs.map((tab) => {
+        const act = activeTab === tab.key;
+        return (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            role="tab"
+            aria-selected={act}
+            style={{
+              background: act ? `${C.gold}14` : "transparent",
+              border: "none",
+              padding: "0.75rem 1.25rem",
+              fontSize: "0.72rem",
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              fontFamily: "'Inter', sans-serif",
+              cursor: "pointer",
+              color: act ? C.gold : C.textDim,
+              borderBottom: act ? `2.5px solid ${C.goldMid}` : "2.5px solid transparent",
+              borderRadius: "8px 8px 0 0",
+              marginBottom: "-1px",
+              whiteSpace: "nowrap",
+              fontWeight: act ? 600 : 500,
+              transition: "all 0.18s cubic-bezier(0.4, 0, 0.2, 1)",
+            }}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </nav>
   );
 }

@@ -1,6 +1,6 @@
 // ── Service Worker — Estude Flashcards (cache-first for assets, network-first for API) ──
 
-const CACHE_NAME = "efc-v2";
+const CACHE_NAME = "efc-v3";
 
 // Shell assets cached on install (the hashed filenames are added dynamically on fetch)
 const PRECACHE = ["/", "/favicon.svg", "/icons.svg"];

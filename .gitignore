@@ -31,3 +31,10 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Temporary / scratch
+models.json
+prompt_temp.txt
+scripts/*.py
+scripts/check_auth.cjs
+

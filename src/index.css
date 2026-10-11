@@ -45,7 +45,57 @@ body {
   to { opacity: 1; backdrop-filter: blur(8px); }
 }
 
-/* Hide scrollbar on horizontal-scroll explanation pages */
+/* Shimmer para cards skeleton */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-box {
+  background: linear-gradient(90deg, var(--divider) 25%, var(--border) 50%, var(--divider) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: var(--radius-md);
+}
+
+/* Bottom Sheet Animations */
+@keyframes sheetSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes sheetBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.bottom-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 1000;
+  animation: sheetBackdropFade 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bottom-sheet-panel {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.15);
+  z-index: 1001;
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 1.25rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
+  animation: sheetSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Hide scrollbar on horizontal-scroll containers */
 [data-scroll-container] {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -57,13 +107,20 @@ body {
 /* Minimalist action buttons — gold fill on hover/active */
 .btn-action:not(:disabled):hover,
 .btn-action:not(:disabled):active {
-  background: linear-gradient(135deg, var(--gold, #9a7209), var(--goldMid, #b8860b)) !important;
+  background: linear-gradient(135deg, var(--accent-hover), var(--accent)) !important;
   color: #fff !important;
   border-color: transparent !important;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Editable content areas */
 [contenteditable]:focus {
-  box-shadow: 0 0 0 2px var(--goldMid, #d4a520)22;
-  background: var(--surface, rgba(0,0,0,0.02));
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+  background: var(--surface);
+}
+
+/* Mobile tap feedback */
+* {
+  -webkit-tap-highlight-color: transparent;
 }

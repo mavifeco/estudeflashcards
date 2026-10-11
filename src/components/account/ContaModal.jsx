@@ -1,5 +1,5 @@
 // src/components/account/ContaModal.jsx
-import { useState, useEffect, useCallback, useMemo, useRef, memo } from "react";
+import { useState, useEffect, useMemo, useRef, memo } from "react";
 import { todayLocal } from "../../utils/appCore";
 import Icons from "../Icons.jsx";
 import ModalBase from "../ModalBase.jsx";
@@ -58,7 +58,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
     if (!step2) return;
     setKeyStatus({ type: "loading", msg: "Removendo chave..." });
     try {
-      const data = await apiClient.deleteKey();
+      await apiClient.deleteKey();
       localStorage.removeItem("keyType");
       localStorage.removeItem("genExpiresAt");
       localStorage.removeItem("activatedKey");
@@ -70,7 +70,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
   async function handleForceSync() {
     setSyncStatus({ type: "loading", msg: "⟳ Sincronizando..." });
     try {
-      const data = await apiClient.syncPost(dataRef.current);
+      await apiClient.syncPost(dataRef.current);
       if (isMountedRef.current) setSyncStatus({ type: "ok", msg: "✓ Sincronizado com sucesso!" });
     } catch (err) {
       if (isMountedRef.current) setSyncStatus({ type: "err", msg: err.data?.error || "Erro ao sincronizar." });

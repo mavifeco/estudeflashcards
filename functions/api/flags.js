@@ -8,25 +8,21 @@ import { createRequestTrace, setTraceUserId, trackedJson } from "./observability
 const KEY_TYPE_FLAGS = {
   free: {
     can_access_generate: true,
-    can_access_explain: false,
     can_access_beta: false,
     can_manage_flags: false,
   },
   paid: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: false,
     can_manage_flags: false,
   },
   test: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: true,
     can_manage_flags: false,
   },
   dev: {
     can_access_generate: true,
-    can_access_explain: true,
     can_access_beta: true,
     can_manage_flags: true,
   },

@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import SmartFilter from "../ui/SmartFilter.jsx";
 import { todayLocal, FILTER_OPTIONS, buildQueue } from "../../utils/appCore.js";
 
-const StudyTab = memo(({ cards, studyPool, studyDue, statsActivityByDay, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, C, isMobile, setFocusQueue, setStreak, flaggedCnt }) => {
+const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, C, isMobile, setFocusQueue, flaggedCnt }) => {
   
   const [studyPerf, setStudyPerf] = useState("todas");
   const [studyCount, setStudyCount] = useState(20);

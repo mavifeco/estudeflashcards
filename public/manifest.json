@@ -1,7 +1,7 @@
 {
   "name": "Estude Flashcards",
   "short_name": "Flashcards",
-  "description": "Estude com repetição espaçada, flashcards e lei seca explicada por IA.",
+  "description": "Estude com repetição espaçada e flashcards gerados por IA.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1a1a2e",

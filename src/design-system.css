@@ -11,67 +11,179 @@
 /* ── Google Fonts carregadas via <link> em index.html ─────────────────────── */
 
 /* ── Tokens ────────────────────────────────────────────────────── */
+/* ── Tokens Globais & Variáveis Modernas ──────────────────────── */
 :root {
-  /* Cores de texto — escala quente */
-  --color-ink:        #1A1208;   /* texto principal — quase preto com tom sépia    */
-  --color-ink-60:     #6B5C3E;   /* texto secundário — parágrafos de corpo         */
-  --color-ink-30:     #B0A48C;   /* rótulos, metadados, placeholders               */
-  --color-ink-10:     #EDE7D8;   /* fundos de chip/badge neutro                    */
+  /* Cores Base / Tema Claro */
+  --bg:               #F8F7F4;   /* Fundo geral da aplicação                       */
+  --surface:          #FFFFFF;   /* Superfícies elevadas (headers, modais, seções) */
+  --card:             #FFFFFF;   /* Fundo de flashcards                            */
+  --verso-back:       #FAF9F6;   /* Fundo do verso do card                         */
+  --text:             #1A1208;   /* Texto principal — quase preto com tom sépia    */
+  --text-muted:       #554B3B;   /* Texto secundário (WCAG AA > 4.5:1)            */
+  --text-dim:         #6B5E4B;   /* Metadados e rótulos secundários               */
+  --text-faint:       #766A58;   /* Placeholders e notas sutis (WCAG AA)          */
 
-  /* Dourado — use com parcimônia: ação, marca, estados ativos */
-  --color-gold:       #8B6914;
-  --color-gold-hover: #7A5B11;
-  --color-gold-100:   #F5EDD8;   /* fundo de card/tab ativo                        */
-  --color-gold-200:   #E8D5A3;   /* borda de card ativo                            */
+  /* Dourado Marca */
+  --accent:           #B8860B;   /* Dourado institucional da marca                 */
+  --accent-hover:     #9A7008;   /* Hover do dourado com mais contraste            */
+  --accent-light:     #D4A520;   /* Dourado brilhante para realces                 */
+  --accent-subtle:    rgba(184, 134, 11, 0.12); /* Fundos suaves de tags/ativos   */
+  --accent-border:    rgba(184, 134, 11, 0.28); /* Bordas douradas sutis         */
 
-  /* Superfícies */
-  --color-cream:      #F5F0E6;   /* fundo da página                                */
-  --color-white:      #FFFFFF;   /* fundo de cards                                 */
-  --color-border:     #E0D5C0;   /* borda padrão                                   */
-  --color-border-soft:#EDE7D8;   /* borda sutil (divisores internos)               */
+  /* Bordas e Divisores */
+  --border:           rgba(0, 0, 0, 0.12);
+  --border-strong:    rgba(0, 0, 0, 0.22);
+  --divider:          rgba(0, 0, 0, 0.08);
+
+  /* Sombras em camadas suaves */
+  --shadow-sm:        0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md:        0 8px 24px rgba(0, 0, 0, 0.06);
+  --shadow-card:      0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+  --shadow-hover:     0 4px 12px rgba(184, 134, 11, 0.15), 0 12px 28px rgba(0, 0, 0, 0.08);
+
+  /* Raios de Borda Consistentes */
+  --radius-sm:        6px;
+  --radius-md:        12px;      /* Padrão para inputs, selects e botões           */
+  --radius-lg:        20px;      /* Padrão para cards e painéis principais         */
+  --radius-pill:      999px;
 
   /* Semânticas */
-  --color-green:      #2A6B3C;   /* acerto / dominado                              */
-  --color-green-bg:   #EBF4EE;
-  --color-red:        #B03020;   /* erro / difícil                                 */
-  --color-red-bg:     #FAF0EE;
-  --color-blue:       #1A4FA0;   /* "New" / inédito                                */
-  --color-blue-bg:    #EBF0FA;
-  --color-amber:      #8B6914;   /* "Para revisar" — mesmo dourado                 */
-  --color-amber-bg:   #FEF8EC;
+  --green:            #1B753B;
+  --green-bg:         #EBF5EE;
+  --red:              #C53030;
+  --red-bg:           #FDF0F0;
+  --blue:             #1A56B0;
+  --blue-bg:          #EBF2FD;
+
+  /* Aliases para compatibilidade */
+  --color-ink:        var(--text);
+  --color-ink-60:     var(--text-muted);
+  --color-ink-30:     var(--text-faint);
+  --color-ink-10:     #EDE7D8;
+  --color-gold:       var(--accent);
+  --color-gold-hover: var(--accent-hover);
+  --color-gold-100:   var(--accent-subtle);
+  --color-gold-200:   var(--accent-border);
+  --color-cream:      var(--bg);
+  --color-white:      var(--surface);
+  --color-border:     var(--border);
+  --color-border-soft:var(--divider);
 
   /* ── Tipografia ── */
   --font-display: 'Cormorant Garamond', Georgia, serif;
   --font-body:    'Lora', Georgia, serif;
-  --font-ui:      'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-ui:      'Inter', 'DM Sans', system-ui, -apple-system, sans-serif;
 
   /* ── Escala de tamanhos ── */
-  --text-brand:   28px;   /* nome do app, headings heroicos                       */
-  --text-h1:      22px;   /* título de página (ex: "Caderno de Direito Penal")    */
-  --text-h2:      17px;   /* título de seção / artigo em destaque                 */
-  --text-h3:      15px;   /* subtítulo dentro de card                             */
-  --text-body:    14px;   /* corpo de texto principal                             */
-  --text-sm:      12px;   /* UI geral: nav, botões, labels de input               */
-  --text-xs:      11px;   /* badges, chips, contadores                            */
-  --text-eyebrow: 10px;   /* rótulos de seção (EXPLICAÇÃO COMPLETA, etc.)         */
+  --text-brand:   clamp(1.3rem, 2.8vw, 1.75rem);
+  --text-h1:      clamp(1.15rem, 2.2vw, 1.45rem);
+  --text-h2:      17px;
+  --text-h3:      15px;
+  --text-body:    14px;
+  --text-sm:      13px;
+  --text-xs:      11px;
+  --text-eyebrow: 10px;
 
-  /* ── Espaçamento ── */
-  --radius-sm:    6px;
-  --radius-md:    8px;
-  --radius-lg:    12px;
-  --radius-pill:  999px;
+  /* Transições padronizadas */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ── Reset mínimo ──────────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; }
+/* ── Tema Escuro ────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --bg:               #1A1A18;
+  --surface:          #222220;
+  --card:             #2A2A27;
+  --verso-back:       #262624;
+  --text:             #F0EBE0;
+  --text-muted:       #C4BAA7;
+  --text-dim:         #A89878;
+  --text-faint:       #968870;
+
+  --accent:           #D4A520;
+  --accent-hover:     #E0B530;
+  --accent-light:     #ECC840;
+  --accent-subtle:    rgba(212, 165, 32, 0.16);
+  --accent-border:    rgba(212, 165, 32, 0.35);
+
+  --border:           rgba(200, 180, 120, 0.16);
+  --border-strong:    rgba(212, 165, 32, 0.35);
+  --divider:          rgba(200, 180, 120, 0.12);
+
+  --shadow-sm:        0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md:        0 8px 24px rgba(0, 0, 0, 0.65);
+  --shadow-card:      0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-hover:     0 8px 28px rgba(212, 165, 32, 0.2);
+
+  --green:            #4ADE80;
+  --green-bg:         rgba(74, 222, 128, 0.15);
+  --red:              #F87171;
+  --red-bg:           rgba(248, 113, 113, 0.15);
+  --blue:             #60A5FA;
+  --blue-bg:          rgba(96, 165, 250, 0.15);
+}
+
+/* ── Tema AMOLED (Preto Puro) ──────────────────────────────────── */
+[data-theme="amoled"] {
+  --bg:               #000000;
+  --surface:          #0A0A08;
+  --card:             #121210;
+  --verso-back:       #0D0D0B;
+  --text:             #F0EBE0;
+  --text-muted:       #C4BAA7;
+  --text-dim:         #A89878;
+  --text-faint:       #968870;
+
+  --accent:           #D4A520;
+  --accent-hover:     #E0B530;
+  --accent-light:     #ECC840;
+  --accent-subtle:    rgba(212, 165, 32, 0.2);
+  --accent-border:    rgba(212, 165, 32, 0.45);
+
+  --border:           rgba(200, 180, 120, 0.2);
+  --border-strong:    rgba(212, 165, 32, 0.45);
+  --divider:          rgba(200, 180, 120, 0.15);
+
+  --shadow-card:      0 12px 48px rgba(0, 0, 0, 0.95);
+  --shadow-hover:     0 8px 30px rgba(212, 165, 32, 0.25);
+}
+
+/* ── Reset Mínimo & Acessibilidade ──────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
 
 body {
   font-family: var(--font-ui);
   font-size: var(--text-sm);
-  color: var(--color-ink);
-  background: var(--color-cream);
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  overflow-x: hidden;
+  min-height: 100vh;
+}
+
+/* Foco acessível com alto contraste */
+:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
+/* Respeito à preferência de movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ── Escala tipográfica ─────────────────────────────────────────

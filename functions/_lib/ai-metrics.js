@@ -194,7 +194,6 @@ export async function getAiEstimateSummary(context, { windowHours = 24 } = {}) {
     windowHours,
     endpoints: {
       generate: summarizeEndpoint(rows, "generate"),
-      explain: summarizeEndpoint(rows, "explain"),
     },
   };
 }
@@ -216,7 +215,6 @@ export async function getAiOperationsSummary(context, { windowHours = 24 } = {})
     windowHours,
     endpoints: {
       generate: summarizeEndpoint(rows, "generate"),
-      explain: summarizeEndpoint(rows, "explain"),
     },
     providers: summarizeProviders(rows),
     recentErrors,
