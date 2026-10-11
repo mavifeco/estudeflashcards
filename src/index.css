@@ -58,6 +58,38 @@ body {
   border-radius: var(--radius-md);
 }
 
+/* Card Grid Responsivo: distribui uniformemente sem esticar cards */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(1, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+@media (min-width: 580px) {
+  .card-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 920px) {
+  .card-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 1240px) {
+  .card-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (min-width: 1600px) {
+  .card-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
 /* Bottom Sheet Animations */
 @keyframes sheetSlideUp {
   from { transform: translateY(100%); }

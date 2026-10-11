@@ -663,9 +663,9 @@ export default function App() {
 
       <main style={{
         padding: isMobile
-          ? "1.25rem clamp(1rem, 4vw, 2.5rem) calc(84px + env(safe-area-inset-bottom, 16px))"
-          : "1.6rem clamp(1rem, 4vw, 2.5rem) 2.5rem",
-        maxWidth: "1200px",
+          ? "1rem 1rem calc(84px + env(safe-area-inset-bottom, 16px))"
+          : "1.4rem 1.75rem 2.5rem",
+        maxWidth: "1480px",
         margin: "0 auto",
         width: "100%",
         boxSizing: "border-box",

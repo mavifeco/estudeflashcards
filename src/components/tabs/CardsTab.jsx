@@ -86,21 +86,21 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
               }}>
                 <div style={{
                   display: "grid",
-                  gridTemplateColumns: isMobile ? "1fr" : "1fr 340px",
-                  gap: isMobile ? "1.25rem" : "1.75rem",
+                  gridTemplateColumns: isMobile ? "1fr" : "1fr 1px 320px",
+                  gap: isMobile ? "1.25rem" : "1.5rem",
                   alignItems: "stretch",
                 }}>
                   {/* ── Coluna esquerda: textarea com contador ── */}
                   <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-                    <div className="section-eyebrow" style={{ marginBottom: "0.5rem" }}>
+                    <div className="section-eyebrow" style={{ marginBottom: "0.45rem" }}>
                       <Icons.FileText size={13} color={C.goldMid} /> Conteúdo
                     </div>
                     <label htmlFor="gen-input" style={{
-                      fontSize: "0.84rem",
+                      fontSize: "0.82rem",
                       fontWeight: 600,
                       color: C.text,
                       fontFamily: "'Inter', sans-serif",
-                      marginBottom: "0.45rem",
+                      marginBottom: "0.4rem",
                       display: "block",
                       letterSpacing: "normal",
                       textTransform: "none",
@@ -116,17 +116,17 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                         placeholder={"Cole aqui:\n• Uma questão comentada\n• Um artigo de lei\n• Um resumo doutrinário"}
                         style={{
                           width: "100%",
-                          minHeight: isMobile ? "110px" : "140px",
-                          maxHeight: "340px",
+                          minHeight: isMobile ? "95px" : "125px",
+                          maxHeight: "240px",
                           overflowY: "auto",
                           flex: 1,
                           background: C.inputBg,
                           border: `1px solid ${C.border}`,
                           color: C.text,
-                          padding: "0.85rem 0.85rem 1.85rem",
+                          padding: "0.8rem 0.8rem 1.6rem",
                           fontSize: "0.86rem",
                           fontFamily: "'Lora', Georgia, serif",
-                          lineHeight: 1.7,
+                          lineHeight: 1.65,
                           resize: "vertical",
                           outline: "none",
                           boxSizing: "border-box",
@@ -138,8 +138,8 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                       />
                       <div style={{
                         position: "absolute",
-                        bottom: "8px",
-                        right: "12px",
+                        bottom: "7px",
+                        right: "10px",
                         fontSize: "0.64rem",
                         fontFamily: "'Inter', sans-serif",
                         color: C.textDim,
@@ -154,9 +154,14 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                     </div>
                   </div>
 
+                  {/* ── Linha divisória vertical no desktop ── */}
+                  {!isMobile ? (
+                    <div style={{ width: "1px", background: C.border, height: "100%", alignSelf: "stretch" }} />
+                  ) : null}
+
                   {/* ── Coluna direita: campos + botões ── */}
                   <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-                    <div className="section-eyebrow" style={{ marginBottom: "0.5rem" }}>
+                    <div className="section-eyebrow" style={{ marginBottom: "0.45rem" }}>
                       <Icons.Sparkles size={13} color={C.goldMid} /> Configurações
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1 }}>
@@ -385,12 +390,8 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                   </div>
 
                   {/* Skeletons representativos */}
-                  <div style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-                    gap: "16px",
-                  }}>
-                    {[1, 2, 3].map((k) => (
+                  <div className="card-grid">
+                    {[1, 2, 3, 4].map((k) => (
                       <div key={k} style={{
                         background: C.card,
                         border: `1px solid ${C.border}`,
@@ -656,7 +657,7 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                 </div>
               ) : (
                 <>
-                  <div className="card-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px", alignItems: "start" }}>
+                  <div className="card-grid">
                     {pagedCards.map((card) => (
                       <FlashCard key={card.id} card={card} onArchive={archiveCard} onChangeMateria={changeMateria} onEdit={setEditingCard} onFlag={handleFlag} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
                     ))}
