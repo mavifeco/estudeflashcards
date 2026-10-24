@@ -10,9 +10,8 @@ import usePersistHook from "./hooks/usePersist";
 import useCardsHook from "./hooks/useCards";
 import useStudyHook from "./hooks/useStudy";
 import { useGeneration } from "./hooks/useGeneration.js";
+import { useCloudSync } from "./hooks/useCloudSync.js";
 import {
-  SK,
-  initSrsConfig,
   todayLocal,
   yesterdayLocal,
   buildQueue,
@@ -40,8 +39,8 @@ const LoginScreen = lazy(() => import("./LoginScreen"));
 // ==================== COMPONENTE PRINCIPAL ====================
 export default function App() {
   const {
-    authToken, setAuthToken, user, setUser,
-    keyType, setKeyType, genUsedToday, setGenUsedToday, genLimit, setGenLimit, genExpiresAt, setGenExpiresAt,
+    authToken, setAuthToken, user, setUser, checkingAuth, setCheckingAuth,
+    keyType, setKeyType, genUsedToday, setGenUsedToday, genLimit, setGenLimit, planLimits, setPlanLimits, genExpiresAt, setGenExpiresAt,
     activatedKey, setActivatedKey, showActivation, setShowActivation,
     featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, setAiOpsSummary,
     analyticsConsent, setAnalyticsConsent, dark, setDark, streak, setStreak, dailyGoal, setDailyGoal,
@@ -136,14 +135,48 @@ export default function App() {
     };
   }, [cards, archived, streak, dark, dailyGoal, lastFails, statsActivityByDay, statsLastGoalEdit, revisoes, caderno, dataRef]);
 
+  // ── Verificação de sessão inicial via cookie HttpOnly (/api/auth/me) ──
+  useEffect(() => {
+    let active = true;
+    const verifyAuth = async () => {
+      try {
+        const res = await fetch("/api/auth/me", {
+          credentials: "include",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data?.user) {
+            setUser(data.user);
+          }
+        } else if (res.status === 401) {
+          if (active) {
+            setUser(null);
+            setAuthToken(null);
+            try {
+              localStorage.removeItem("user_profile");
+              localStorage.removeItem("authToken");
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("Falha na validação de sessão:", e);
+      } finally {
+        if (active) setCheckingAuth(false);
+      }
+    };
+    verifyAuth();
+    return () => { active = false; };
+  }, [authToken, setAuthToken, setCheckingAuth, setUser]);
+
   // ── Notificações do navegador (lembrete de revisão) ──
   useEffect(() => {
-    if (!authToken || !cards.length) return;
-    // Pede permissão (não-bloqueante) na primeira renderização com dados
+    if (!user || !cards.length) return;
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission().catch(() => {});
     }
-    // Verifica cards pendentes a cada 30 min
     const check = () => {
       if (Notification.permission !== "granted") return;
       const due = cards.filter(c => !c.nextReview || c.nextReview <= new Date().toISOString().slice(0, 10)).length;
@@ -156,134 +189,36 @@ export default function App() {
       }
     };
     const id = setInterval(check, 30 * 60 * 1000);
-    // Primeira verificação após 5s (dá tempo de carregar tudo)
     const initial = setTimeout(check, 5000);
     return () => { clearInterval(id); clearTimeout(initial); };
-  }, [authToken, cards]);
+  }, [user, cards]);
 
-  // Carrega dados da nuvem ao autenticar
-  useEffect(() => {
-    if (!authToken) return;
-    const loadData = async () => {
-      try {
-        let cloudData = null;
-        try {
-          const res = await fetch("/api/sync", {
-            method: "GET",
-            credentials: "include",
-            headers: { Authorization: `Bearer ${authToken}` }
-          });
-          if (res.ok) { cloudData = await res.json(); }
-        } catch (e) { console.error("Erro ao buscar da nuvem", e); }
-
-        if (cloudData) {
-          setCards(cloudData.cards || []);
-          setArchived(cloudData.archived || []);
-          setStreak(cloudData.streak || { count: 0, lastDate: null });
-          const savedDark = cloudData.dark;
-          const darkMode = savedDark === true ? 'dark' : savedDark === false ? 'light' : (savedDark || 'light');
-          setDark(darkMode);
-          setDailyGoal(cloudData.dailyGoal || 20);
-          setLastFails(cloudData.lastFails || []);
-          setStatsActivityByDay(cloudData.statsActivityByDay ?? null);
-          setStatsLastGoalEdit(cloudData.statsLastGoalEdit || null);
-          setRevisoes(cloudData.revisoes || []);
-          setCaderno(cloudData.caderno || []);
-          try { localStorage.setItem(SK, JSON.stringify(cloudData)); } catch { /* ignore localStorage errors */ }
-        }
-
-        // Busca o status da chave de ativação
-        try {
-          const keyRes = await fetch("/api/activate", {
-            credentials: "include",
-            headers: { Authorization: `Bearer ${authToken}` }
-          });
-          if (keyRes.ok) {
-            const kd = await keyRes.json();
-            setKeyType(kd.type);
-            setGenLimit(kd.limit);
-            setGenUsedToday(kd.usedToday ?? 0);
-            // Mostra tela de ativação apenas se não tiver chave e for a primeira vez
-            // Mostra tela de ativação sempre que o plano for gratuito
-            if (!kd.hasKey || kd.type === "free") {
-              setShowActivation(true);
-            }
-            if (kd.expiresAt) { setGenExpiresAt(kd.expiresAt); localStorage.setItem("genExpiresAt", kd.expiresAt); }
-            // Inicializa os parâmetros SRS com os valores do servidor
-            if (kd.srsConfig) initSrsConfig(kd.srsConfig);
-          }
-        } catch { /* silencia — app funciona sem isso */ }
-      } catch (err) { console.error("[loadData]", err); }
-    };
-    loadData();
-  }, [authToken, setArchived, setCaderno, setCards, setDailyGoal, setDark, setGenExpiresAt, setGenLimit, setGenUsedToday, setKeyType, setLastFails, setRevisoes, setShowActivation, setStatsActivityByDay, setStatsLastGoalEdit, setStreak]);
-
-  // Busca flags resolvidas por tipo de chave + overrides por usuário.
-  useEffect(() => {
-    if (!authToken) return;
-
-    const loadFlags = async () => {
-      try {
-        const res = await fetch("/api/flags", {
-          credentials: "include",
-          headers: { Authorization: `Bearer ${authToken}` }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data && typeof data.flags === "object") {
-          setFeatureFlags(data.flags);
-        }
-      } catch {
-        // fallback silencioso: usa regras locais por keyType
-      }
-    };
-
-    loadFlags();
-  }, [authToken, keyType, setFeatureFlags]);
-
-  useEffect(() => {
-    if (!authToken) return;
-
-    const loadAiEstimate = async () => {
-      try {
-        const res = await fetch("/api/metrics/estimate", {
-          credentials: "include",
-          headers: { Authorization: `Bearer ${authToken}` }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data?.endpoints) setAiEstimate(data);
-      } catch {
-        // silent fallback
-      }
-    };
-
-    loadAiEstimate();
-    const id = setInterval(loadAiEstimate, 60000);
-    return () => clearInterval(id);
-  }, [authToken, setAiEstimate]);
-
-  useEffect(() => {
-    if (!authToken || !canAccessBeta) return;
-
-    const loadAiOpsSummary = async () => {
-      try {
-        const res = await fetch("/api/metrics/summary?windowHours=24", {
-          credentials: "include",
-          headers: { Authorization: `Bearer ${authToken}` }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data?.providers) setAiOpsSummary(data);
-      } catch {
-        // silent fallback
-      }
-    };
-
-    loadAiOpsSummary();
-    const id = setInterval(loadAiOpsSummary, 60000);
-    return () => clearInterval(id);
-  }, [authToken, canAccessBeta, setAiOpsSummary]);
+  // ── Sincronização em nuvem e telemetria (Hook desacoplado - Item 6.2) ──
+  useCloudSync({
+    user,
+    authToken,
+    dataRef,
+    setCards,
+    setArchived,
+    setStreak,
+    setDark,
+    setDailyGoal,
+    setLastFails,
+    setStatsActivityByDay,
+    setStatsLastGoalEdit,
+    setRevisoes,
+    setCaderno,
+    setKeyType,
+    setGenLimit,
+    setPlanLimits,
+    setGenUsedToday,
+    setShowActivation,
+    setGenExpiresAt,
+    setFeatureFlags,
+    setAiEstimate,
+    setAiOpsSummary,
+    canAccessBeta,
+  });
 
   const formatEstimate = useCallback((endpoint) => {
     const est = aiEstimate?.endpoints?.[endpoint];
@@ -367,6 +302,7 @@ export default function App() {
     genMateria, setGenMateria,
     genSubmateria, setGenSubmateria,
     loading, status, setStatus,
+    streamingCards,
     handleGenerate,
   } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs, authToken);
 
@@ -440,6 +376,7 @@ export default function App() {
     } catch {
       // Silencia erro de rede durante logout
     }
+    localStorage.removeItem("user_profile");
     localStorage.removeItem("authToken");
     localStorage.removeItem("keyType");
     localStorage.removeItem("genExpiresAt");
@@ -614,11 +551,20 @@ export default function App() {
     </div>
   );
 
-  if (!authToken) {
+  if (!user) {
+    if (checkingAuth) {
+      return <div style={{ minHeight: "100vh", background: "#ede8da" }} />;
+    }
     return (
       <>
         <Suspense fallback={<div style={{ minHeight: "100vh", background: "#ede8da" }} />}>
-          <LoginScreen onLoginSuccess={(data) => { localStorage.setItem('authToken', data.token); setAuthToken(data.token); setUser(data.user); }} C={C} />
+          <LoginScreen
+            onLoginSuccess={(data) => {
+              if (data.token) setAuthToken(data.token);
+              setUser(data.user);
+            }}
+            C={C}
+          />
         </Suspense>
         {showConsentBanner && consentBanner}
       </>
@@ -685,7 +631,7 @@ export default function App() {
         <CardFormModal onSave={handleSaveCard} onClose={() => setShowManualCreate(false)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
       )}
       {showConta && (
-        <ContaModal user={user} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
+        <ContaModal user={user} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} planLimits={planLimits} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
           onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); localStorage.setItem("activatedKey", key); } }}
           cards={cards} archived={archived} dataRef={dataRef} onImport={handleImport}
           onClose={() => setShowConta(false)}
@@ -713,7 +659,7 @@ export default function App() {
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            <CardsTab archiveCard={archiveCard} archiveCards={archiveCards} deleteCards={deleteCards} changeMateriaBatch={changeMateriaBatch} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
+            <CardsTab archiveCard={archiveCard} archiveCards={archiveCards} deleteCards={deleteCards} changeMateriaBatch={changeMateriaBatch} genUsedToday={genUsedToday} keyType={keyType} genLimit={genLimit} planLimits={planLimits} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} streamingCards={streamingCards} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
           </div>
         )}
 

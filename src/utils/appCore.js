@@ -2,6 +2,7 @@
 // Utilitários puros + constantes de domínio usados por hooks e componentes.
 
 import { getMasteredThreshold, getMatureInterval, initSrsConfig } from "./srsConfig.js";
+import katex from "katex";
 
 // Re-export initSrsConfig for backward compatibility
 export { initSrsConfig };
@@ -99,22 +100,70 @@ export const isMastered = (c) => {
  */
 export const isMature = (c) => (c.interval || 0) >= getMatureInterval();
 
-// ==================== HTML SAFE OUTPUT ====================
+// ==================== HTML SAFE OUTPUT COM SUPORTE A KATEX ====================
 export const safeHtml = (text, applyBold = true) => {
   if (text === null || text === undefined) return "";
-  if (typeof text !== 'string') text = String(text);
+  if (typeof text !== "string") text = String(text);
   if (!text) return "";
-  const escaped = text
+
+  const mathTokens = [];
+  let processed = text;
+
+  // Extrai fórmulas matemáticas antes do escape HTML para preservar sintaxe TeX
+  if (text.includes("$")) {
+    // 1. Bloco de fórmula: $$...$$
+    processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => {
+      const idx = mathTokens.length;
+      mathTokens.push({ math: math.trim(), display: true });
+      return `___KATEX_TOKEN_${idx}___`;
+    });
+
+    // 2. Inline math: $...$ (sem espaços nas pontas para evitar falsos positivos como preços)
+    processed = processed.replace(/(?<!\\)\$([^$\n]+?)\$(?!\$)/g, (_, math) => {
+      const trimmed = math.trim();
+      if (!trimmed) return `$${math}$`;
+      const idx = mathTokens.length;
+      mathTokens.push({ math: trimmed, display: false });
+      return `___KATEX_TOKEN_${idx}___`;
+    });
+  }
+
+  const escaped = processed
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;");
-  if (!applyBold) return escaped.replace(/\*\*([\s\S]+?)\*\*/g, "$1").replace(/\*([^*\n]+?)\*/g, "$1").replace(/\n/g, "<br/>");
-  return escaped
-    .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>")
-    .replace(/\n/g, "<br/>");
+
+  let html = !applyBold
+    ? escaped.replace(/\*\*([\s\S]+?)\*\*/g, "$1").replace(/\*([^*\n]+?)\*/g, "$1").replace(/\n/g, "<br/>")
+    : escaped
+        .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>")
+        .replace(/\n/g, "<br/>");
+
+  // Reinsere as fórmulas renderizadas via KaTeX com contêiner mobile horizontal seguro
+  if (mathTokens.length > 0) {
+    html = html.replace(/___KATEX_TOKEN_(\d+)___/g, (_, idxStr) => {
+      const token = mathTokens[Number(idxStr)];
+      if (!token) return "";
+      try {
+        const rendered = katex.renderToString(token.math, {
+          displayMode: token.display,
+          throwOnError: false,
+        });
+
+        if (token.display) {
+          return `<div class="katex-display-wrapper" style="overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;margin:8px 0;text-align:center;">${rendered}</div>`;
+        }
+        return `<span class="katex-inline-wrapper" style="overflow-x:auto;-webkit-overflow-scrolling:touch;display:inline-block;vertical-align:middle;max-width:100%;">${rendered}</span>`;
+      } catch {
+        return token.display ? `$$${token.math}$$` : `$${token.math}$`;
+      }
+    });
+  }
+
+  return html;
 };
 
 // ==================== SRS / SCHEDULING (SM-2 PROGRESSIVO) ====================

@@ -470,3 +470,59 @@ body {
   background: var(--color-border-soft);
   margin: 14px 0;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   DIRETRIZES DE DESIGN MOBILE-FIRST (Item 6.3 & Diretrizes Gerais)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Botões e áreas de toque mínimas de 44x44px recomendadas pela Apple/WCAG */
+.btn-mobile-touch {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+/* Barra inferior fixa na zona do polegar com safe area inset */
+.safe-bottom-bar {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+}
+
+/* Contêiner de rolagem horizontal seguro contra quebra de viewport (KaTeX/Tabelas) */
+.katex-scroll-container,
+.katex-display-wrapper,
+.katex-inline-wrapper {
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  max-width: 100% !important;
+}
+
+/* Esqueleto de carregamento com brilho (shimmer) para streaming de cards */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-box {
+  background: linear-gradient(90deg, var(--divider) 25%, var(--accent-subtle) 50%, var(--divider) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.95); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+

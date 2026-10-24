@@ -2,12 +2,31 @@ import { create } from 'zustand';
 
 export const useAppStore = create((set) => ({
   // Auth
-  authToken: localStorage.getItem('authToken'),
+  authToken: null, // Mantido apenas em memória na sessão; proteção principal via cookie HttpOnly (Item 1.3)
   setAuthToken: (val) => set({ authToken: val }),
-  user: null,
-  setUser: (val) => set({ user: val }),
+  user: (() => {
+    try {
+      const u = localStorage.getItem('user_profile');
+      return u ? JSON.parse(u) : null;
+    } catch {
+      return null;
+    }
+  })(),
+  setUser: (val) => {
+    try {
+      if (val) localStorage.setItem('user_profile', JSON.stringify(val));
+      else localStorage.removeItem('user_profile');
+    } catch {
+      // ignore
+    }
+    set({ user: val });
+  },
+  checkingAuth: true,
+  setCheckingAuth: (val) => set({ checkingAuth: val }),
 
   // Activation & Plan
+  planLimits: null,
+  setPlanLimits: (val) => set({ planLimits: val }),
   keyType: localStorage.getItem('keyType') || null,
   setKeyType: (val) => set({ keyType: val }),
   genUsedToday: 0,

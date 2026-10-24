@@ -18,7 +18,7 @@ const ST = {
   },
 };
 
-const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, activatedKey, onActivated, cards, archived, dataRef, onImport, onClose, onLogout, C }) => {
+const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, genExpiresAt, activatedKey, onActivated, cards, archived, dataRef, onImport, onClose, onLogout, C }) => {
   const [syncStatus, setSyncStatus] = useState(null);
   const [keyInput, setKeyInput]     = useState("");
   const [keyStatus, setKeyStatus]   = useState(null); // { type: "ok"|"err"|"loading", msg }
@@ -161,7 +161,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
       {(() => {
         const planNames  = { dev: "Desenvolvedor Premium", test: "Plano Parceiro", paid: "Plano Premium", free: "Plano Gratuito" };
         const planColors = { dev: C.green, test: C.gold, paid: C.gold, free: C.textFaint };
-        const planLimits = { dev: null, test: 50, paid: 30, free: 3 };
+        const effectivePlanLimits = planLimits || { dev: null, test: 50, paid: 30, free: 3 };
 
         // Calcula dias restantes e se expirou
         const daysLeft = genExpiresAt
@@ -175,7 +175,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
         const name          = planNames[effectiveType] || "Plano Gratuito";
         const color         = planColors[effectiveType] || C.textFaint;
         const explicitLimit = !isExpired && genLimit !== null && genLimit !== undefined && Number.isFinite(Number(genLimit)) ? Number(genLimit) : null;
-        const lim           = explicitLimit ?? planLimits[effectiveType] ?? 3;
+        const lim           = explicitLimit ?? effectivePlanLimits[effectiveType] ?? 3;
         const limitLabel    = effectiveType === "dev" ? null : `${genUsedToday ?? 0} de ${lim} gerações disponíveis hoje`;
 
         return (

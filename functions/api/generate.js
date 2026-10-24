@@ -6,6 +6,7 @@ import { createRequestTrace, setTraceUserId, trackedJson } from "./observability
 import { trackEvent } from "./analytics.js";
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
+import { PLAN_LIMITS } from "../_lib/entitlements.js";
 
 // ── URLs e Modelos ─────────────────────────────────────────────────────────
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -315,6 +316,8 @@ export async function onRequestPost(context) {
     if (typeof context.waitUntil === "function") context.waitUntil(p);
   };
 
+  let refundQuota = async () => {};
+
   try {
     userId = await getUserIdFromRequest(context);
     setTraceUserId(trace, userId);
@@ -324,7 +327,7 @@ export async function onRequestPost(context) {
     }
 
     // ── Verificação de limite diário ─────────────────────────────────────────
-    const LIMITS = { dev: null, test: 50, paid: 30, free: 3 };
+    const LIMITS = PLAN_LIMITS;
 
     // Data atual no fuso de Brasília (UTC-3)
     const todayBR = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -373,15 +376,33 @@ export async function onRequestPost(context) {
       });
     }
 
+    let quotaReserved = false;
+    refundQuota = async () => {
+      if (quotaReserved && dailyLimit !== null) {
+        try {
+          await context.env.DB.prepare(
+            "UPDATE generation_log SET count = MAX(0, count - 1) WHERE user_id = ? AND log_date = ?"
+          ).bind(userId, todayBR).run();
+          quotaReserved = false;
+        } catch (e) {
+          console.error("Falha ao estornar cota:", e);
+        }
+      }
+    };
+
     if (dailyLimit !== null) {
-      // Conta as gerações de hoje
-      const logRow = await context.env.DB.prepare(
-        "SELECT count FROM generation_log WHERE user_id = ? AND log_date = ?"
-      ).bind(userId, todayBR).first();
+      // Pré-reserva atômica de cota (previne race conditions concorrentes)
+      const res = await context.env.DB.prepare(
+        `INSERT INTO generation_log (user_id, log_date, count) VALUES (?, ?, 1)
+         ON CONFLICT(user_id, log_date) DO UPDATE SET count = count + 1 WHERE count < ?`
+      ).bind(userId, todayBR, dailyLimit).run();
 
-      const usedToday = logRow?.count ?? 0;
+      if (!res?.meta || res.meta.changes === 0) {
+        const logRow = await context.env.DB.prepare(
+          "SELECT count FROM generation_log WHERE user_id = ? AND log_date = ?"
+        ).bind(userId, todayBR).first();
 
-      if (usedToday >= dailyLimit) {
+        const usedToday = logRow?.count ?? dailyLimit;
         const msg = keyType === "free"
           ? `Você atingiu o limite do plano gratuito (${dailyLimit} gerações/dia). Ative uma chave para aumentar seu limite.`
           : `Limite diário atingido (${dailyLimit} gerações). Tente novamente amanhã.`;
@@ -390,6 +411,7 @@ export async function onRequestPost(context) {
           extra: { rate_limit: rateLimitTelemetry },
         });
       }
+      quotaReserved = true;
     }
     // ── Fim da verificação ───────────────────────────────────────────────────
 
@@ -399,6 +421,7 @@ export async function onRequestPost(context) {
     // Validação de tamanho do input (proteção contra abusos de custo)
     const inputText = data.payload || "";
     if (inputText.length > 12000) {
+      await refundQuota();
       return trackedJson(context, trace, { error: "Texto muito longo. Divida em partes menores para melhores resultados (máximo 12.000 caracteres por geração)." }, 400, {
         headers: rateLimitHeaders,
         extra: { rate_limit: rateLimitTelemetry },
@@ -417,8 +440,231 @@ export async function onRequestPost(context) {
       promptUsuario,
     ].join("\n");
 
-    // ── Função para chamar API com fallback e timeout granular (25s) ───────────
     const AI_TIMEOUT_MS = 25000;
+
+    // ── Suporte a Streaming SSE em tempo real (Item 4.2) ────────────────────────
+    if (data.stream === true) {
+      const encoder = new TextEncoder();
+      const sseStream = new ReadableStream({
+        async start(controller) {
+          let emittedCount = 0;
+          try {
+            let upstreamStream = null;
+            let activeProvider = "OpenRouter";
+
+            if (context.env.OPENROUTER_API_KEY) {
+              try {
+                const res = await fetch(OR_URL, {
+                  method: "POST",
+                  signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
+                  },
+                  body: JSON.stringify({
+                    model: PRIMARY_MODEL,
+                    messages: [
+                      { role: "system", content: systemPrompt },
+                      { role: "user", content: userPrompt },
+                    ],
+                    stream: true,
+                  }),
+                });
+                if (res.ok && res.body) {
+                  upstreamStream = res.body;
+                  activeProvider = "OpenRouter";
+                }
+              } catch (e) {
+                console.warn("Falha no stream OpenRouter primário, tentando fallback...", e);
+              }
+            }
+
+            if (!upstreamStream && context.env.DEEPSEEK_API_KEY) {
+              try {
+                const res = await fetch(DEEPSEEK_URL, {
+                  method: "POST",
+                  signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
+                  },
+                  body: JSON.stringify({
+                    model: FALLBACK_MODEL,
+                    messages: [
+                      { role: "system", content: systemPrompt },
+                      { role: "user", content: userPrompt },
+                    ],
+                    stream: true,
+                  }),
+                });
+                if (res.ok && res.body) {
+                  upstreamStream = res.body;
+                  activeProvider = "DeepSeek";
+                }
+              } catch (e) {
+                console.warn("Falha no stream DeepSeek fallback...", e);
+              }
+            }
+
+            if (!upstreamStream && context.env.OPENROUTER_API_KEY) {
+              try {
+                const res = await fetch(OR_URL, {
+                  method: "POST",
+                  signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
+                  },
+                  body: JSON.stringify({
+                    model: FALLBACK2_MODEL,
+                    messages: [
+                      { role: "system", content: systemPrompt },
+                      { role: "user", content: userPrompt },
+                    ],
+                    stream: true,
+                  }),
+                });
+                if (res.ok && res.body) {
+                  upstreamStream = res.body;
+                  activeProvider = "OpenRouter (HY3)";
+                }
+              } catch (e) {
+                console.warn("Falha no stream HY3 fallback...", e);
+              }
+            }
+
+            if (!upstreamStream) {
+              throw new Error("Nenhum provedor de IA disponível para streaming");
+            }
+
+            const reader = upstreamStream.getReader();
+            const decoder = new TextDecoder();
+            let rawBuffer = "";
+            let jsonTextAccum = "";
+            let start = -1;
+            let depth = 0;
+            let inString = false;
+            let escaped = false;
+            let i = 0;
+            const seenCards = new Set();
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              rawBuffer += decoder.decode(value, { stream: true });
+              const lines = rawBuffer.split("\n");
+              rawBuffer = lines.pop() || "";
+
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith("data:")) continue;
+                const chunkStr = trimmed.slice(5).trim();
+                if (chunkStr === "[DONE]") continue;
+
+                let parsedChunk = null;
+                try {
+                  parsedChunk = JSON.parse(chunkStr);
+                } catch {
+                  continue;
+                }
+
+                const deltaText = parsedChunk?.choices?.[0]?.delta?.content || "";
+                if (!deltaText) continue;
+                jsonTextAccum += deltaText;
+
+                while (i < jsonTextAccum.length) {
+                  const ch = jsonTextAccum[i];
+                  if (start === -1) {
+                    if (ch === "{") {
+                      start = i;
+                      depth = 1;
+                    }
+                    i++;
+                    continue;
+                  }
+
+                  if (inString) {
+                    if (escaped) escaped = false;
+                    else if (ch === "\\") escaped = true;
+                    else if (ch === '"') inString = false;
+                    i++;
+                    continue;
+                  }
+
+                  if (ch === '"') {
+                    inString = true;
+                    i++;
+                    continue;
+                  }
+
+                  if (ch === "{") depth++;
+                  else if (ch === "}") {
+                    depth--;
+                    if (depth === 0) {
+                      const candidate = jsonTextAccum.slice(start, i + 1);
+                      try {
+                        const parsedObj = JSON.parse(candidate);
+                        const frente = normalizeWhitespace(parsedObj.frente || parsedObj.pergunta || parsedObj.front || "");
+                        const verso_resposta = normalizeWhitespace(parsedObj.verso_resposta || parsedObj.verso || parsedObj.resposta || parsedObj.back || "");
+                        const verso_fundamentacao = normalizeWhitespace(parsedObj.verso_fundamentacao || parsedObj.fundamentacao || parsedObj.base_legal || "");
+
+                        if (frente && verso_resposta && verso_fundamentacao) {
+                          const sig = `${normalizeSignatureText(frente)}|${normalizeSignatureText(verso_resposta)}`;
+                          if (!seenCards.has(sig)) {
+                            seenCards.add(sig);
+                            emittedCount++;
+                            const cardPayload = { frente, verso_resposta, verso_fundamentacao };
+                            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "card", card: cardPayload })}\n\n`));
+                          }
+                        }
+                      } catch {
+                        // continua acumulando
+                      }
+                      jsonTextAccum = jsonTextAccum.slice(i + 1);
+                      i = 0;
+                      start = -1;
+                      continue;
+                    }
+                  }
+                  i++;
+                }
+              }
+            }
+
+            if (emittedCount === 0) {
+              await refundQuota();
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Não foi possível extrair cards válidos." })}\n\n`));
+            } else {
+              trackEvent(context, {
+                userId,
+                eventName: "card_generation_stream",
+                metadata: { sourceType: requestSourceType, count: emittedCount, subject: materia },
+              });
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done", total: emittedCount, provider: activeProvider })}\n\n`));
+            }
+          } catch (streamErr) {
+            console.error("Erro no streaming de IA:", streamErr);
+            if (emittedCount === 0) {
+              await refundQuota();
+            }
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: streamErr.message || "Erro no streaming" })}\n\n`));
+          } finally {
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(sseStream, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          "Connection": "keep-alive",
+          ...rateLimitHeaders,
+        },
+      });
+    }
+
+    // ── Função para chamar API com fallback e timeout granular (25s) ───────────
 
     const callAiWithFallback = async () => {
       const providers = [];
@@ -559,6 +805,7 @@ export async function onRequestPost(context) {
     usedFallback = aiResponse.usedFallback;
 
     if (result.error) {
+      await refundQuota();
       queueMetric("error", {
         providerFinal: usedFallback ? "deepseek" : "openrouter",
         providers,
@@ -575,6 +822,7 @@ export async function onRequestPost(context) {
     const parsedJson = parseFlashcardsJson(rawContent);
 
     if (parsedJson == null) {
+      await refundQuota();
       queueMetric("error", {
         providerFinal: usedFallback ? "deepseek" : "openrouter",
         providers,
@@ -589,6 +837,7 @@ export async function onRequestPost(context) {
 
     const hasSupportedEnvelope = Array.isArray(parsedJson) || Array.isArray(parsedJson?.cards);
     if (!hasSupportedEnvelope) {
+      await refundQuota();
       queueMetric("error", {
         providerFinal: usedFallback ? "deepseek" : "openrouter",
         providers,
@@ -606,6 +855,7 @@ export async function onRequestPost(context) {
       || (Array.isArray(parsedJson?.cards) && parsedJson.cards.length === 0);
 
     if (!isExplicitEmpty && parseMeta.totalItems > 0 && parsed.length === 0) {
+      await refundQuota();
       queueMetric("error", {
         providerFinal: usedFallback ? "deepseek" : "openrouter",
         providers: [{
@@ -624,12 +874,9 @@ export async function onRequestPost(context) {
       });
     }
 
-    // Incrementa o contador de gerações do dia (apenas se houve resultado)
-    if (parsed.length > 0 && dailyLimit !== null) {
-      await context.env.DB.prepare(
-        `INSERT INTO generation_log (user_id, log_date, count) VALUES (?, ?, 1)
-         ON CONFLICT(user_id, log_date) DO UPDATE SET count = count + 1`
-      ).bind(userId, todayBR).run();
+    // Se o modelo retornou 0 cards válidos, estorna a cota pré-reservada
+    if (parsed.length === 0) {
+      await refundQuota();
     }
 
     if (parsed.length > 0) {
@@ -657,6 +904,7 @@ export async function onRequestPost(context) {
       },
     });
   } catch (err) {
+    await refundQuota();
     console.error("Erro ao gerar cards:", err);
     queueMetric("error", {
       providerFinal: usedFallback ? "deepseek" : "openrouter",

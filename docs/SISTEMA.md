@@ -26,17 +26,17 @@ Criação manual de cards é ilimitada em todos os planos (texto em `ActivationS
 
 ## 2. Stack e arquitetura
 
-- **Frontend:** React 19 + Vite 8 (minificador `oxc`), Zustand 5 (estado global), `@react-oauth/google` (login Google). Estilos inline + `src/design-system.css` + `src/index.css`. PWA simples (`public/sw.js`, `public/manifest.json`).
-- **Backend:** **Cloudflare Pages Functions** (roteamento por arquivo em `functions/`), runtime Workers (Web Crypto).
-- **Banco:** **Cloudflare D1** (SQLite), binding `env.DB`. Tabelas auxiliares são criadas sob demanda (`CREATE TABLE IF NOT EXISTS`); as tabelas centrais **não** têm migration no repositório (ver §12).
-- **IA:** OpenRouter (primário) → DeepSeek direto (fallback 1) → OpenRouter `tencent/hy3:free` (fallback 2). Sem streaming.
-- **Auth:** Google OAuth (fluxo `implicit`, access token validado na API userinfo) → JWT HS256 próprio (24 h) em cookie `HttpOnly` + devolvido no corpo (guardado em `localStorage`).
-- **Observabilidade:** logs JSON por request (`X-Request-Id`), Sentry via envelope HTTP manual (opcional), métricas de IA em D1.
-- **Hospedagem:** Cloudflare Pages (assets de `dist/` + Functions). Não há `wrangler.toml` no repositório.
+- **Frontend:** React 19 + Vite 8 (minificador `oxc`), Zustand 5 (estado global), `@react-oauth/google` (login Google). Estilos com foco mobile-first (tap targets $\ge 44\text{px}$, safe-area-insets, touch ergonomia), `src/design-system.css` + `src/index.css`. Suporte a fórmulas matemáticas e expressões científicas via KaTeX (`katex/dist/katex.min.css`) com rolagem inercial touch. PWA completo (`public/sw.js`, `public/manifest.json`, atualização dinâmica via `PwaUpdateToast`).
+- **Backend:** **Cloudflare Pages Functions** (roteamento por arquivo em `functions/`), runtime Workers (Web Crypto). Suporte a streaming Server-Sent Events (SSE) via `ReadableStream` para geração de cards em tempo real.
+- **Banco:** **Cloudflare D1** (SQLite), binding `env.DB`. Schema versionado em `migrations/0001_initial_schema.sql` (9 tabelas e índices). Operações atômicas de cota diária (`INSERT ... ON CONFLICT DO UPDATE ... WHERE count < ?`).
+- **IA:** OpenRouter (primário) → DeepSeek direto (fallback 1) → OpenRouter `tencent/hy3:free` (fallback 2). Timeouts granulares de 25s por provedor e streaming de tokens com extração progressiva de envelopes JSON.
+- **Auth:** Google OAuth (fluxo `implicit`, access token validado na API userinfo) → JWT HS256 próprio (24 h) protegido exclusivamente em cookie `HttpOnly` + validação de sessão por `GET /api/auth/me` + rota dedicada de logout (`POST /api/auth/logout`).
+- **Observabilidade & Manutenção:** logs JSON por request (`X-Request-Id`), Sentry via envelope HTTP manual (opcional), métricas de IA em D1 e rotina de limpeza periódica (`POST /api/admin/housekeeping`).
+- **Hospedagem:** Cloudflare Pages (assets de `dist/` + Functions). Template de deploy e bindings em `wrangler.toml.example`.
 
 ```
 Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB)
-        │  localStorage (cache/offline)        │──► OpenRouter / DeepSeek
+        │  localStorage (cache/offline)        │──► OpenRouter / DeepSeek (SSE Streaming)
         └─ Google OAuth (implicit)             └──► Google userinfo, Sentry
 ```
 
@@ -47,32 +47,33 @@ Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB
 ```
 index.html, vite.config.js, eslint.config.js, package.json, .env.example, wrangler.toml.example
 migrations/        0001_initial_schema.sql (DDL completo do D1 com 9 tabelas e índices)
-tests/             appCore.test.js, cardImportExport.test.js (suite Vitest)
+tests/             appCore.test.js, cardImportExport.test.js, syncMerge.test.js (suite Vitest com 29 testes)
 public/            favicon.svg, icons.svg, manifest.json, sw.js, termos.html, privacidade.html
 src/
-  main.jsx         entrada; GoogleOAuthProvider; limpa localStorage legado; mock em DEV
-  App.jsx          componente raiz pós-login (orquestra hooks, sync, modais, abas)
+  main.jsx         entrada; GoogleOAuthProvider; KaTeX CSS; limpa localStorage legado; mock em DEV
+  App.jsx          componente raiz pós-login (orquestra auth/me, modais, abas)
   LoginScreen.jsx  landing + login Google + "Acesso dev" por chave
-  mockAuth.js      mock de fetch (/api/auth/login, /api/generate) só em import.meta.env.DEV
+  mockAuth.js      mock de fetch (/api/auth/login, /api/auth/me, /api/auth/logout, /api/generate com SSE) em DEV
   api/client.js    apiClient (fetch com retry/timeout) — usado por ActivationScreen/ContaModal
-  store/useAppStore.js   Zustand global (auth, plano, tema, navegação, stats, flags…)
-  hooks/           useCards, useGeneration, usePersist, useStats, useStudy, useWindowWidth, usePwaUpdate
-  utils/           appCore.js (SRS, datas, filas, tema), srsConfig.js (config SRS em Zustand), analytics.js (consentimento), cardImportExport.js (CSV e Anki)
+  store/useAppStore.js   Zustand global (user, plano, tema, navegação, stats, flags…)
+  hooks/           useCards, useCloudSync, useGeneration, usePersist, useStats, useStudy, useWindowWidth, usePwaUpdate
+  utils/           appCore.js (SRS, datas, filas, tema, safeHtml com KaTeX), syncMerge.js (fusão inteligente de sync), srsConfig.js, analytics.js, cardImportExport.js (CSV e Anki)
   components/      FlashCard, CardFormModal, ArchivedCard, ModalBase, Icons
     account/       ActivationScreen, ContaModal
     layout/        Header, NavTabs
     tabs/          CardsTab, StudyTab
-    stats/         StatsView (heatmap, KPIs, agenda de revisões)
+    stats/         StatsView, StatsRetentionKpis, StatsHeatmap, StatsWeeklySchedule
     study/         FocusMode
     ui/            ArchiveModal, DevLogPanel, SmartFilter, BalancaIcon, PwaUpdateToast
 functions/
-  _lib/            ai-metrics.js, entitlements.js, rate-limit.js (libs compartilhadas)
+  _lib/            ai-metrics.js, entitlements.js (PLAN_LIMITS centralizado), rate-limit.js
   api/             activate, analytics, entitlements, flags, generate, observability, sync
-    auth/          login.js, logout.js, jwt-utils.js
+    admin/         housekeeping.js (purga de rate limits e métricas antigas)
+    auth/          login.js, logout.js, me.js, jwt-utils.js
     metrics/       ai, estimate, export, reset, summary
     v1/openapi.js  contrato OpenAPI v1 (JSON)
-scripts/           generate_keys.mjs, metrics-queries.sql, + scratch (*.py, check_auth.cjs)
-docs/              SISTEMA.md (este), planejamento-melhorias.md, analytics-funnel.md, file-index.md (desatualizado)
+scripts/           generate_keys.mjs, metrics-queries.sql, docs-sync.mjs
+docs/              SISTEMA.md (este), planejamento-melhorias.md, analytics-funnel.md
 .agents/           skill documentador-sistema, hook docs-sync
 ```
 
@@ -87,49 +88,60 @@ Arquivos `_lib/*`, `analytics.js` e `observability.js` não são rotas (exportam
 2. `POST /api/auth/login {credential, loginMethod:'google'}` → API chama `https://www.googleapis.com/oauth2/v1/userinfo`; rejeita se `verified_email === false`.
 3. Busca `users` por `google_id = ? OR email = ?`; se não existe, cria `user-<uuid>`.
 4. Assina JWT (`sub`, `email`, `iat`, `exp`=+24 h) e responde `{token, user}` + `Set-Cookie: auth_token` (HttpOnly; Secure; SameSite=Strict; 86400 s).
-5. `App` salva `authToken` em `localStorage` e no Zustand. Em reload só `authToken` é restaurado; `user` fica `null` até novo login (ver §12).
+5. Sessão no navegador é mantida estritamente via cookie `HttpOnly` e revalidada via `GET /api/auth/me`. `user_profile` em `localStorage` serve apenas para hidratação imediata de UI sem tela branca.
 
 ### 4.2 Login dev por chave de acesso
-`loginMethod:'access_key'` (bloco "Acesso…" no rodapé do `LoginScreen`): a chave é comparada com a variável de ambiente segura `context.env.DEV_ACCESS_KEY`; exige linha em `activation_keys` com `type='dev'` **já vinculada** (`used_by`) a um usuário existente. Emite o JWT desse usuário.
+`loginMethod:'access_key'` (bloco "Acesso…" no rodapé do `LoginScreen`): a chave é comparada com a variável de ambiente segura `context.env.DEV_ACCESS_KEY`; exige linha em `activation_keys` com `type='dev'` **já vinculada** (`used_by`) a um usuário existente. Emite o JWT desse usuário e define o cookie `HttpOnly`.
 
-### 4.3 Carga inicial (após autenticar) — `App.jsx`
-`GET /api/sync` (estado em nuvem → hidrata store e `localStorage[flashcards-v1]`) → `GET /api/activate` (plano, limite, uso, `srsConfig`; abre `ActivationScreen` se `!hasKey` ou `type==='free'`) → `GET /api/flags` → `GET /api/metrics/estimate` (a cada 60 s) → se `can_access_beta`: `GET /api/metrics/summary` (a cada 60 s).
+### 4.3 Carga inicial (após autenticar) — `useCloudSync.js`
+Ao inicializar, `App` consulta `GET /api/auth/me` para validar a sessão. O hook `useCloudSync` orquestra: `GET /api/sync` (estado em nuvem mesclado com dados locais via `mergeAppState`) → `GET /api/activate` (plano, cotas via `PLAN_LIMITS`, uso, `srsConfig`; abre `ActivationScreen` se `!hasKey` ou `type==='free'`) → `GET /api/flags` → `GET /api/metrics/estimate` (a cada 60 s) → se `can_access_beta`: `GET /api/metrics/summary` (a cada 60 s).
 
 ### 4.4 Ativação de chave
 `ActivationScreen`/`ContaModal` → `POST /api/activate {key}` (normaliza para maiúsculas; formato `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`) → vincula (`used_by`, `activated_at`). Se a conta possuía uma chave expirada (> 365 dias), desvincula a chave anterior automaticamente (`used_by = NULL, type = 'expired'`) antes de associar a nova, evitando erro 409 Conflict. Eventos: `activation_success`; se `paid`, `paid_conversion` (uma vez). Front guarda `keyType`, `genExpiresAt`, `activatedKey` em `localStorage`. "Excluir chave" (`DELETE /api/activate`, com 2 confirmações) é **irreversível**.
 
-### 4.5 Geração de cards por IA
-`useGeneration.handleGenerate` → `POST /api/generate {payload, subject, subcats, sourceType}` (timeout 90 s no cliente; envia cookie HttpOnly e header `Authorization: Bearer <authToken>`). Servidor: auth → plano/expiração → rate limit → limite diário → valida ≤ 12 000 caracteres → prompt `PROMPT_GERAL` → cadeia de provedores com timeout granular de 25s por chamada (`AbortSignal.timeout(25000)`) → parse tolerante de JSON → normaliza/deduplica → incrementa `generation_log` (só se houve cards e plano não ilimitado) → `trackEvent card_generation` → métrica em `ai_request_metrics`. Cliente converte para `{front, back, citation, materia, submateria, id, createdAt}`, descarta `front<=10` ou `back<=5` caracteres, acrescenta a `cards` e persiste.
+### 4.5 Geração de cards por IA e Streaming SSE
+`useGeneration.handleGenerate` → `POST /api/generate {payload, subject, subcats, sourceType, stream: true}` (timeout 90 s no cliente; envia cookie HttpOnly e header `Authorization: Bearer <authToken>`).
+1. **Pré-reserva Atômica:** Executa `INSERT INTO generation_log (user_id, log_date, count) VALUES (?, ?, 1) ON CONFLICT(user_id, log_date) DO UPDATE SET count = count + 1 WHERE count < ?`. Se o limite diário foi atingido, rejeita imediatamente com 429 antes de invocar a IA.
+2. **Streaming em Tempo Real (SSE):** Se `stream: true`, conecta com `stream: true` no provedor upstream e varre tokens acumulados buscando blocos JSON `{ ... }` balanceados. Conforme cada card fecha sua sintaxe, emite evento `data: {"type":"card","card":...}`. O frontend consome via `ReadableStream` e renderiza os cards gerados instantaneamente na tela (<3s de latência percebida).
+3. **Resiliência e Estorno:** Se ocorrer timeout (25s), erro de upstream ou se 0 cards forem extraídos, `refundQuota()` estorna atomicamente a contagem reservada.
 
 ### 4.6 Estudo / SRS
 `StudyTab` filtra pool (matéria/sub/desempenho; modos `due` [rótulo "A Revisar" / badge "Pendentes"], `flagged`, `all`; quantidade 20/…/todos) → `buildQueue` → `FocusMode` (virar com Espaço/`f`; avaliar com 4 botões com prévia dinâmica de dias). Cada avaliação chama `handleRateWithStreak` → `calculateNextReview` (§8.2), atualiza streak/atividade e persiste. O `FocusMode` possui botão "↩ Desfazer (Z)" e atalho de teclado `Z` que reverte a última avaliação através de `revertCard`, reabrindo o card anterior e decrementando a contagem de revisões do dia. Ao fim, `lastFails` recebe ids avaliados como `fail`/`hard`.
 
-### 4.7 Persistência e sincronização
-`usePersist.persist(overrides)`: mescla em `dataRef`, **debounce 800 ms**, grava `localStorage[flashcards-v1]` e, se há `authToken`, `POST /api/sync` com o estado inteiro (retry exponencial 3×, só em 5xx/erro de rede; não em 401/403). Gerencia estado reativo de sincronização (`syncStatus`: `synced`, `syncing`, `error`, `offline`), exibido no `Header` com suporte a reconexão automática e sincronização manual forçada (`triggerManualSync`). Servidor faz `INSERT OR REPLACE` em `app_state` (id `state-<userId>`). **Last-write-wins**, sem versionamento.
+### 4.7 Persistência e sincronização inteligente
+`usePersist.persist(overrides)`: mescla em `dataRef`, **debounce 800 ms**, grava `localStorage[flashcards-v1]` e `POST /api/sync` com o estado inteiro (retry exponencial 3×, só em 5xx/erro de rede; não em 401/403). Gerencia estado reativo de sincronização (`syncStatus`: `synced`, `syncing`, `error`, `offline`), exibido no `Header` com suporte a reconexão automática e sincronização manual forçada (`triggerManualSync`).
+- **Resolução de Conflitos Inteligente (`syncMerge.js`):** Na sincronização entre múltiplos dispositivos, o sistema mescla os estados card a card preservando o histórico de maior intervalo, maior repetição e última revisão mais recente, além de fundir o heatmap diário sem sobrescrita cega.
 
 ### 4.8 Estatísticas
-`useStats` deriva KPIs (pendentes, novos, aprendendo, dominados, maduros, taxa de erro por matéria/submatéria, 7 dias, retenção 30 d). `StatsView` mostra heatmap (`statsActivityByDay`), meta diária, streak e **Agenda da semana** (`revisoes`, inclusive disparo de sessão SRS por sinal `_srsSession`).
+`useStats` deriva KPIs (pendentes, novos, aprendendo, dominados, maduros, taxa de erro por matéria/submatéria, 7 dias, retenção 30 d). `StatsView` é composto por subcomponentes desacoplados:
+- `StatsRetentionKpis`: Total, A Revisar, Dominados, Maduros, meta diária e gráfico Donut.
+- `StatsHeatmap`: Mapa de calor dos últimos 90 dias com células SVG responsivas.
+- `StatsWeeklySchedule`: Projeção semanal SRS e agenda manual.
 
 ### 4.9 Backup e Importação / Exportação
 `ContaModal`: exporta backup completo em JSON `{version:"1.9", exportedAt, cards, archived}`, exporta cards em CSV (RFC 4180 com BOM para compatibilidade com Excel) e exporta em formato compatível com Anki (TSV delimitado por tabulação com quebras em `<br>`). Importa tanto backups JSON quanto arquivos externos em `.csv`, `.tsv` e `.txt` com autodetecção de delimitadores (vírgula, ponto-e-vírgula ou tab) e mapeamento posicional ou por cabeçalhos (`cardImportExport.js`), adicionando os cards importados à base existente.
 
 ### 4.10 Logout
-Frontend dispara `POST /api/auth/logout` com `credentials: "include"`, fazendo o servidor responder com cookie expirado (`Set-Cookie: auth_token=; Max-Age=0`). Em seguida, o cliente remove `authToken`, `keyType`, `genExpiresAt`, `activatedKey`, `activation_skipped` do `localStorage` e zera o store global do Zustand.
+Frontend dispara `POST /api/auth/logout` com `credentials: "include"`, fazendo o servidor responder com cookie expirado (`Set-Cookie: auth_token=; Max-Age=0`). Em seguida, o cliente remove `user_profile`, `keyType`, `genExpiresAt`, `activatedKey`, `activation_skipped` do `localStorage` e zera o store global do Zustand.
+
+### 4.11 Limpeza Automática (*Housekeeping*)
+`POST /api/admin/housekeeping` (protegido por `x-admin-secret` ou perfil `dev`): purga registros de `rate_limit_counters` com mais de 24 horas, `ai_request_metrics` com mais de 60 dias e `analytics_events` com mais de 90 dias, prevenindo crescimento descontrolado do banco D1.
 
 ---
 
 ## 5. Frontend
 
 ### 5.1 Store (`src/store/useAppStore.js`, Zustand)
-Grupos: Auth (`authToken` ← `localStorage`, `user`); Plano (`keyType`, `genUsedToday`, `genLimit`, `genExpiresAt`, `activatedKey`, `showActivation`); Tema (`dark` ∈ `light|dark|amoled`, chave `theme_preference`); Navegação/modais (`activeTab` ∈ `cards|estudar|stats`, `showArchive`, `showConta`, `showManualCreate`, `editingCard`); Sincronização (`syncStatus` ∈ `synced|syncing|error|offline`, `lastSyncAt`); Stats (`streak`, `dailyGoal`=20, `lastFails`, `statsActivityByDay`, `statsLastGoalEdit`, `revisoes`); legado (`caderno` — sem UI, reenviado intacto no sync); telemetria/dev (`featureFlags`, `analyticsConsent`, `aiEstimate`, `aiOpsSummary`, `devLogs`).
+Grupos: Auth (`user` ← `user_profile`, `checkingAuth`, `authToken` em memória); Plano (`keyType`, `genUsedToday`, `genLimit`, `planLimits`, `genExpiresAt`, `activatedKey`, `showActivation`); Tema (`dark` ∈ `light|dark|amoled`, chave `theme_preference`); Navegação/modais (`activeTab` ∈ `cards|estudar|stats`, `showArchive`, `showConta`, `showManualCreate`, `editingCard`); Sincronização (`syncStatus` ∈ `synced|syncing|error|offline`, `lastSyncAt`); Stats (`streak`, `dailyGoal`=20, `lastFails`, `statsActivityByDay`, `statsLastGoalEdit`, `revisoes`); legado (`caderno` — sem UI, reenviado intacto no sync); telemetria/dev (`featureFlags`, `analyticsConsent`, `aiEstimate`, `aiOpsSummary`, `devLogs`).
 
 ### 5.2 Hooks
 - `useCards(initialCards, initialArchived, persist)`: arquivar individual/lote (`archiveCard`, `archiveCards`), restaurar, excluir arquivado/lote (`deleteArchived`, `deleteCards`), limpar arquivo (com `confirm`), atualizar/criar, mudar matéria individual/lote (`changeMateria`, `changeMateriaBatch`), `handleRate`, `revertCard` (reverte card ao snapshot anterior para desfazer avaliação).
+- `useCloudSync`: orquestração centralizada de sincronização em nuvem, status de ativação, limites de cota, flags e telemetria de IA.
 - `useStudy`: matéria/sub/filtro, `studyPool`, `studyDue`, `handleSessionEnd`.
-- `useGeneration`: recebe `authToken` e adiciona `Authorization: Bearer` (ver §4.5).
-- `usePersist`: gerencia debounce (800ms), detecta eventos `online`/`offline`, atualiza `syncStatus` e expõe `triggerManualSync` (ver §4.7). Alerta em `QUOTA_EXCEEDED`.
+- `useGeneration`: suporte a streaming em tempo real SSE (`streamingCards`) com fallback para JSON tradicional e injeção de `credentials: "include"`.
+- `usePersist`: gerencia debounce (800ms), detecta eventos `online`/`offline`, atualiza `syncStatus` e expõe `triggerManualSync`.
 - `useStats`: ver §4.8. `useWindowWidth`: breakpoint mobile < 768 px.
-- `usePwaUpdate`: monitora atualizações do Service Worker (`reg.waiting`, `updatefound`, `controllerchange`) e expõe `showReload`, `updateApp` e `dismissUpdate` (ver §5.6).
+- `usePwaUpdate`: monitora atualizações do Service Worker (`reg.waiting`, `updatefound`, `controllerchange`) e expõe `showReload`, `updateApp` e `dismissUpdate`.
 
 ### 5.3 Utilitários
 - `utils/appCore.js`: `SK="flashcards-v1"`, `RATINGS`, `FILTER_OPTIONS`, datas locais `YYYY-MM-DD`, `isDue`, `isMastered`, `isMature`, `calculateSrsSchedule`, `calculateNextReview` (SM-2 progressivo com `easeFactor`), `getNextDays`, `errRate`, `buildQueue`, `safeHtml` (escapa HTML; `**negrito**`/`*itálico*`), `mkC` (paleta por tema), `store` (wrapper de `localStorage`).
@@ -157,13 +169,15 @@ Convenções: respostas via `trackedJson` (JSON UTF-8, `Cache-Control: no-store`
 | Método & rota | Auth | Entrada | Saída | Erros |
 |---|---|---|---|---|
 | `POST /api/auth/login` | pública | `{credential, loginMethod:'google'\|'access_key'}` | `{token, user{id,email,name,google_id}}` + cookie | 400 sem credencial; 401 token Google inválido/chave inválida; 403 chave não-dev; 404 chave/usuário ausente; 409 chave dev sem vínculo; 500 sem `JWT_SECRET` |
+| `GET /api/auth/me` | usuário | — | `{user{id,email,name,google_id}}` | 401 cookie HttpOnly ausente/inválido; 404 usuário não encontrado |
 | `POST /api/auth/logout` | pública/usuário | — | `{success:true}` + `Set-Cookie: auth_token=; Max-Age=0` | — |
 | `GET /api/sync` | usuário | — | estado JSON do usuário ou `{cards:[],archived:[]}`; registra `first_session` (1×) | 401 |
 | `POST /api/sync` | usuário | objeto JSON ≤ 5 MB (por `length` do texto) | `{success:true}` | 401; 400 JSON inválido/não-objeto; 413 |
-| `GET /api/activate` | usuário | — | `{hasKey,type,limit,usedToday,expiresAt,expired,srsConfig}`; preenche `activated_at` se nulo | 401 |
+| `GET /api/activate` | usuário | — | `{hasKey,type,limit,planLimits,usedToday,expiresAt,expired,srsConfig}`; preenche `activated_at` se nulo | 401 |
 | `POST /api/activate` | usuário | `{key}` | `{success,type,limit,expiresAt}` (ou `alreadyLinked:true`) | 400 formato; 404 chave inexistente; 409 já usada por outra conta / conta tem chave ativa (chaves expiradas são desvinculadas automaticamente) |
 | `DELETE /api/activate` | usuário | — | `{success:true}`; chave vira `type='deleted'`, `used_by`/`activated_at` nulos | 401; 404 sem chave |
-| `POST /api/generate` | usuário | `{payload≤12000, subject, subcats[], sourceType:'raw_input'\|'explanation_bundle'}` | array `[{frente,verso_resposta,verso_fundamentacao}]` + headers `X-RateLimit-*` (timeout 25s por provedor upstream) | 401; 429 (rate limit em `enforce` ou `limitReached` diário); 400 texto longo / erro upstream; 502 JSON/schema inválido da IA |
+| `POST /api/generate` | usuário | `{payload≤12000, subject, subcats[], sourceType:'raw_input'\|'explanation_bundle', stream?:boolean}` | array JSON ou SSE `text/event-stream` com eventos `type:'card'\|'done'\|'error'` + headers `X-RateLimit-*` | 401; 429 (rate limit em `enforce` ou cota diária); 400 texto longo / erro upstream; 502 JSON inválido da IA |
+| `POST /api/admin/housekeeping` | admin (`x-admin-secret` ou `dev`) | — | `{success:true, purged:{rateLimitCounters, aiMetrics, analyticsEvents}}` | 401 não autorizado |
 | `GET /api/flags` | usuário | — | `{hasKey,keyType,flags,defaultsFromKeyType,overrideCount}` | 401 |
 | `POST /api/flags` | usuário + admin (`FEATURE_FLAGS_ADMIN_SECRET`) | `{userId, flagName(^[a-z0-9_]{3,64}$), enabled}` | `{success,…}` (upsert em `user_feature_flags`) | 401; 503 sem secret; 403; 400 |
 | `GET /api/entitlements` | usuário | — | `{userId, shadowMode, keyPlan, enforcedPlan, simulatedPlan, entitlementsEnforced, entitlementsSimulated, overrides, differences}` | 401 |
@@ -213,11 +227,10 @@ Chaves são geradas por `scripts/generate_keys.mjs` (alfabeto sem `I,O,0,1`; 6 b
 ## 8. Regras de negócio
 
 ### 8.1 Planos, limites e expiração
-- Limite diário de gerações: `dev` ∞, `test` 50, `paid` 30, `free` 3 (definido em `activate.js`, `generate.js`, `_lib/entitlements.js` e **duplicado** no front: `CardsTab.jsx`, `ContaModal.jsx`, `App.jsx`).
+- Limite diário de gerações: **centralizado** em `PLAN_LIMITS` (`functions/_lib/entitlements.js`): `dev: null` (ilimitado), `test: 50`, `paid: 30`, `free: 3`. Servido dinamicamente via `GET /api/activate` (`planLimits`) e consumido pelo store Zustand no frontend.
 - Chaves `paid`/`test` expiram 365 dias após `activated_at`; expirada = tratada como `free` (limite 3, `hasKey:false`).
-- Contagem diária no fuso `America/Sao_Paulo`; só incrementa quando a IA devolve ≥ 1 card válido; `dev` não é contado.
+- Contagem diária no fuso `America/Sao_Paulo` com pré-reserva atômica diretamente no D1 (`count = count + 1 WHERE count < ?`); `dev` não é contado; falhas ou 0 cards acionam estorno (`refundQuota()`).
 - Uma conta só pode ter **uma** chave; uma chave só pode pertencer a **uma** conta.
-- `GET /api/activate` retorna `limit` = `LIMITS[type] ?? 1` (tipo desconhecido → 1).
 
 ### 8.2 SRS (SM-2 progressivo)
 O sistema utiliza um algoritmo de repetição espaçada baseado no **SuperMemo SM-2 simplificado e progressivo**:
@@ -245,13 +258,22 @@ Aplicado só em `generate`. Janela padrão 60 s; limite por usuário por plano `
 
 ### 8.5 Entitlements e feature flags
 - Flags por plano: `can_access_generate` (todos true), `can_access_beta` (`test`,`dev`), `can_manage_flags` (`dev`); overrides por usuário em `user_feature_flags`. O front usa `can_access_beta` para o selo Beta e o resumo de IA (fallback: `keyType` dev/test).
-- Entitlements (`can_access_generate`, `can_access_beta`, `can_access_priority_models`, `generate_daily_limit`) + overrides; hoje **informativos**: `shadowMode` vem de `ENTITLEMENTS_SHADOW_MODE !== "0"`, "simulado" = "enforced", `differences` sempre `[]`; `generate` não consulta entitlements.
+- Entitlements (`can_access_generate`, `can_access_beta`, `can_access_priority_models`, `generate_daily_limit`) + overrides; centralizados em `functions/_lib/entitlements.js`.
 
-### 8.6 Geração por IA
-Prompt único `PROMPT_GERAL` (atomicidade, sem numeração de artigos na frente, sem perguntas sim/não, respostas curtas, retorno JSON puro; `[]` se conteúdo irrelevante). Aceita aliases de campos (`pergunta/front`, `resposta/verso/back`, `fundamentacao/base_legal`) e envelope `{cards:[…]}`; descarta itens sem os 3 campos; deduplica por `frente|verso_resposta` normalizados (mantém a fundamentação mais longa). Fallback entre provedores acontece em erro de API/rede (não em JSON inválido). Se todos os itens são inválidos → 502; `[]` explícito → 200 vazio (cliente mostra "Texto insuficiente").
+### 8.6 Geração por IA e Streaming
+Prompt único `PROMPT_GERAL` (atomicidade, sem numeração de artigos na frente, sem perguntas sim/não, respostas curtas, retorno JSON puro; `[]` se conteúdo irrelevante). Aceita aliases de campos (`pergunta/front`, `resposta/verso/back`, `fundamentacao/base_legal`) e envelope `{cards:[…]}`; descarta itens sem os 3 campos; deduplica por `frente|verso_resposta` normalizados (mantém a fundamentação mais longa). Quando solicitado via `stream: true`, emite eventos Server-Sent Events (`type: "card"`) progressivamente conforme cada card fecha seu envelope JSON `{ ... }`. Se todos os itens são inválidos → 502; `[]` explícito → 200 vazio (cliente mostra "Texto insuficiente").
 
 ### 8.7 Privacidade / consentimento
-Analytics do servidor só grava com `analytics_consent=granted`. Eventos: `activation_success`, `first_session` (once), `card_generation`, `paid_conversion` (once). Funil em `docs/analytics-funnel.md`. Termos e privacidade em `public/termos.html` / `privacidade.html`.
+Analytics do servidor só grava com `analytics_consent=granted`. Eventos: `activation_success`, `first_session` (once), `card_generation`, `card_generation_stream`, `paid_conversion` (once). Funil em `docs/analytics-funnel.md`. Termos e privacidade em `public/termos.html` / `privacidade.html`.
+
+### 8.8 Renderização Matemática (KaTeX)
+O sistema suporta fórmulas matemáticas TeX delimitadas por `$inline$` e `$$display$$`. As expressões são processadas na sanitização `safeHtml` e convertidas via KaTeX em elementos HTML encapsulados em contêineres `.katex-display-wrapper` e `.katex-inline-wrapper` (`overflow-x: auto`, `-webkit-overflow-scrolling: touch`), garantindo que fórmulas extensas possam ser deslizadas horizontalmente com o polegar sem distorcer o layout no smartphone.
+
+### 8.9 Diretrizes Móveis (Mobile-First)
+- Áreas de toque interativas com tamanho mínimo de $44\times 44\text{px}$ (`.btn-mobile-touch`).
+- Zona do polegar respeitando `env(safe-area-inset-bottom)` (`.safe-bottom-bar`).
+- Tipografia fluida com `clamp()` e contêineres de rolagem horizontal inercial.
+- Carregamento progressivo de flashcards com esqueleto animado (`.skeleton-box` com shimmer).
 
 ---
 

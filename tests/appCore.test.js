@@ -156,6 +156,25 @@ describe("safeHtml sanitization", () => {
     expect(cleanFront).not.toContain("**");
     expect(cleanFront).toContain("Texto importante na frente.");
   });
+
+  it("renderiza fórmulas matemáticas inline com contêiner mobile KaTeX", () => {
+    const input = "Fórmula: $E = mc^2$ no verso.";
+    const rendered = safeHtml(input, true);
+
+    expect(rendered).toContain("katex-inline-wrapper");
+    expect(rendered).toContain("overflow-x:auto");
+    expect(rendered).toContain("katex");
+    expect(rendered).not.toContain("$E = mc^2$");
+  });
+
+  it("renderiza blocos de fórmula $$...$$ centralizados com scroll horizontal seguro", () => {
+    const input = "$$\\int_{0}^{1} x dx = \\frac{1}{2}$$";
+    const rendered = safeHtml(input, true);
+
+    expect(rendered).toContain("katex-display-wrapper");
+    expect(rendered).toContain("-webkit-overflow-scrolling:touch");
+    expect(rendered).toContain("katex");
+  });
 });
 
 describe("mkC temas de cor", () => {

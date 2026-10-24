@@ -71,14 +71,51 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "Dados inválidos." }, 400);
     }
 
-    // Salva tudo como JSON único — simples, sem perda de campos
+    // Busca o estado atual no servidor para verificar se há dados a mesclar
+    const existingRow = await context.env.DB.prepare(
+      "SELECT data, updated_at FROM app_state WHERE id = ?"
+    ).bind(`state-${userId}`).first();
+
+    let finalData = data;
+    if (existingRow && existingRow.data) {
+      try {
+        const existingData = JSON.parse(existingRow.data);
+        if (existingData && existingData._updatedAt && data._updatedAt && existingData._updatedAt > data._updatedAt) {
+          // Servidor possui dados mais recentes que a base do cliente: executa união segura
+          const mergedCards = [];
+          const remoteCardsMap = new Map();
+          (existingData.cards || []).forEach((c) => { if (c?.id) remoteCardsMap.set(c.id, c); });
+          (data.cards || []).forEach((c) => {
+            if (c?.id && remoteCardsMap.has(c.id)) {
+              const remote = remoteCardsMap.get(c.id);
+              const histLocal = c.reviewHistory || [];
+              const histRemote = remote.reviewHistory || [];
+              const base = histLocal.length >= histRemote.length ? c : remote;
+              mergedCards.push({ ...remote, ...c, ...base });
+              remoteCardsMap.delete(c.id);
+            } else if (c?.id) {
+              mergedCards.push(c);
+            }
+          });
+          remoteCardsMap.forEach((c) => mergedCards.push(c));
+          finalData = { ...existingData, ...data, cards: mergedCards };
+        }
+      } catch {
+        // Fallback gracioso
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    finalData._updatedAt = nowIso;
+
+    // Salva estado com timestamp atualizado
     await context.env.DB.prepare(
-      "INSERT OR REPLACE INTO app_state (id, data) VALUES (?, ?)"
+      "INSERT OR REPLACE INTO app_state (id, data, updated_at) VALUES (?, ?, ?)"
     )
-      .bind(`state-${userId}`, JSON.stringify(data))
+      .bind(`state-${userId}`, JSON.stringify(finalData), nowIso)
       .run();
 
-    return trackedJson(context, trace, { success: true }, 200);
+    return trackedJson(context, trace, { success: true, updatedAt: nowIso }, 200);
 
   } catch (err) {
     return trackedJson(context, trace, { error: err.message }, 500, { error: err });

@@ -1,0 +1,227 @@
+import { memo } from "react";
+import { mkId, todayLocal } from "../../utils/appCore.js";
+
+const RATING_COLORS = { fail: "#ff0008", hard: "#ba8404", good: "#259404", easy: "#0011ff" };
+const RATING_LABELS = { fail: "Errei", hard: "Difícil", good: "Média", easy: "Fácil" };
+
+const StatsWeeklySchedule = memo(({
+  cards,
+  revisoes,
+  onRevisoesChange,
+  isMobile,
+  C,
+  secLbl,
+  revisaoSRSModal,
+  setRevisaoSRSModal,
+  srsQtd,
+  setSrsQtd,
+  novaRevisao,
+  setNovaRevisao,
+}) => {
+  const listaRevisoes = revisoes || [];
+  const revisoesMap = {};
+  listaRevisoes.forEach((r) => {
+    if (!revisoesMap[r.data]) revisoesMap[r.data] = [];
+    revisoesMap[r.data].push(r);
+  });
+
+  // 7 dias: hoje (offset=0) até +6
+  const dias = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return {
+      ds,
+      isToday: i === 0,
+      weekDay: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()],
+      dayNum: d.getDate(),
+    };
+  });
+
+  const srsMap = {};
+  cards.forEach((c) => {
+    if (!c.nextReview) return;
+    if (!srsMap[c.nextReview]) srsMap[c.nextReview] = { fail: 0, hard: 0, good: 0, easy: 0, total: 0 };
+    const lastKey = c.reviewHistory?.length ? c.reviewHistory[c.reviewHistory.length - 1].key : "fail";
+    if (srsMap[c.nextReview][lastKey] !== undefined) srsMap[c.nextReview][lastKey]++;
+    srsMap[c.nextReview].total++;
+  });
+
+  const handleAddRevisao = () => {
+    if (!novaRevisao.texto.trim() || !novaRevisao.data) return;
+    const nova = { id: mkId(), texto: novaRevisao.texto.trim(), data: novaRevisao.data, concluida: false, tipo: "manual" };
+    onRevisoesChange([...listaRevisoes, nova]);
+    setNovaRevisao({ texto: "", data: todayLocal() });
+  };
+
+  const handleToggleRevisao = (id) => onRevisoesChange(listaRevisoes.map((r) => (r.id === id ? { ...r, concluida: !r.concluida } : r)));
+  const handleDeleteRevisao = (id) => onRevisoesChange(listaRevisoes.filter((r) => r.id !== id));
+  const handleIniciarSRS = (ds, srs) => {
+    const cardsDodia = cards.filter((c) => c.nextReview === ds);
+    setRevisaoSRSModal({ ds, cards: cardsDodia, total: srs.total });
+    setSrsQtd(Math.min(srs.total, 10));
+  };
+
+  return (
+    <>
+      {revisaoSRSModal && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 900, padding: "1rem" }}
+          onClick={() => setRevisaoSRSModal(null)}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ background: C.bg, border: `1px solid ${C.borderStrong}`, borderRadius: "16px", padding: "1.4rem", maxWidth: "340px", width: "100%", boxShadow: C.shadowCard }}>
+            <div style={{ fontSize: "0.92rem", color: C.text, marginBottom: "0.25rem" }}>Iniciar revisão</div>
+            <div style={{ fontSize: "0.72rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", marginBottom: "1.1rem" }}>
+              {revisaoSRSModal.total} card{revisaoSRSModal.total !== 1 ? "s" : ""} agendado{revisaoSRSModal.total !== 1 ? "s" : ""} para {revisaoSRSModal.ds.split("-").reverse().join("/")}
+            </div>
+            <label style={{ fontSize: "0.58rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", display: "block", marginBottom: "0.35rem" }}>Quantos revisar?</label>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", marginBottom: "1.1rem" }}>
+              <input type="range" min={1} max={revisaoSRSModal.total} value={srsQtd} onChange={(e) => setSrsQtd(Number(e.target.value))} style={{ flex: 1 }} />
+              <span style={{ fontSize: "1rem", fontWeight: "bold", color: C.goldMid, fontFamily: "'Inter', sans-serif", minWidth: "32px", textAlign: "right" }}>{srsQtd}</span>
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button onClick={() => setRevisaoSRSModal(null)} style={{ flex: 1, background: "none", border: `1px solid ${C.border}`, color: C.textDim, padding: "0.55rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "10px" }}>Cancelar</button>
+              <button
+                onClick={() => {
+                  const pool = revisaoSRSModal.cards.slice(0, srsQtd);
+                  setRevisaoSRSModal(null);
+                  if (pool.length > 0 && typeof onRevisoesChange === "function") {
+                    onRevisoesChange([...listaRevisoes, { _srsSession: true, cardIds: pool.map((c) => c.id), id: "_srs_tmp" }]);
+                  }
+                }}
+                style={{ flex: 1, background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, border: "none", color: "#fff", padding: "0.55rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: "pointer", borderRadius: "10px" }}
+              >
+                ▶ Iniciar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        {/* Cabeçalho */}
+        <div style={{ padding: "0.5rem 1rem", borderBottom: `1px solid ${C.divider}`, background: C.surface }}>
+          <label style={{ ...secLbl, marginBottom: 0 }}>Agenda da semana</label>
+        </div>
+
+        {/* Formulário lembrete */}
+        <div style={{ padding: "0.6rem 1rem", borderBottom: `1px solid ${C.divider}`, display: "flex", gap: "0.5rem", alignItems: "flex-end", flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 180px" }}>
+            <div style={{ fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Lembrete</div>
+            <input
+              value={novaRevisao.texto}
+              onChange={(e) => setNovaRevisao((p) => ({ ...p, texto: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === "Enter") handleAddRevisao(); }}
+              placeholder="Ex: Rever Direito Civil"
+              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", boxSizing: "border-box" }}
+            />
+          </div>
+          <div style={{ flex: "0 0 auto" }}>
+            <div style={{ fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Data</div>
+            <input
+              type="date"
+              value={novaRevisao.data}
+              onChange={(e) => setNovaRevisao((p) => ({ ...p, data: e.target.value }))}
+              style={{ background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", colorScheme: "auto" }}
+            />
+          </div>
+          <button
+            onClick={handleAddRevisao}
+            disabled={!novaRevisao.texto.trim()}
+            style={{ height: "34px", padding: "0 1rem", background: novaRevisao.texto.trim() ? `linear-gradient(135deg,${C.gold},${C.goldMid})` : C.divider, color: novaRevisao.texto.trim() ? "#fff" : C.textFaint, border: "none", borderRadius: "10px", fontSize: "0.74rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: novaRevisao.texto.trim() ? "pointer" : "not-allowed", whiteSpace: "nowrap" }}
+          >
+            + Add
+          </button>
+        </div>
+
+        {/* 7 dias — desktop: linha horizontal, mobile: coluna */}
+        <div style={{ display: isMobile ? "flex" : "grid", flexDirection: isMobile ? "column" : undefined, gridTemplateColumns: isMobile ? undefined : "repeat(7, 1fr)", flex: 1 }}>
+          {dias.map((dia, di) => {
+            const srs = srsMap[dia.ds];
+            const manuais = revisoesMap[dia.ds] || [];
+            const hasContent = (srs && srs.total > 0) || manuais.length > 0;
+            return (
+              <div
+                key={dia.ds}
+                style={{
+                  borderRight: !isMobile && di < 6 ? `1px solid ${C.divider}` : "none",
+                  borderBottom: isMobile && di < 6 ? `1px solid ${C.divider}` : "none",
+                  padding: "0.65rem 0.6rem 0",
+                  background: dia.isToday ? C.surface : "transparent",
+                  display: "flex",
+                  flexDirection: "column",
+                  minHeight: isMobile ? undefined : "160px",
+                }}
+              >
+                {/* Cabeçalho do dia */}
+                <div style={{ marginBottom: "0.45rem", display: "flex", alignItems: "baseline", gap: "0.3rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "1.2rem", fontWeight: "bold", lineHeight: 1, color: dia.isToday ? C.goldMid : C.text, fontFamily: "'Inter', sans-serif" }}>{dia.dayNum}</span>
+                  <span style={{ fontSize: "0.62rem", color: dia.isToday ? C.goldMid : C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: dia.isToday ? "bold" : "normal" }}>{dia.weekDay}</span>
+                  {dia.isToday && <span style={{ fontSize: "0.48rem", background: C.goldMid, color: "#fff", borderRadius: "3px", padding: "0.05rem 0.28rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", marginLeft: "auto" }}>hoje</span>}
+                </div>
+
+                {srs && srs.total > 0 && (
+                  <div style={{ height: "1px", background: C.divider, opacity: 0.5, margin: "0 -0.6rem 0.4rem" }} />
+                )}
+
+                {srs && srs.total > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", marginBottom: "0.3rem" }}>
+                      {["fail", "hard", "good", "easy"].filter((k) => srs[k] > 0).map((k) => (
+                        <div
+                          key={k}
+                          title={RATING_LABELS[k]}
+                          style={{ display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", background: RATING_COLORS[k] + "22", border: `1.5px solid ${RATING_COLORS[k]}55`, borderRadius: "8px", padding: "6px 4px", gap: "2px" }}
+                        >
+                          <span style={{ fontSize: "0.88rem", color: RATING_COLORS[k], fontFamily: "'Inter', sans-serif", fontWeight: "bold", lineHeight: 1 }}>{srs[k]}</span>
+                          <span style={{ fontSize: "0.42rem", color: RATING_COLORS[k], fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.06em", opacity: 0.8 }}>{RATING_LABELS[k]}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {manuais.map((r) => (
+                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "0.25rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", padding: "0.3rem 0.45rem" }}>
+                    <button
+                      onClick={() => handleToggleRevisao(r.id)}
+                      aria-label={r.concluida ? "Desmarcar" : "Concluir"}
+                      style={{ width: "14px", height: "14px", minWidth: "14px", borderRadius: "3px", border: `1.5px solid ${r.concluida ? C.green : C.border}`, background: r.concluida ? C.green : "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                    >
+                      {r.concluida && <span style={{ fontSize: "0.5rem", color: "#fff", lineHeight: 1 }}>✓</span>}
+                    </button>
+                    <span style={{ flex: 1, fontSize: "0.68rem", color: r.concluida ? C.textFaint : C.text, fontFamily: "'Inter', sans-serif", textDecoration: r.concluida ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.texto}</span>
+                    <button
+                      onClick={() => handleDeleteRevisao(r.id)}
+                      aria-label="Excluir"
+                      style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.7rem", lineHeight: 1, padding: 0, opacity: 0.5, flexShrink: 0 }}
+                    >✕</button>
+                  </div>
+                ))}
+
+                {!hasContent && (
+                  <div style={{ fontSize: "0.56rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textAlign: "center", opacity: 0.5, flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>—</div>
+                )}
+
+                {srs && srs.total > 0 && (
+                  <div style={{ marginTop: "auto" }}>
+                    <div style={{ height: "1px", background: C.divider, opacity: 0.5, margin: "0 -0.6rem" }} />
+                    <button
+                      onClick={() => handleIniciarSRS(dia.ds, srs)}
+                      style={{ width: "100%", background: "transparent", border: "none", color: C.goldMid, padding: "0.5rem 0", fontSize: "0.68rem", fontFamily: "'Lora', Georgia, serif", cursor: "pointer", textAlign: "center", fontWeight: "bold", letterSpacing: "0.05em" }}
+                    >
+                      ▶ Revisar {srs.total}
+                    </button>
+                  </div>
+                )}
+                {!srs && <div style={{ height: "0.65rem" }} />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+});
+
+export default StatsWeeklySchedule;

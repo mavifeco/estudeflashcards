@@ -5,8 +5,9 @@
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 import { trackEvent, trackEventOnce } from "./analytics.js";
+import { PLAN_LIMITS } from "../_lib/entitlements.js";
 
-const LIMITS = { dev: null, test: 50, paid: 30, free: 3 };
+const LIMITS = PLAN_LIMITS;
 
 // Retorna a data atual no fuso de Brasília
 function todayBrasilia() {
@@ -64,7 +65,8 @@ export async function onRequestGet(context) {
     return respond({
       hasKey: !!keyRow && !expired,
       type: expired ? "free" : type,
-      limit: expired ? 3 : limit,
+      limit: expired ? LIMITS.free : limit,
+      planLimits: LIMITS,
       usedToday,
       expiresAt,
       expired: expired || false,

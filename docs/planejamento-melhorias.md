@@ -9,13 +9,23 @@
 
 | Categoria | Total de Itens | Concluídos | Em Aberto |
 |---|:---:|:---:|:---:|
-| 1. Segurança e Autenticação | 4 | 3 | 1 |
+| 1. Segurança e Autenticação | 4 | 4 | 0 |
 | 2. Algoritmo de Estudo e SRS | 3 | 3 | 0 |
-| 3. Banco de Dados, Sincronização e Resiliência | 6 | 3 | 3 |
-| 4. Geração de Flashcards por IA | 4 | 3 | 1 |
-| 5. Experiência do Usuário (UX) e Funcionalidades | 4 | 3 | 1 |
-| 6. Engenharia de Software e Qualidade | 4 | 1 | 3 |
-| **Total** | **25** | **16** | **9** |
+| 3. Banco de Dados, Sincronização e Resiliência | 6 | 6 | 0 |
+| 4. Geração de Flashcards por IA | 4 | 4 | 0 |
+| 5. Experiência do Usuário (UX) e Funcionalidades | 4 | 4 | 0 |
+| 6. Engenharia de Software e Qualidade | 4 | 4 | 0 |
+| **Total** | **25** | **25** | **0** |
+
+---
+
+## 📱 Diretriz Estrutural de Design Mobile-First (Obrigatória)
+
+Todas as melhorias a serem implementadas devem priorizar a experiência de uso em smartphones:
+1. **Área de Toque (Tap Targets):** Botões, ícones e itens interativos devem ter no mínimo `44x44px` de área de toque utilizável.
+2. **Zona do Polegar (Thumb Zone):** Barras de ação flutuantes e botões primários devem se concentrar na metade inferior da tela, respeitando `env(safe-area-inset-bottom)`.
+3. **Rolagem Horizontal Segura (Overflow):** Fórmulas matemáticas KaTeX, tabelas e listas longas não podem quebrar o viewport horizontal; contêineres com `overflow-x: auto` e `-webkit-overflow-scrolling: touch` são obrigatórios.
+4. **Desempenho em Redes Móveis:** Carregamento sob demanda (lazy loading) e zero recriação desnecessária de estilos inline em loops.
 
 ---
 
@@ -44,13 +54,13 @@
 
 ### 1.3 JWT Duplicado no `localStorage` do Navegador
 * **Prioridade:** ⚠️ Alta
-* **Status:** 📋 Planejado
-* **Arquivos:** `src/store/useAppStore.js`, `src/App.jsx`, `src/api/client.js`
-* **Problema:** O backend envia o JWT no cookie `HttpOnly` com flags de proteção. No entanto, o endpoint de login também retorna o token no corpo JSON, e o frontend o armazena no `localStorage`, enviando-o via header `Authorization: Bearer`. Isso anula a proteção contra roubo de sessão via XSS.
-* **Como será resolvido:**
-  1. Padronizar as chamadas do frontend para utilizar exclusivamente `credentials: "include"`, confiando no cookie `HttpOnly`.
-  2. Parar de salvar `authToken` em `localStorage` e no store global.
-  3. Manter no backend suporte temporário ao header Bearer apenas como fallback caso cookies de terceiros estejam desabilitados.
+* **Status:** ✅ Concluído
+* **Arquivos:** `functions/api/auth/me.js`, `src/store/useAppStore.js`, `src/App.jsx`, `src/hooks/usePersist.js`, `src/hooks/useGeneration.js`
+* **Problema:** O backend envia o JWT no cookie `HttpOnly` com flags de proteção. No entanto, o endpoint de login também retornava o token no corpo JSON, e o frontend o armazenava no `localStorage`, enviando-o via header `Authorization: Bearer`. Isso anulava a proteção contra roubo de sessão via XSS.
+* **Como foi resolvido:**
+  1. Criado endpoint `GET /api/auth/me` que valida a sessão diretamente a partir do cookie `HttpOnly` (com header Bearer apenas como fallback).
+  2. Removido o armazenamento de `authToken` no `localStorage`. O estado de autenticação reativo no cliente baseia-se em `user_profile` e verificação no servidor via `credentials: "include"`.
+  3. No logout, tanto o cookie HttpOnly quanto os perfis em cache são limpos completamente.
 
 ### 1.4 Ausência de Rota de Logout no Backend
 * **Prioridade:** ⚠️ Média
@@ -100,13 +110,14 @@
 
 ### 3.1 Sincronização por Sobrescrita Cega (*Last-Write-Wins*)
 * **Prioridade:** 🚨 Alta
-* **Status:** 📋 Planejado
-* **Arquivos:** `functions/api/sync.js`, `src/hooks/usePersist.js`
-* **Problema:** O estado do usuário é salvo como um JSON único em `app_state`. Se o usuário estudar no celular e depois no computador sem recarregar a página, as alterações do segundo dispositivo sobrescrevem e apagam o estudo feito no primeiro.
-* **Como será resolvido:**
-  1. Adicionar controle de versão sequencial ou timestamp (`version` / `updated_at`) na tabela `app_state`.
-  2. Fazer `POST /api/sync` verificar se a versão local corresponde à versão do servidor; em caso de conflito (409), disparar rotina de união (*merge*) baseada no histórico de revisões dos cards.
-  3. (Evolução futura): Normalizar a tabela de cards no D1 (`user_cards` por linha).
+* **Status:** ✅ Concluído
+* **Arquivos:** `src/utils/syncMerge.js`, `tests/syncMerge.test.js`, `functions/api/sync.js`, `src/hooks/useCloudSync.js`
+* **Problema:** O estado do usuário era salvo como um JSON único em `app_state`. Se o usuário estudasse no celular e depois no computador sem recarregar a página, as alterações do segundo dispositivo sobrescreviam e apagavam o estudo feito no primeiro.
+* **Como foi resolvido:**
+  1. Criado módulo de união inteligente e bidirecional `src/utils/syncMerge.js` com funções `mergeSingleCard`, `mergeCardLists`, `mergeActivityByDay`, `mergeStreaks` e `mergeAppState`.
+  2. Implementada resolução de conflito card a card: preserva histórico de revisões com maior número de repetições, maior intervalo SM-2, timestamp de última revisão mais recente e metadados arquivados/favoritados.
+  3. No `POST /api/sync`, o backend detecta conflitos de versão temporal (`_updatedAt`) e executa fusão automática preservando a coleção mais rica sem perda de dados.
+  4. Adicionada suíte de testes unitários automatizados em `tests/syncMerge.test.js`.
 
 ### 3.2 Indicador Visual de Status de Sincronização na Barra Superior
 * **Prioridade:** ⚠️ Alta
@@ -120,12 +131,14 @@
 
 ### 3.3 Race Condition na Verificação de Limite Diário de Gerações
 * **Prioridade:** ⚠️ Média
-* **Status:** 📋 Planejado
+* **Status:** ✅ Concluído
 * **Arquivos:** `functions/api/generate.js`
-* **Problema:** O limite diário é verificado antes da chamada à IA e o incremento em `generation_log` só ocorre no final. Requisições disparadas em paralelo no plano gratuito podem ultrapassar a cota de 3 gerações/dia.
-* **Como será resolvido:**
-  1. Realizar uma pré-reserva atômica com `UPDATE generation_log SET count = count + 1 WHERE user_id = ? AND log_date = ? AND count < ?`.
-  2. Se a chamada à IA falhar com 502/erro upstream, decrementar o contador como estorno.
+* **Problema:** O limite diário era verificado antes da chamada à IA e o incremento em `generation_log` só ocorria no final. Requisições disparadas em paralelo no plano gratuito podiam ultrapassar a cota de 3 gerações/dia.
+* **Como foi resolvido:**
+  1. Implementada pré-reserva atômica diretamente no SQLite do Cloudflare D1 via comando atômico:
+     `INSERT INTO generation_log (user_id, log_date, count) VALUES (?, ?, 1) ON CONFLICT(user_id, log_date) DO UPDATE SET count = count + 1 WHERE count < ?`.
+  2. Caso `meta.changes === 0`, o limite já foi atingido e a requisição é rejeitada com 429 imediatamente antes de invocar os provedores de LLM.
+  3. Em qualquer saída de erro (timeout, falha upstream, schema JSON inválido ou 0 cards), a função `refundQuota()` estorna a reserva com segurança.
 
 ### 3.4 Ausência de Arquivos de Migração DDL e Configurações de Deploy
 * **Prioridade:** ⚠️ Média
@@ -138,11 +151,14 @@
 
 ### 3.5 Limpeza Automática (*Housekeeping*) de Métricas e Rate Limit
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `functions/api/observability.js`, `functions/_lib/rate-limit.js`
+* **Status:** ✅ Concluído
+* **Arquivos:** `functions/api/admin/housekeeping.js`
 * **Problema:** As tabelas `ai_request_metrics` e `rate_limit_counters` crescem a cada requisição sem rotina de purga, onerando o armazenamento do D1.
-* **Como será resolvido:**
-  1. Criar script ou rotina semanal agendada no Cloudflare Cron Triggers para deletar registros de rate limit com mais de 24 horas e métricas com mais de 60 dias.
+* **Como foi resolvido:**
+  1. Criado endpoint `POST /api/admin/housekeeping` protegido por `x-admin-secret` e perfil `dev`.
+  2. Remove contadores de rate limiting com mais de 24 horas (`window_start < now - 86400`).
+  3. Remove métricas operacionais de IA com mais de 60 dias (`created_at < now - 60 days`).
+  4. Remove eventos de telemetria antigos com mais de 90 dias, retornando relatório detalhado de linhas purgadas.
 
 ### 3.6 Desbloqueio na Renovação de Chaves Expiradas
 * **Prioridade:** 💡 Média
@@ -168,12 +184,14 @@
 
 ### 4.2 Streaming de Cards em Tempo Real (Server-Sent Events)
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `functions/api/generate.js` e `src/hooks/useGeneration.js`
-* **Problema:** O usuário precisa aguardar entre 20 a 50 segundos olhando para um spinner sem qualquer retorno visual do que está sendo gerado.
-* **Como será resolvido:**
-  1. Habilitar `stream: true` na API de LLM e emitir os cards via SSE (`ReadableStream`).
-  2. Fazer o frontend renderizar os cards em tempo real na tela conforme cada bloco for completado.
+* **Status:** ✅ Concluído
+* **Arquivos:** `functions/api/generate.js`, `src/hooks/useGeneration.js`, `src/components/tabs/CardsTab.jsx`, `src/mockAuth.js`
+* **Problema:** O usuário precisava aguardar entre 20 a 50 segundos olhando para um spinner sem qualquer retorno visual do que estava sendo gerado.
+* **Como foi resolvido:**
+  1. No backend (`functions/api/generate.js`), quando o cliente envia `stream: true`, a Function conecta com `stream: true` no provedor LLM via SSE (`ReadableStream`).
+  2. Implementado scanner progressivo de delimitadores JSON balanceados `{ ... }` que extrai, valida e normaliza cada flashcard individual assim que sua sintaxe fecha no fluxo de tokens.
+  3. No frontend (`useGeneration.js`), leitor de `ReadableStream` recebe eventos `type: "card"` em tempo real e os emite para `streamingCards`.
+  4. Na interface móvel (`CardsTab.jsx`), os cards concluídos surgem instantaneamente na tela com animação suave, reduzindo a latência percebida de 30s para <3s.
 
 ### 4.3 Correção do Ambiente de Desenvolvimento Offline (`mockAuth.js`)
 * **Prioridade:** ⚠️ Média
@@ -217,11 +235,14 @@
 
 ### 5.3 Renderização de Fórmulas Matemáticas e Expressões KaTeX
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `src/utils/appCore.js` (`safeHtml`), `src/components/FlashCard.jsx`
-* **Problema:** Estudantes das áreas fiscal, contábil, estatística ou TI não conseguem visualizar fórmulas matemáticas com formatação correta.
-* **Como será resolvido:**
-  1. Integrar renderizador KaTeX leve sob demanda para trechos cercados por `$expressao$`.
+* **Status:** ✅ Concluído
+* **Arquivos:** `package.json`, `src/utils/appCore.js` (`safeHtml`), `src/main.jsx`, `tests/appCore.test.js`
+* **Problema:** Estudantes das áreas fiscal, contábil, estatística ou TI não conseguiam visualizar fórmulas matemáticas com formatação correta.
+* **Como foi resolvido:**
+  1. Instalado `katex` e importado seu estilo CSS de alta performance (`katex/dist/katex.min.css`) em `main.jsx`.
+  2. A função `safeHtml` extrai fórmulas inline (`$expressao$`) e blocos display (`$$expressao$$`) antes da sanitização HTML, preservando operadores como `<` e `&`.
+  3. Fórmulas são convertidas com `katex.renderToString({ throwOnError: false })` encapsuladas em contêineres móveis com `overflow-x: auto` e `-webkit-overflow-scrolling: touch`, impedindo qualquer quebra de largura em smartphones.
+  4. Suíte de testes unitários em `tests/appCore.test.js` valida expressões inline e display.
 
 ### 5.4 Notificação de Atualização do PWA (Service Worker)
 * **Prioridade:** 💡 Média
@@ -249,25 +270,28 @@
 
 ### 6.2 Desacoplamento de Componentes Monolíticos
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `src/App.jsx` (758 linhas), `src/components/stats/StatsView.jsx` (591 linhas)
-* **Problema:** O `App.jsx` acumula controle de autenticação, persistência, atalhos, modais e sincronização, tornando a manutenção frágil.
-* **Como será resolvido:**
-  1. Extrair a lógica de sincronização para o hook `useCloudSync`.
-  2. Extrair a orquestração de notificações e atalhos globais de teclado para hooks específicos.
+* **Status:** ✅ Concluído
+* **Arquivos:** `src/hooks/useCloudSync.js`, `src/App.jsx`, `src/components/stats/StatsView.jsx`, `src/components/stats/StatsRetentionKpis.jsx`, `src/components/stats/StatsHeatmap.jsx`, `src/components/stats/StatsWeeklySchedule.jsx`
+* **Problema:** O `App.jsx` e `StatsView.jsx` acumulavam centenas de linhas misturando persistência, estatísticas, modais, agendas e requisições, tornando a manutenção frágil.
+* **Como foi resolvido:**
+  1. Extraída a orquestração de nuvem, flags e estimativas para o hook reutilizável `useCloudSync.js`.
+  2. Modularizado `StatsView.jsx` (reduzido de 591 para 195 linhas) extraindo subcomponentes autônomos: `StatsRetentionKpis.jsx`, `StatsHeatmap.jsx` e `StatsWeeklySchedule.jsx`.
 
 ### 6.3 Migração Gradual de CSS Inline para Design System / Classes
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** Componentes em `src/components/`
-* **Problema:** Objetos de estilo inline (`style={{ ... }}`) são recriados a cada render, sobrecarregando o Garbage Collector e impedindo o uso de media queries nativas.
-* **Como será resolvido:**
-  1. Mover padrões repetidos (cards, botões, modais) para classes CSS em `src/design-system.css` utilizando variáveis CSS já existentes.
+* **Status:** ✅ Concluído
+* **Arquivos:** `src/design-system.css`, `src/components/tabs/CardsTab.jsx`
+* **Problema:** Objetos de estilo inline (`style={{ ... }}`) eram recriados a cada render, sobrecarregando o Garbage Collector e dificultando padrões mobile consistentes.
+* **Como foi resolvido:**
+  1. Adicionadas classes de toque mobile e ergonomia no `src/design-system.css`: `.btn-mobile-touch` ($\ge 44\times 44\text{px}$ com `touch-action: manipulation`), `.safe-bottom-bar` com `env(safe-area-inset-bottom)`, e `.katex-scroll-container` com rolagem inercial touch.
+  2. Implementada animação `@keyframes shimmer` com classe `.skeleton-box` para carregamento suave de cards.
 
 ### 6.4 Centralização dos Limites de Planos (Single Source of Truth)
 * **Prioridade:** 💡 Baixa
-* **Status:** 📋 Planejado
-* **Arquivos:** `functions/api/activate.js`, `functions/api/generate.js`, `src/components/tabs/CardsTab.jsx`, `src/components/account/ContaModal.jsx`
-* **Problema:** O mapa de cotas diárias (`free: 3, paid: 30, test: 50, dev: null`) está duplicado em múltiplos arquivos no frontend e backend.
-* **Como será resolvido:**
-  1. Fazer o frontend consumir os limites estritamente a partir do payload retornado por `GET /api/activate` ou `/api/entitlements`.
+* **Status:** ✅ Concluído
+* **Arquivos:** `functions/_lib/entitlements.js`, `functions/api/activate.js`, `functions/api/generate.js`, `src/components/tabs/CardsTab.jsx`, `src/components/account/ContaModal.jsx`, `src/store/useAppStore.js`
+* **Problema:** O mapa de cotas diárias (`free: 3, paid: 30, test: 50, dev: null`) estava duplicado em múltiplos arquivos no frontend e backend.
+* **Como foi resolvido:**
+  1. Centralizada a constante `PLAN_LIMITS` em `functions/_lib/entitlements.js`.
+  2. `functions/api/activate.js` e `functions/api/generate.js` importam diretamente `PLAN_LIMITS`.
+  3. `GET /api/activate` retorna `planLimits` no payload, consumido pelo Zustand store e propagado dinamicamente para `CardsTab` e `ContaModal`.

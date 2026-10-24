@@ -1,5 +1,5 @@
 import { memo, useState, useMemo } from "react";
-import { todayLocal } from "../../utils/appCore.js";
+import { todayLocal, safeHtml } from "../../utils/appCore.js";
 import Icons from "../Icons.jsx";
 import FlashCard from "../FlashCard.jsx";
 import SmartFilter from "../ui/SmartFilter.jsx";
@@ -33,7 +33,7 @@ const ramoOptions = [
   "Inglês"
 ];
 
-const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBatch, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, textInpSt, setEditingCard, setShowManualCreate, changeMateria, handleFlag }) => {
+const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBatch, genUsedToday, keyType, genLimit, planLimits, generateEstimate, input, setInput, loading, streamingCards, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, textInpSt, setEditingCard, setShowManualCreate, changeMateria, handleFlag }) => {
   const [filterMateria, setFilterMateria] = useState("Todas");
   const [filterSub, setFilterSub] = useState("Todas");
   const [filterPerf, setFilterPerf] = useState("todas");
@@ -380,7 +380,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                             </button>
 
                             {keyType !== "dev" && (() => {
-                              const lim = keyType === "paid" ? 30 : keyType === "test" ? 50 : 3;
+                              const lim = genLimit ?? planLimits?.[keyType] ?? (keyType === "paid" ? 30 : keyType === "test" ? 50 : 3);
                               const remaining = Math.max(0, lim - (genUsedToday ?? 0));
                               if (remaining === 0) return (
                                 <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "'Inter', sans-serif", textAlign: "center", lineHeight: 1.5, marginTop: "6px" }}>
@@ -425,13 +425,51 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                       flexShrink: 0,
                     }} />
                     <span style={{ fontSize: "0.85rem", color: C.text, fontFamily: "'Inter', sans-serif", lineHeight: 1.5 }}>
-                      Seus flashcards estão sendo sintetizados pela IA, por favor aguarde...
+                      {streamingCards && streamingCards.length > 0
+                        ? `Sintetizando cards em tempo real (${streamingCards.length} gerados)...`
+                        : "Seus flashcards estão sendo sintetizados pela IA, por favor aguarde..."}
                     </span>
                   </div>
 
-                  {/* Skeletons representativos */}
+                  {/* Cards concluídos via SSE em tempo real */}
+                  {streamingCards && streamingCards.length > 0 && (
+                    <div style={{ marginBottom: "1.2rem" }}>
+                      <div className="card-grid">
+                        {streamingCards.map((sc, i) => (
+                          <div
+                            key={sc.id || i}
+                            style={{
+                              background: C.card,
+                              border: `1.5px solid ${C.goldMid}55`,
+                              borderRadius: "20px",
+                              padding: "1.2rem",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "0.75rem",
+                              boxShadow: C.shadowCard,
+                              animation: "fadeIn 0.3s ease",
+                            }}
+                          >
+                            <div style={{ fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.08em", color: C.goldMid, fontWeight: 700, fontFamily: "'Inter', sans-serif" }}>
+                              Novo Card #{i + 1}
+                            </div>
+                            <div
+                              style={{ fontSize: "0.88rem", color: C.text, fontFamily: "'Lora', Georgia, serif", lineHeight: 1.5 }}
+                              dangerouslySetInnerHTML={{ __html: safeHtml(sc.front, false) }}
+                            />
+                            <div
+                              style={{ fontSize: "0.82rem", color: C.textDim, fontFamily: "'Lora', Georgia, serif", lineHeight: 1.5, borderTop: `1px solid ${C.divider}`, paddingTop: "0.5rem" }}
+                              dangerouslySetInnerHTML={{ __html: safeHtml(sc.back, true) }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Skeletons representativos para cards em andamento */}
                   <div className="card-grid">
-                    {[1, 2, 3, 4].map((k) => (
+                    {[1, 2].map((k) => (
                       <div key={k} style={{
                         background: C.card,
                         border: `1px solid ${C.border}`,

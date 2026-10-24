@@ -7,10 +7,11 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
   const [genSubmateria, setGenSubmateria] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
+  const [streamingCards, setStreamingCards] = useState([]);
 
   const handleGenerate = useCallback(async () => {
     if (!input.trim() || loading) return;
-    setLoading(true); setStatus(null);
+    setLoading(true); setStatus(null); setStreamingCards([]);
     const mat = genMateria || (derivedMaterias[0] || "Geral");
     const subcats = genSubmateria ? [genSubmateria] : derivedSubcatMap[mat] || [];
 
@@ -31,7 +32,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
           signal: ctrl.signal,
           credentials: "include",
           headers,
-          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input" }),
+          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input", stream: true }),
         });
         clearTimeout(timer);
       } catch (err) {
@@ -46,18 +47,86 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
         if (res.status === 429 && errData.limitReached) {
           setStatus({ type: "err", msg: errData.error });
           setLoading(false);
+          setStreamingCards([]);
           return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
       }
 
-      // Atualiza contador local após geração bem-sucedida
+      const contentType = res.headers.get("content-type") || "";
+
+      // ── Processamento de Streaming SSE (Item 4.2) ──────────────────────────
+      if (contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let streamBuffer = "";
+        const accumulated = [];
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          streamBuffer += decoder.decode(value, { stream: true });
+          const parts = streamBuffer.split("\n\n");
+          streamBuffer = parts.pop() || "";
+
+          for (const block of parts) {
+            const trimmed = block.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const dataStr = trimmed.replace(/^data:\s*/, "");
+
+            try {
+              const event = JSON.parse(dataStr);
+              if (event.type === "card" && event.card) {
+                const item = event.card;
+                const formatted = {
+                  front: (item.frente || "").trim(),
+                  back: (item.verso_resposta || "").trim(),
+                  citation: (item.verso_fundamentacao || "").trim(),
+                  materia: mat,
+                  submateria: genSubmateria,
+                  id: mkId(),
+                  createdAt: new Date().toISOString(),
+                };
+
+                if (formatted.front.length > 5 && formatted.back.length > 3) {
+                  accumulated.push(formatted);
+                  setStreamingCards([...accumulated]);
+                }
+              } else if (event.type === "error") {
+                throw new Error(event.error || "Erro no fluxo de IA.");
+              }
+            } catch (e) {
+              if (e.message && !e.message.includes("JSON")) throw e;
+            }
+          }
+        }
+
+        if (!accumulated.length) {
+          setStatus({ type: "err", msg: "Não foi possível gerar cards. Tente novamente." });
+          setLoading(false);
+          setStreamingCards([]);
+          return;
+        }
+
+        setGenUsedToday(prev => prev + 1);
+        const updated = [...cards, ...accumulated];
+        setCards(updated);
+        persist({ cards: updated });
+        setStatus({ type: "ok", count: accumulated.length, mat, sub: genSubmateria });
+        setInput("");
+        setStreamingCards([]);
+        setTimeout(() => setStatus(null), 8000);
+        setLoading(false);
+        return;
+      }
+
+      // ── Fallback padrão para resposta JSON completa ────────────────────────
       setGenUsedToday(prev => prev + 1);
 
       let parsed;
       try {
         const raw = await res.json();
-        // Dev response: { cards, logs, elapsed } — normal response: [...]
         if (raw && !Array.isArray(raw) && Array.isArray(raw.cards)) {
           parsed = raw.cards;
           if (raw.logs) setDevLogs({ endpoint: "generate", logs: raw.logs, elapsed: raw.elapsed, ts: Date.now() });
@@ -71,6 +140,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       if (!Array.isArray(parsed) || parsed.length === 0) {
         setStatus({ type: "err", msg: "Texto insuficiente para gerar cards jurídicos." });
         setLoading(false);
+        setStreamingCards([]);
         return;
       }
 
@@ -89,6 +159,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       if (!nc.length) {
         setStatus({ type: "err", msg: "Não foi possível gerar cards. Tente novamente." });
         setLoading(false);
+        setStreamingCards([]);
         return;
       }
 
@@ -97,11 +168,13 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       persist({ cards: updated });
       setStatus({ type: "ok", count: nc.length, mat, sub: genSubmateria });
       setInput("");
+      setStreamingCards([]);
       setTimeout(() => setStatus(null), 8000);
 
     } catch (err) {
       clearTimeout(timer);
       setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
+      setStreamingCards([]);
     }
     setLoading(false);
   }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs, authToken]);
@@ -111,6 +184,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
     genMateria, setGenMateria,
     genSubmateria, setGenSubmateria,
     loading, status, setStatus,
+    streamingCards,
     handleGenerate,
   };
 }
