@@ -6,7 +6,7 @@ import { safeHtml } from "../utils/appCore";
 import { FONT_SIZES, CARD_FIXED_H, HDR_H, FTR_H } from "../utils/appCore";
 import Icons from "./Icons.jsx";
 
-export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFlag, C, allMaterias = [], allSubcatMap = {} }) => {
+export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFlag, C, allMaterias = [], allSubcatMap = {}, isSelected = false, onToggleSelect }) => {
   const [flipped, setFlipped] = useState(false);
   const [showMat, setShowMat] = useState(false);
   const [showCitation, setShowCitation] = useState(false);
@@ -215,13 +215,13 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                 WebkitBackfaceVisibility: "hidden",
                 transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)",
                 background: isFront ? C.card : C.versoBack,
-                border: `1px solid ${C.border}`,
+                border: isSelected ? `2px solid ${C.goldMid}` : `1px solid ${C.border}`,
                 borderRadius: "18px",
-                boxShadow: C.shadowCard,
+                boxShadow: isSelected ? `0 0 0 2px ${C.goldMid}33, ${C.shadowCard}` : C.shadowCard,
                 display: "flex",
                 flexDirection: "column",
                 overflow: "hidden",
-                transition: "box-shadow 0.2s"
+                transition: "box-shadow 0.2s, border 0.2s"
               }}>
               <div style={{
                 height: HDR_H,
@@ -235,6 +235,26 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                 padding: "0 0.65rem",
                 gap: "0.3rem"
               }}>
+                {onToggleSelect && (
+                  <label
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ display: "inline-flex", alignItems: "center", cursor: "pointer", marginRight: "4px" }}
+                    title={isSelected ? "Desmarcar card" : "Selecionar card"}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => onToggleSelect(card.id)}
+                      style={{
+                        width: "16px",
+                        height: "16px",
+                        cursor: "pointer",
+                        accentColor: C.goldMid,
+                      }}
+                      aria-label="Selecionar card"
+                    />
+                  </label>
+                )}
                 <span style={{
                   flex: 1,
                   fontSize: "0.74rem",

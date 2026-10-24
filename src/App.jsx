@@ -31,6 +31,7 @@ import CardsTab from "./components/tabs/CardsTab.jsx";
 import StudyTab from "./components/tabs/StudyTab.jsx";
 import ArchiveModal from "./components/ui/ArchiveModal.jsx";
 import DevLogPanel from "./components/ui/DevLogPanel.jsx";
+import PwaUpdateToast from "./components/ui/PwaUpdateToast.jsx";
 
 // LoginScreen carregado lazily — só baixado quando o usuário não está autenticado
 const LoginScreen = lazy(() => import("./LoginScreen"));
@@ -56,7 +57,7 @@ export default function App() {
 
   const { persist, dataRef, triggerManualSync } = usePersistHook({}, authToken);
   const cardsHook = useCardsHook([], [], persist);
-  const { cards, archived, archiveCard, restoreCard, deleteArchived, clearArchive, updateCard, changeMateria, handleRate, revertCard, setCards, setArchived } = cardsHook;
+  const { cards, archived, archiveCard, archiveCards, restoreCard, deleteArchived, deleteCards, clearArchive, updateCard, changeMateria, changeMateriaBatch, handleRate, revertCard, setCards, setArchived } = cardsHook;
 
   // derivedMaterias: usa Set para O(n) — sem duplicatas por referência
   const derivedMaterias = useMemo(() => {
@@ -693,6 +694,7 @@ export default function App() {
       )}
 
       <ArchiveModal C={C} isMobile={isMobile} archived={archived} onClear={clearArchive} onRestore={restoreCard} onDelete={deleteArchived} />
+      <PwaUpdateToast C={C} />
 
       <div style={{ height: "3px", background: `linear-gradient(90deg,${C.gold},${C.goldLight},${C.gold})` }} />
       <Header isMobile={isMobile} C={C} canAccessBeta={canAccessBeta} archived={archived} setShowArchive={setShowArchive} setShowConta={setShowConta} dark={dark} toggleDark={toggleDark} syncStatus={syncStatus} onManualSync={triggerManualSync} />
@@ -711,7 +713,7 @@ export default function App() {
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            <CardsTab archiveCard={archiveCard} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
+            <CardsTab archiveCard={archiveCard} archiveCards={archiveCards} deleteCards={deleteCards} changeMateriaBatch={changeMateriaBatch} genUsedToday={genUsedToday} keyType={keyType} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
           </div>
         )}
 

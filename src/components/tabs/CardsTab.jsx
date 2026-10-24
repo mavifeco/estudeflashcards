@@ -33,12 +33,17 @@ const ramoOptions = [
   "Inglês"
 ];
 
-const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, textInpSt, setEditingCard, setShowManualCreate, changeMateria, handleFlag }) => {
+const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBatch, genUsedToday, keyType, generateEstimate, input, setInput, loading, handleGenerate, status, cards, genMateria, setGenMateria, derivedMaterias, genSubmateria, setGenSubmateria, derivedSubcatMap, handleInputFocus, handleInputBlur, isMobile, C, textInpSt, setEditingCard, setShowManualCreate, changeMateria, handleFlag }) => {
   const [filterMateria, setFilterMateria] = useState("Todas");
-    const [filterSub, setFilterSub] = useState("Todas");
-    const [filterPerf, setFilterPerf] = useState("todas");
-    const [cardPage, setCardPage] = useState(0); // paginação da aba cards (40 por página)
-    const CARDS_PER_PAGE = 40;
+  const [filterSub, setFilterSub] = useState("Todas");
+  const [filterPerf, setFilterPerf] = useState("todas");
+  const [cardPage, setCardPage] = useState(0); // paginação da aba cards (40 por página)
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [showMoveModal, setShowMoveModal] = useState(false);
+  const [targetMateria, setTargetMateria] = useState("");
+  const [targetSubmateria, setTargetSubmateria] = useState("");
+  const CARDS_PER_PAGE = 40;
   
   const filteredCards = useMemo(
       () => cards.filter((c) => {
@@ -72,6 +77,41 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
       () => filteredCards.slice(0, (cardPage + 1) * CARDS_PER_PAGE),
       [filteredCards, cardPage]
     );
+
+  const toggleSelectCard = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBatchArchive = () => {
+    if (selectedIds.size === 0) return;
+    if (window.confirm(`Arquivar ${selectedIds.size} flashcard(s) selecionado(s)?`)) {
+      if (archiveCards) archiveCards(Array.from(selectedIds));
+      setSelectedIds(new Set());
+      setSelectionMode(false);
+    }
+  };
+
+  const handleBatchDelete = () => {
+    if (selectedIds.size === 0) return;
+    if (window.confirm(`⚠️ Deseja excluir permanentemente ${selectedIds.size} flashcard(s) selecionado(s)? Esta ação é irreversível.`)) {
+      if (deleteCards) deleteCards(Array.from(selectedIds));
+      setSelectedIds(new Set());
+      setSelectionMode(false);
+    }
+  };
+
+  const handleBatchMove = () => {
+    if (selectedIds.size === 0 || !targetMateria.trim()) return;
+    if (changeMateriaBatch) changeMateriaBatch(Array.from(selectedIds), targetMateria.trim(), targetSubmateria.trim());
+    setShowMoveModal(false);
+    setSelectedIds(new Set());
+    setSelectionMode(false);
+  };
   
   return (
   <>
@@ -469,9 +509,63 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
             {/* ── SEÇÃO INFERIOR: Lista de Cards ── */}
             <div style={{ marginTop: isMobile ? "1.5rem" : "0" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", gap: "0.6rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>
-                  {filteredCards.length} {filteredCards.length === 1 ? "flashcard" : "flashcards"}
-                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>
+                    {filteredCards.length} {filteredCards.length === 1 ? "flashcard" : "flashcards"}
+                  </span>
+                  {cards.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !selectionMode;
+                        setSelectionMode(next);
+                        if (!next) setSelectedIds(new Set());
+                      }}
+                      style={{
+                        background: selectionMode ? `${C.goldMid}20` : "transparent",
+                        border: `1px solid ${selectionMode ? C.goldMid : C.border}`,
+                        color: selectionMode ? C.goldMid : C.textDim,
+                        padding: "0.2rem 0.55rem",
+                        borderRadius: "8px",
+                        fontSize: "0.68rem",
+                        fontFamily: "'Inter', sans-serif",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        transition: "all 0.15s",
+                      }}
+                    >
+                      <Icons.Layers size={13} color={selectionMode ? C.goldMid : C.textDim} />
+                      <span>{selectionMode ? "Concluir seleção" : "Ações em massa"}</span>
+                    </button>
+                  )}
+                  {selectionMode && pagedCards.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedIds.size === pagedCards.length) {
+                          setSelectedIds(new Set());
+                        } else {
+                          setSelectedIds(new Set(pagedCards.map((c) => c.id)));
+                        }
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: `1px solid ${C.border}`,
+                        color: C.textDim,
+                        padding: "0.2rem 0.55rem",
+                        borderRadius: "8px",
+                        fontSize: "0.68rem",
+                        fontFamily: "'Inter', sans-serif",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {selectedIds.size === pagedCards.length ? "Desmarcar todos" : `Marcar exibidos (${pagedCards.length})`}
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                   <SmartFilter materias={derivedMaterias} subcatMap={derivedSubcatMap} filterMateria={filterMateria} setFilterMateria={setFilterMateria} filterSub={filterSub} setFilterSub={setFilterSub} filterPerf={filterPerf} setFilterPerf={setFilterPerf} C={C} isMobile={isMobile} />
                 </div>
@@ -659,7 +753,19 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                 <>
                   <div className="card-grid">
                     {pagedCards.map((card) => (
-                      <FlashCard key={card.id} card={card} onArchive={archiveCard} onChangeMateria={changeMateria} onEdit={setEditingCard} onFlag={handleFlag} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
+                      <FlashCard
+                        key={card.id}
+                        card={card}
+                        onArchive={archiveCard}
+                        onChangeMateria={changeMateria}
+                        onEdit={setEditingCard}
+                        onFlag={handleFlag}
+                        C={C}
+                        allMaterias={derivedMaterias}
+                        allSubcatMap={derivedSubcatMap}
+                        isSelected={selectedIds.has(card.id)}
+                        onToggleSelect={selectionMode ? toggleSelectCard : undefined}
+                      />
                     ))}
                   </div>
                   {filteredCards.length > pagedCards.length && (
@@ -686,6 +792,246 @@ const CardsTab = memo(({ archiveCard, genUsedToday, keyType, generateEstimate, i
                 </>
               )}
             </div>
+
+        {/* ── BARRA FLUTUANTE DE AÇÕES EM MASSA ── */}
+        {selectionMode && selectedIds.size > 0 && (
+          <div
+            style={{
+              position: "fixed",
+              bottom: "1.2rem",
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 999,
+              background: C.surface,
+              border: `1.5px solid ${C.goldMid}`,
+              boxShadow: "0 12px 36px rgba(0,0,0,0.35)",
+              borderRadius: "16px",
+              padding: "0.6rem 1rem",
+              display: "flex",
+              alignItems: "center",
+              gap: isMobile ? "0.4rem" : "0.75rem",
+              maxWidth: "92vw",
+              flexWrap: isMobile ? "wrap" : "nowrap",
+              justifyContent: "center",
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
+            }}
+          >
+            <span
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                color: C.goldMid,
+                fontFamily: "'Inter', sans-serif",
+                marginRight: "0.2rem",
+              }}
+            >
+              {selectedIds.size} selecionado{selectedIds.size !== 1 ? "s" : ""}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTargetMateria(derivedMaterias[0] || "Geral");
+                setTargetSubmateria("");
+                setShowMoveModal(true);
+              }}
+              style={{
+                background: "transparent",
+                border: `1px solid ${C.border}`,
+                color: C.text,
+                borderRadius: "10px",
+                padding: "0.45rem 0.75rem",
+                fontSize: "0.74rem",
+                fontFamily: "'Inter', sans-serif",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Icons.Tag size={13} color={C.textDim} />
+              <span>Mover Matéria</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBatchArchive}
+              style={{
+                background: "transparent",
+                border: `1px solid ${C.border}`,
+                color: C.text,
+                borderRadius: "10px",
+                padding: "0.45rem 0.75rem",
+                fontSize: "0.74rem",
+                fontFamily: "'Inter', sans-serif",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Icons.Archive size={13} color={C.textDim} />
+              <span>Arquivar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBatchDelete}
+              style={{
+                background: "transparent",
+                border: `1px solid ${C.red}66`,
+                color: C.red,
+                borderRadius: "10px",
+                padding: "0.45rem 0.75rem",
+                fontSize: "0.74rem",
+                fontFamily: "'Inter', sans-serif",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Icons.Trash size={13} color={C.red} />
+              <span>Excluir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              style={{
+                background: "none",
+                border: "none",
+                color: C.textFaint,
+                cursor: "pointer",
+                fontSize: "0.72rem",
+                padding: "0.3rem 0.5rem",
+              }}
+            >
+              Desmarcar
+            </button>
+          </div>
+        )}
+
+        {/* ── MODAL MOVER MATÉRIA EM LOTE ── */}
+        {showMoveModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0,0,0,0.7)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1000,
+              padding: "1rem",
+            }}
+          >
+            <div
+              style={{
+                background: C.card,
+                border: `1px solid ${C.border}`,
+                borderRadius: "20px",
+                padding: "1.5rem",
+                maxWidth: "400px",
+                width: "100%",
+                boxShadow: C.shadowCard,
+              }}
+            >
+              <h3 style={{ margin: "0 0 1rem", fontSize: "1rem", color: C.text, fontFamily: "'Lora', Georgia, serif" }}>
+                Mover {selectedIds.size} flashcard{selectedIds.size !== 1 ? "s" : ""}
+              </h3>
+              <div style={{ marginBottom: "0.85rem" }}>
+                <label style={{ display: "block", fontSize: "0.7rem", color: C.textDim, marginBottom: "0.3rem" }}>
+                  Nova Matéria
+                </label>
+                <input
+                  type="text"
+                  list="bulk-materias-list"
+                  value={targetMateria}
+                  onChange={(e) => setTargetMateria(e.target.value)}
+                  placeholder="Nome da matéria"
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "0.55rem 0.75rem",
+                    borderRadius: "10px",
+                    border: `1px solid ${C.border}`,
+                    background: C.inputBg,
+                    color: C.text,
+                    fontSize: "0.82rem",
+                  }}
+                />
+                <datalist id="bulk-materias-list">
+                  {derivedMaterias.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </div>
+              <div style={{ marginBottom: "1.2rem" }}>
+                <label style={{ display: "block", fontSize: "0.7rem", color: C.textDim, marginBottom: "0.3rem" }}>
+                  Nova Submatéria (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={targetSubmateria}
+                  onChange={(e) => setTargetSubmateria(e.target.value)}
+                  placeholder="Ex: Teoria Geral, Recursos..."
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "0.55rem 0.75rem",
+                    borderRadius: "10px",
+                    border: `1px solid ${C.border}`,
+                    background: C.inputBg,
+                    color: C.text,
+                    fontSize: "0.82rem",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowMoveModal(false)}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${C.border}`,
+                    color: C.textDim,
+                    padding: "0.5rem 1rem",
+                    borderRadius: "10px",
+                    cursor: "pointer",
+                    fontSize: "0.78rem",
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchMove}
+                  disabled={!targetMateria.trim()}
+                  style={{
+                    background: C.goldMid,
+                    border: "none",
+                    color: "#fff",
+                    padding: "0.5rem 1.2rem",
+                    borderRadius: "10px",
+                    cursor: targetMateria.trim() ? "pointer" : "not-allowed",
+                    fontWeight: 600,
+                    fontSize: "0.78rem",
+                    opacity: targetMateria.trim() ? 1 : 0.6,
+                  }}
+                >
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
   </>
   );
 });

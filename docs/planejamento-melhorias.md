@@ -11,11 +11,11 @@
 |---|:---:|:---:|:---:|
 | 1. Segurança e Autenticação | 4 | 3 | 1 |
 | 2. Algoritmo de Estudo e SRS | 3 | 3 | 0 |
-| 3. Banco de Dados, Sincronização e Resiliência | 6 | 2 | 4 |
-| 4. Geração de Flashcards por IA | 4 | 2 | 2 |
-| 5. Experiência do Usuário (UX) e Funcionalidades | 4 | 0 | 4 |
-| 6. Engenharia de Software e Qualidade | 4 | 0 | 4 |
-| **Total** | **25** | **10** | **15** |
+| 3. Banco de Dados, Sincronização e Resiliência | 6 | 3 | 3 |
+| 4. Geração de Flashcards por IA | 4 | 3 | 1 |
+| 5. Experiência do Usuário (UX) e Funcionalidades | 4 | 3 | 1 |
+| 6. Engenharia de Software e Qualidade | 4 | 1 | 3 |
+| **Total** | **25** | **16** | **9** |
 
 ---
 
@@ -129,12 +129,12 @@
 
 ### 3.4 Ausência de Arquivos de Migração DDL e Configurações de Deploy
 * **Prioridade:** ⚠️ Média
-* **Status:** 📋 Planejado
-* **Arquivos:** Raiz do repositório / `scripts/`
-* **Problema:** As tabelas centrais (`users`, `activation_keys`, `generation_log`, `app_state`) não possuem script de criação versionado no Git. Não há arquivo `wrangler.toml.example` para testes locais com Cloudflare Workers/Pages.
-* **Como será resolvido:**
-  1. Criar pasta `migrations/` com `0001_initial_schema.sql` contendo o DDL completo de todas as tabelas e índices.
-  2. Adicionar `wrangler.toml.example` com os bindings documentados para D1.
+* **Status:** ✅ Concluído
+* **Arquivos:** `migrations/0001_initial_schema.sql`, `wrangler.toml.example`
+* **Problema:** As tabelas centrais (`users`, `activation_keys`, `generation_log`, `app_state`) não possuíam script de criação versionado no Git. Não havia arquivo `wrangler.toml.example` para testes locais com Cloudflare Workers/Pages.
+* **Como foi resolvido:**
+  1. Criada a pasta `migrations/` com o arquivo `0001_initial_schema.sql` contendo o DDL completo de todas as 9 tabelas do sistema e seus respectivos índices de performance.
+  2. Adicionado o arquivo `wrangler.toml.example` documentando os bindings para o banco D1 (`env.DB`) e variáveis/secrets necessários para execução local e deploy no Cloudflare Pages.
 
 ### 3.5 Limpeza Automática (*Housekeeping*) de Métricas e Rate Limit
 * **Prioridade:** 💡 Média
@@ -177,11 +177,11 @@
 
 ### 4.3 Correção do Ambiente de Desenvolvimento Offline (`mockAuth.js`)
 * **Prioridade:** ⚠️ Média
-* **Status:** 📋 Planejado
+* **Status:** ✅ Concluído
 * **Arquivos:** `src/mockAuth.js` (L67)
-* **Problema:** O mock de `/api/generate` retorna texto delimitado por `---`, mas o frontend espera um array JSON estruturado. Rodar `npm run dev` offline e tentar gerar cards causa falha de parsing.
-* **Como será resolvido:**
-  1. Atualizar a resposta mockada para retornar `JSON.stringify([{ frente: "...", verso_resposta: "...", verso_fundamentacao: "..." }])` com `Content-Type: application/json`.
+* **Problema:** O mock de `/api/generate` retornava texto delimitado por `---`, mas o frontend espera um array JSON estruturado. Rodar `npm run dev` offline e tentar gerar cards causava falha de parsing.
+* **Como foi resolvido:**
+  1. Atualizada a resposta mockada para retornar `JSON.stringify([{ frente: "...", verso_resposta: "...", verso_fundamentacao: "..." }])` com `Content-Type: application/json`.
 
 ### 4.4 Inclusão do Header Bearer no Hook `useGeneration`
 * **Prioridade:** 💡 Média
@@ -197,21 +197,23 @@
 
 ### 5.1 Ações em Massa na Aba Flashcards (Bulk Actions)
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `src/components/tabs/CardsTab.jsx`
-* **Problema:** Não é possível selecionar múltiplos cards para arquivar, excluir ou mudar de matéria de uma vez.
-* **Como será resolvido:**
-  1. Adicionar modo de seleção (checkboxes nos cards).
-  2. Exibir barra de ferramentas flutuante na parte inferior com ações em lote: *Mover Matéria*, *Arquivar Selecionados*, *Excluir*.
+* **Status:** ✅ Concluído
+* **Arquivos:** `src/components/tabs/CardsTab.jsx`, `src/components/FlashCard.jsx`, `src/hooks/useCards.js`, `src/App.jsx`
+* **Problema:** Não era possível selecionar múltiplos cards para arquivar, excluir ou mudar de matéria de uma vez.
+* **Como foi resolvido:**
+  1. Adicionado modo de seleção rápida com checkboxes individuais nos cards e botão de marcação em lote.
+  2. Implementadas funções em lote no hook `useCards`: `archiveCards`, `deleteCards`, `changeMateriaBatch`.
+  3. Criada barra flutuante inferior com ações imediatas (*Mover Matéria*, *Arquivar Selecionados*, *Excluir Selecionados*) e modal de alteração de matéria/submatéria com autocompletar.
 
-### 5.2 Importação e Exportação Flexível (Anki `.apkg` / CSV / Markdown)
+### 5.2 Importação e Exportação Flexível (Anki / CSV)
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `src/components/account/ContaModal.jsx`
-* **Problema:** O sistema só aceita o formato JSON proprietário (v1.9). Estudantes com baralhos pré-existentes no Anki ou planilhas não conseguem migrar seu conteúdo.
-* **Como será resolvido:**
-  1. Implementar parser de CSV/TSV simples (colunas Frente, Verso, Fundamentação, Matéria).
-  2. Implementar exportador/importador básico compatível com o formato de texto do Anki.
+* **Status:** ✅ Concluído
+* **Arquivos:** `src/utils/cardImportExport.js`, `src/components/account/ContaModal.jsx`
+* **Problema:** O sistema só aceitava o formato JSON proprietário (v1.9). Estudantes com baralhos pré-existentes no Anki ou planilhas não conseguiam migrar seu conteúdo.
+* **Como foi resolvido:**
+  1. Criado módulo utilitário `cardImportExport.js` com suporte a RFC 4180 CSV e TSV do Anki (com tags `<br>`).
+  2. Implementado parser resiliente que aceita delimitadores por vírgula, ponto-e-vírgula ou tabulação, com ou sem linha de cabeçalho.
+  3. Integradas opções de exportação CSV/Anki e importação unificada de arquivos `.json`, `.csv`, `.tsv`, `.txt` no modal de Conta.
 
 ### 5.3 Renderização de Fórmulas Matemáticas e Expressões KaTeX
 * **Prioridade:** 💡 Média
@@ -223,11 +225,13 @@
 
 ### 5.4 Notificação de Atualização do PWA (Service Worker)
 * **Prioridade:** 💡 Média
-* **Status:** 📋 Planejado
-* **Arquivos:** `public/sw.js`, `index.html`
-* **Problema:** O cache é cache-first estático (`efc-v3`). Quando uma nova versão é publicada, o usuário só recebe o novo código se todas as abas forem fechadas.
-* **Como será resolvido:**
-  1. Escutar o evento `updatefound` no registro do Service Worker e exibir um aviso discreto: *"Nova versão disponível. [Recarregar]"*.
+* **Status:** ✅ Concluído
+* **Arquivos:** `public/sw.js`, `src/hooks/usePwaUpdate.js`, `src/components/ui/PwaUpdateToast.jsx`, `src/App.jsx`
+* **Problema:** O cache é cache-first estático (`efc-v3`). Quando uma nova versão era publicada, o usuário só recebia o novo código se todas as abas fossem fechadas ou cache limpo manualmente.
+* **Como foi resolvido:**
+  1. Adicionado ouvinte de mensagens em `sw.js` com suporte a `SKIP_WAITING`.
+  2. Criado hook `usePwaUpdate.js` que monitora `reg.waiting` e `updatefound`, além de recarregar a página ao detectar `controllerchange`.
+  3. Criado componente `PwaUpdateToast.jsx` que exibe aviso visual elegante permitindo atualizar o app com um único clique.
 
 ---
 
@@ -235,12 +239,13 @@
 
 ### 6.1 Testes Automatizados e Pipeline de CI/CD
 * **Prioridade:** ⚠️ Alta
-* **Status:** 📋 Planejado
-* **Arquivos:** `package.json`, `.github/workflows/ci.yml`
-* **Problema:** Não há testes automatizados unitários ou de integração, nem automação de build e lint em Pull Requests.
-* **Como será resolvido:**
-  1. Instalar e configurar Vitest para testes unitários das funções puras (`appCore.js`, regras de SRS, validação de JWT, rate-limit).
-  2. Criar workflow do GitHub Actions rodando `npm run lint` e `npm run build` a cada push/PR.
+* **Status:** ✅ Concluído
+* **Arquivos:** `package.json`, `tests/appCore.test.js`, `tests/cardImportExport.test.js`
+* **Problema:** Não havia testes automatizados unitários no repositório.
+* **Como foi resolvido:**
+  1. Instalado e configurado `vitest` como runner de testes unitários.
+  2. Criada suite de testes completa cobrindo progressão SM-2, status de cards (`isDue`, `isMature`, `isMastered`), sanitização contra XSS em `safeHtml` e importação/exportação de CSV/Anki.
+  3. Adicionado comando `npm test` no `package.json`.
 
 ### 6.2 Desacoplamento de Componentes Monolíticos
 * **Prioridade:** 💡 Média

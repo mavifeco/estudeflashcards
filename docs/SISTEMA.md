@@ -45,7 +45,9 @@ Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB
 ## 3. Estrutura de pastas e arquivos
 
 ```
-index.html, vite.config.js, eslint.config.js, package.json, .env.example
+index.html, vite.config.js, eslint.config.js, package.json, .env.example, wrangler.toml.example
+migrations/        0001_initial_schema.sql (DDL completo do D1 com 9 tabelas e índices)
+tests/             appCore.test.js, cardImportExport.test.js (suite Vitest)
 public/            favicon.svg, icons.svg, manifest.json, sw.js, termos.html, privacidade.html
 src/
   main.jsx         entrada; GoogleOAuthProvider; limpa localStorage legado; mock em DEV
@@ -54,23 +56,23 @@ src/
   mockAuth.js      mock de fetch (/api/auth/login, /api/generate) só em import.meta.env.DEV
   api/client.js    apiClient (fetch com retry/timeout) — usado por ActivationScreen/ContaModal
   store/useAppStore.js   Zustand global (auth, plano, tema, navegação, stats, flags…)
-  hooks/           useCards, useGeneration, usePersist, useStats, useStudy, useWindowWidth
-  utils/           appCore.js (SRS, datas, filas, tema), srsConfig.js (config SRS em Zustand), analytics.js (consentimento)
+  hooks/           useCards, useGeneration, usePersist, useStats, useStudy, useWindowWidth, usePwaUpdate
+  utils/           appCore.js (SRS, datas, filas, tema), srsConfig.js (config SRS em Zustand), analytics.js (consentimento), cardImportExport.js (CSV e Anki)
   components/      FlashCard, CardFormModal, ArchivedCard, ModalBase, Icons
     account/       ActivationScreen, ContaModal
     layout/        Header, NavTabs
     tabs/          CardsTab, StudyTab
     stats/         StatsView (heatmap, KPIs, agenda de revisões)
     study/         FocusMode
-    ui/            ArchiveModal, DevLogPanel, SmartFilter, BalancaIcon
+    ui/            ArchiveModal, DevLogPanel, SmartFilter, BalancaIcon, PwaUpdateToast
 functions/
   _lib/            ai-metrics.js, entitlements.js, rate-limit.js (libs compartilhadas)
   api/             activate, analytics, entitlements, flags, generate, observability, sync
-    auth/          login.js, jwt-utils.js
+    auth/          login.js, logout.js, jwt-utils.js
     metrics/       ai, estimate, export, reset, summary
     v1/openapi.js  contrato OpenAPI v1 (JSON)
 scripts/           generate_keys.mjs, metrics-queries.sql, + scratch (*.py, check_auth.cjs)
-docs/              SISTEMA.md (este), analytics-funnel.md, file-index.md (desatualizado)
+docs/              SISTEMA.md (este), planejamento-melhorias.md, analytics-funnel.md, file-index.md (desatualizado)
 .agents/           skill documentador-sistema, hook docs-sync
 ```
 
@@ -108,8 +110,8 @@ Arquivos `_lib/*`, `analytics.js` e `observability.js` não são rotas (exportam
 ### 4.8 Estatísticas
 `useStats` deriva KPIs (pendentes, novos, aprendendo, dominados, maduros, taxa de erro por matéria/submatéria, 7 dias, retenção 30 d). `StatsView` mostra heatmap (`statsActivityByDay`), meta diária, streak e **Agenda da semana** (`revisoes`, inclusive disparo de sessão SRS por sinal `_srsSession`).
 
-### 4.9 Backup
-`ContaModal`: exporta JSON `{version:"1.9", exportedAt, cards, archived}`; importa com merge por `id` (`App.handleImport`), preservando stats vindas de `data.stats`.
+### 4.9 Backup e Importação / Exportação
+`ContaModal`: exporta backup completo em JSON `{version:"1.9", exportedAt, cards, archived}`, exporta cards em CSV (RFC 4180 com BOM para compatibilidade com Excel) e exporta em formato compatível com Anki (TSV delimitado por tabulação com quebras em `<br>`). Importa tanto backups JSON quanto arquivos externos em `.csv`, `.tsv` e `.txt` com autodetecção de delimitadores (vírgula, ponto-e-vírgula ou tab) e mapeamento posicional ou por cabeçalhos (`cardImportExport.js`), adicionando os cards importados à base existente.
 
 ### 4.10 Logout
 Frontend dispara `POST /api/auth/logout` com `credentials: "include"`, fazendo o servidor responder com cookie expirado (`Set-Cookie: auth_token=; Max-Age=0`). Em seguida, o cliente remove `authToken`, `keyType`, `genExpiresAt`, `activatedKey`, `activation_skipped` do `localStorage` e zera o store global do Zustand.
@@ -122,19 +124,21 @@ Frontend dispara `POST /api/auth/logout` com `credentials: "include"`, fazendo o
 Grupos: Auth (`authToken` ← `localStorage`, `user`); Plano (`keyType`, `genUsedToday`, `genLimit`, `genExpiresAt`, `activatedKey`, `showActivation`); Tema (`dark` ∈ `light|dark|amoled`, chave `theme_preference`); Navegação/modais (`activeTab` ∈ `cards|estudar|stats`, `showArchive`, `showConta`, `showManualCreate`, `editingCard`); Sincronização (`syncStatus` ∈ `synced|syncing|error|offline`, `lastSyncAt`); Stats (`streak`, `dailyGoal`=20, `lastFails`, `statsActivityByDay`, `statsLastGoalEdit`, `revisoes`); legado (`caderno` — sem UI, reenviado intacto no sync); telemetria/dev (`featureFlags`, `analyticsConsent`, `aiEstimate`, `aiOpsSummary`, `devLogs`).
 
 ### 5.2 Hooks
-- `useCards(initialCards, initialArchived, persist)`: arquivar, restaurar, excluir arquivado, limpar arquivo (com `confirm`), atualizar/criar, mudar matéria, `handleRate`, `revertCard` (reverte card ao snapshot anterior para desfazer avaliação).
+- `useCards(initialCards, initialArchived, persist)`: arquivar individual/lote (`archiveCard`, `archiveCards`), restaurar, excluir arquivado/lote (`deleteArchived`, `deleteCards`), limpar arquivo (com `confirm`), atualizar/criar, mudar matéria individual/lote (`changeMateria`, `changeMateriaBatch`), `handleRate`, `revertCard` (reverte card ao snapshot anterior para desfazer avaliação).
 - `useStudy`: matéria/sub/filtro, `studyPool`, `studyDue`, `handleSessionEnd`.
 - `useGeneration`: recebe `authToken` e adiciona `Authorization: Bearer` (ver §4.5).
 - `usePersist`: gerencia debounce (800ms), detecta eventos `online`/`offline`, atualiza `syncStatus` e expõe `triggerManualSync` (ver §4.7). Alerta em `QUOTA_EXCEEDED`.
 - `useStats`: ver §4.8. `useWindowWidth`: breakpoint mobile < 768 px.
+- `usePwaUpdate`: monitora atualizações do Service Worker (`reg.waiting`, `updatefound`, `controllerchange`) e expõe `showReload`, `updateApp` e `dismissUpdate` (ver §5.6).
 
 ### 5.3 Utilitários
 - `utils/appCore.js`: `SK="flashcards-v1"`, `RATINGS`, `FILTER_OPTIONS`, datas locais `YYYY-MM-DD`, `isDue`, `isMastered`, `isMature`, `calculateSrsSchedule`, `calculateNextReview` (SM-2 progressivo com `easeFactor`), `getNextDays`, `errRate`, `buildQueue`, `safeHtml` (escapa HTML; `**negrito**`/`*itálico*`), `mkC` (paleta por tema), `store` (wrapper de `localStorage`).
+- `utils/cardImportExport.js`: funções puras `escapeCsvField`, `exportCardsToCsv`, `exportCardsToAnki`, `parseCardsFromText` (leitor flexível de CSV, TSV e formato Anki), `downloadFile`.
 - `utils/srsConfig.js`: store Zustand com intervalos/limiares; sobrescrito pelo servidor via `initSrsConfig` (`srsConfig` de `GET /api/activate`).
 - `utils/analytics.js`: lê/grava consentimento (`localStorage` + cookie `analytics_consent`, 1 ano, SameSite=Lax).
 
 ### 5.4 Componentes principais
-`App.jsx` (telas: Login → `ActivationScreen` → app; abas Cards/Estudar/Estatísticas; banner de consentimento; notificações do navegador a cada 30 min com cards pendentes; botão "voltar ao topo"), `CardsTab` (geração, filtros `SmartFilter`, paginação "carregar mais" de 40 em 40, criação manual), `StudyTab`, `FocusMode` (com suporte a histórico de sessão, botão e atalho `Z` para desfazer avaliação), `StatsView` (lazy-aware via `Suspense`), `FlashCard`, `CardFormModal`, `ArchiveModal`/`ArchivedCard`, `ContaModal` (plano, ativar/excluir chave, backup, logout integrado ao backend), `ActivationScreen` (escolher gratuito ou digitar chave), `Header` (indicador de status de sincronização na nuvem com trigger manual, selo Beta se `canAccessBeta`), `NavTabs`, `DevLogPanel` (apenas `keyType==='dev'`; botões para `POST /api/metrics/reset` e refresh de `summary`).
+`App.jsx` (orquestrador principal), `CardsTab` (geração de cards, filtros `SmartFilter`, paginação, criação manual, modo de seleção em massa, barra flutuante de ações em lote e modal para mover matéria em lote), `StudyTab`, `FocusMode` (com histórico de sessão, botão e atalho `Z` para desfazer avaliação), `StatsView` (lazy-aware via `Suspense`), `FlashCard` (flip 3D, checkbox de seleção em massa, flags e citações), `CardFormModal`, `ArchiveModal`/`ArchivedCard`, `ContaModal` (plano, ativar/excluir chave, backup/exportação JSON, CSV e Anki, importação universal, logout), `ActivationScreen`, `Header` (status de sincronização na nuvem com trigger manual, selo Beta), `NavTabs`, `DevLogPanel`, `PwaUpdateToast` (toast flutuante de aviso de nova versão do PWA com atualização em 1 clique).
 
 ### 5.5 Estado persistido no cliente (`localStorage`)
 `authToken`, `keyType`, `genExpiresAt`, `activatedKey`, `theme_preference`, `analytics_consent`, `flashcards-v1` (JSON do estado inteiro), `activation_skipped` (apenas limpo no logout). `main.jsx` remove `user_editais` e `user_resumos` (legado).
@@ -142,7 +146,7 @@ Formato do estado sincronizado: `{cards, archived, streak, dark, dailyGoal, last
 Card: `{id, front, back, citation, materia, submateria, createdAt, repetitions, interval, nextReview, reviewHistory[≤50 {date,key}], flagged, archivedAt?}`.
 
 ### 5.6 PWA / SW
-`public/sw.js` (cache `efc-v3`): precache `/`, `/favicon.svg`, `/icons.svg`; `/api/*` nunca passa pelo SW; navegação network-first com fallback ao cache; estáticos cache-first. O registro é feito em script inline do `index.html` (`/sw.js` no evento `load`); em `localhost`/`127.0.0.1` o SW é desregistrado e os caches são apagados.
+`public/sw.js` (cache `efc-v3`): precache `/`, `/favicon.svg`, `/icons.svg`; `/api/*` nunca passa pelo SW; navegação network-first com fallback ao cache; estáticos cache-first. O Service Worker escuta evento `message` para `SKIP_WAITING`, permitindo transição imediata para novas versões via `usePwaUpdate` / `PwaUpdateToast`. O registro é feito em script inline do `index.html` (`/sw.js` no evento `load`); em `localhost`/`127.0.0.1` o SW é desregistrado e os caches são apagados.
 
 ---
 
@@ -287,8 +291,8 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 
 ## 11. Build, execução local, deploy e scripts
 
-- `npm run dev` (Vite; em DEV `mockAuth.js` intercepta `/api/auth/login` e `/api/generate`), `npm run build` (→ `dist/`, chunks com nomes hash, `vendor-react`/`vendor-auth`/`vendor-misc`), `npm run lint`, `npm run preview`. **Não há scripts de teste** em `package.json`.
-- Functions rodam via Cloudflare Pages (local: `wrangler pages dev dist` com binding D1 — não configurado no repo).
+- `npm run dev` (Vite; em DEV `mockAuth.js` intercepta `/api/auth/login` e `/api/generate`), `npm run build` (→ `dist/`, chunks com nomes hash), `npm run lint`, `npm test` (suite de testes unitários com Vitest em `tests/`), `npm run preview`.
+- Functions rodam via Cloudflare Pages; migrations versionadas em `migrations/0001_initial_schema.sql` e template de configuração em `wrangler.toml.example` (binding `env.DB`).
 - `node scripts/generate_keys.mjs --type paid|test|dev|free --count N` → imprime chaves e `INSERT`s para o D1.
 - `scripts/metrics-queries.sql`: consultas operacionais sobre `ai_request_metrics`.
 - `scripts/*.py`, `scripts/check_auth.cjs`: scratch pessoal (paths absolutos de outra máquina; puppeteer não está nas dependências); ignorados no `.gitignore`.
@@ -316,8 +320,8 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 13. `user` (Zustand) não é restaurado após reload (`null` até novo login), mas `authToken` sim; `ContaModal` pode receber `user=null`.
 14. *(Resolvido)* `usePersist` agora rastreia `syncStatus` (`synced`, `syncing`, `error`, `offline`), escuta eventos de rede da janela e expõe `triggerManualSync`, conectado a um botão e ícone dinâmico no `Header` para feedback visual e retentativa manual imediata.
 15. `rate_limit_counters` e `ai_request_metrics` crescem sem rotina de limpeza (há apenas exemplo comentado em `scripts/metrics-queries.sql`).
-16. As tabelas `users`, `activation_keys`, `generation_log`, `app_state` e o `wrangler.toml`/binding D1 não estão versionados — não há migration reproduzível.
-17. O service worker só é registrado em produção (script inline do `index.html`); como o cache de estáticos é cache-first com nome fixo `efc-v3`, mudanças em assets sem hash exigem incrementar `CACHE_NAME`.
+16. *(Resolvido)* Criado script de migração versionado `migrations/0001_initial_schema.sql` com o DDL completo de todas as 9 tabelas e índices, além de `wrangler.toml.example` documentando os bindings para Cloudflare Pages/D1.
+17. *(Resolvido)* O Service Worker agora suporta transição imediata para novas versões com listener de mensagem `SKIP_WAITING`, hook `usePwaUpdate` e toast visual `PwaUpdateToast` para atualização com 1 clique.
 
 **Divergências em documentos antigos (o código vence)**
 - `README-DEV.md`: cita **billing/Stripe** (`functions/_lib/billing.js`, `api/billing/*`, tabelas `billing_*`, variáveis `STRIPE_*`/`BILLING_*`) — **removido**; cita scripts `npm run test:flags|billing|entitlements|ratelimit|metrics` e `scripts/*-smoke.mjs` — **inexistentes**; diz que a IA prioriza Groq/Mistral — o código usa OpenRouter → DeepSeek → OpenRouter HY3; lista `ENTITLEMENTS_*`/`BILLING_*` etc.
@@ -331,6 +335,7 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 
 | Data | Mudança | Arquivos |
 |---|---|---|
+| 2026-10-24 | Implementação do segundo pacote de 5 melhorias: ações em massa na aba Flashcards (modo de seleção, mover matéria, arquivar e excluir em lote); importação e exportação flexível CSV (RFC 4180) e Anki TSV em `cardImportExport.js` e `ContaModal`; notificação automática de atualização do PWA (`usePwaUpdate`, `PwaUpdateToast`, `sw.js`); script de migração DDL completo em `migrations/0001_initial_schema.sql` e `wrangler.toml.example`; suite de testes unitários com Vitest (`npm test`). | `src/components/tabs/CardsTab.jsx`, `src/components/FlashCard.jsx`, `src/hooks/useCards.js`, `src/utils/cardImportExport.js`, `src/components/account/ContaModal.jsx`, `src/hooks/usePwaUpdate.js`, `src/components/ui/PwaUpdateToast.jsx`, `public/sw.js`, `src/App.jsx`, `migrations/0001_initial_schema.sql`, `wrangler.toml.example`, `package.json`, `tests/appCore.test.js`, `tests/cardImportExport.test.js`, `docs/SISTEMA.md`, `docs/planejamento-melhorias.md` |
 | 2026-10-24 | Implementação do pacote de 5 melhorias: endpoint `POST /api/auth/logout` com limpeza de cookie HttpOnly; suporte a renovação de chaves expiradas em `POST /api/activate`; timeouts granulares de 25s por provedor de IA em `POST /api/generate` e header Bearer em `useGeneration`; botão e atalho de teclado `Z` para desfazer avaliação no `FocusMode` via `revertCard`; indicador visual e acionamento manual de status de sincronização (`syncStatus`) no `Header` e `usePersist`. | `functions/api/auth/logout.js`, `functions/api/activate.js`, `functions/api/generate.js`, `src/hooks/useGeneration.js`, `src/hooks/usePersist.js`, `src/hooks/useCards.js`, `src/store/useAppStore.js`, `src/components/study/FocusMode.jsx`, `src/components/layout/Header.jsx`, `src/components/Icons.jsx`, `src/App.jsx`, `src/index.css`, `docs/SISTEMA.md`, `docs/planejamento-melhorias.md` |
 | 2026-10-24 | Remoção da chave dev fixa de login.js e migração para context.env.DEV_ACCESS_KEY; atualização de mockAuth.js (chave desacoplada e mock de geração com retorno JSON); adição de DEV_ACCESS_KEY ao .env.example. | functions/api/auth/login.js, src/mockAuth.js, .env.example, docs/SISTEMA.md, docs/planejamento-melhorias.md |
 | 2026-10-24 | Implementação do SRS progressivo (SM-2 com easeFactor) em `src/utils/appCore.js`; ajuste de rótulos de estudo ("A Revisar" / "Pendentes") em `StudyTab.jsx` e `StatsView.jsx`; criação do plano completo em `docs/planejamento-melhorias.md`. | `src/utils/appCore.js`, `src/components/tabs/StudyTab.jsx`, `src/components/stats/StatsView.jsx`, `eslint.config.js`, `docs/planejamento-melhorias.md`, `docs/SISTEMA.md` |

@@ -1,0 +1,29 @@
+# wrangler.toml.example
+# Configuração de exemplo para Cloudflare Pages Functions e D1
+# Copie para wrangler.toml ou configure os bindings diretamente no painel do Cloudflare Pages.
+
+name = "estudeflashcards"
+compatibility_date = "2024-01-01"
+pages_build_output_dir = "dist"
+
+# Binding do banco de dados D1
+[[d1_databases]]
+binding = "DB"
+database_name = "estudeflashcards-db"
+database_id = "your-d1-database-id-here"
+migrations_dir = "migrations"
+
+# Variáveis de ambiente públicas (não secretas)
+[vars]
+ENVIRONMENT = "production"
+
+# Segredos requeridos (configure via `wrangler pages secret put <NOME>` ou no painel Cloudflare):
+# - JWT_SECRET: Chave para assinatura dos tokens JWT da sessão
+# - DEV_ACCESS_KEY: Chave secreta mestre para login dev
+# - OPENROUTER_API_KEY: Chave da API OpenRouter para geração de flashcards
+# - DEEPSEEK_API_KEY: Chave da API DeepSeek (fallback 1)
+# - GOOGLE_CLIENT_ID: Client ID do Google OAuth
+# - SENTRY_DSN: (Opcional) DSN do projeto Sentry
+# - FEATURE_FLAGS_ADMIN_SECRET: (Opcional) Chave de admin para feature flags
+# - ENTITLEMENTS_ADMIN_SECRET: (Opcional) Chave de admin para entitlements
+# - AI_METRICS_ADMIN_SECRET: (Opcional) Chave de admin para export de métricas

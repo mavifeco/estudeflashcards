@@ -93,16 +93,63 @@ export default function useCards(initialCards, initialArchived, persist) {
     [cards, persist]
   );
 
+  const deleteCards = useCallback(
+    (ids) => {
+      const idSet = new Set(ids);
+      const newCards = cards.filter((c) => !idSet.has(c.id));
+      setCards(newCards);
+      persist({ cards: newCards });
+      return newCards;
+    },
+    [cards, persist]
+  );
+
+  const archiveCards = useCallback(
+    (ids) => {
+      const idSet = new Set(ids);
+      const toArchive = cards.filter((c) => idSet.has(c.id));
+      const remaining = cards.filter((c) => !idSet.has(c.id));
+      const now = new Date().toISOString();
+      const newArchived = [...archived, ...toArchive.map((c) => ({ ...c, archivedAt: now }))];
+      setCards(remaining);
+      setArchived(newArchived);
+      persist({ cards: remaining, archived: newArchived });
+      return remaining;
+    },
+    [cards, archived, persist]
+  );
+
+  const changeMateriaBatch = useCallback(
+    (ids, newM, newSub = "") => {
+      const idSet = new Set(ids);
+      const newCards = cards.map((c) => {
+        if (!idSet.has(c.id)) return c;
+        return {
+          ...c,
+          materia: newM,
+          submateria: newSub !== undefined ? newSub : c.submateria,
+        };
+      });
+      setCards(newCards);
+      persist({ cards: newCards });
+      return newCards;
+    },
+    [cards, persist]
+  );
+
   // Importante: mantemos a API do hook igual ao original do App.jsx.
   return {
     cards,
     archived,
     archiveCard,
+    archiveCards,
     restoreCard,
     deleteArchived,
+    deleteCards,
     clearArchive,
     updateCard,
     changeMateria,
+    changeMateriaBatch,
     handleRate,
     revertCard,
     setCards,

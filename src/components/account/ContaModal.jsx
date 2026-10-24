@@ -1,6 +1,7 @@
 // src/components/account/ContaModal.jsx
 import { useState, useEffect, useMemo, useRef, memo } from "react";
 import { todayLocal } from "../../utils/appCore";
+import { exportCardsToCsv, exportCardsToAnki, parseCardsFromText, downloadFile } from "../../utils/cardImportExport.js";
 import Icons from "../Icons.jsx";
 import ModalBase from "../ModalBase.jsx";
 import apiClient from "../../api/client.js";
@@ -89,16 +90,48 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
   }
 
+  function handleExportCsv() {
+    if (!cards || cards.length === 0) {
+      alert("Nenhum card disponível para exportar.");
+      return;
+    }
+    const csv = exportCardsToCsv(cards);
+    downloadFile(csv, `flashcards-${todayLocal()}.csv`, "text/csv;charset=utf-8;");
+  }
+
+  function handleExportAnki() {
+    if (!cards || cards.length === 0) {
+      alert("Nenhum card disponível para exportar.");
+      return;
+    }
+    const tsv = exportCardsToAnki(cards);
+    downloadFile(tsv, `flashcards-anki-${todayLocal()}.txt`, "text/tab-separated-values;charset=utf-8;");
+  }
+
   async function handleImportFile(e) {
     const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
     try {
       const text = typeof f.text === "function" ? await f.text() : await new Promise((res, rej) => { const r = new FileReader(); r.onload = (ev) => res(ev.target.result); r.onerror = () => rej(); r.readAsText(f, "utf-8"); });
-      const parsed = JSON.parse(text);
-      // Aceita tanto { cards: [...] } quanto [...] direto
-      const data = { cards: Array.isArray(parsed) ? parsed : (parsed.cards || []), archived: parsed.archived || [] };
-      if (!Array.isArray(data.cards) || data.cards.length === 0) throw new Error("Nenhum card encontrado.");
-      if (!window.confirm(`Importar ${data.cards.length} card(s)? Eles serão adicionados aos existentes.`)) return;
-      onImport(data); setSyncStatus({ type: "ok", msg: `✓ ${data.cards.length} cards importados.` });
+      const filename = (f.name || "").toLowerCase();
+      let newCards = [];
+      let newArchived = [];
+
+      if (filename.endsWith(".csv") || filename.endsWith(".tsv") || filename.endsWith(".txt")) {
+        const result = parseCardsFromText(text);
+        if (result.cards.length === 0) {
+          throw new Error(result.errors?.[0] || "Nenhum card válido identificado no arquivo.");
+        }
+        newCards = result.cards;
+      } else {
+        const parsed = JSON.parse(text);
+        newCards = Array.isArray(parsed) ? parsed : (parsed.cards || []);
+        newArchived = parsed.archived || [];
+      }
+
+      if (!Array.isArray(newCards) || newCards.length === 0) throw new Error("Nenhum card encontrado.");
+      if (!window.confirm(`Importar ${newCards.length} card(s)? Eles serão adicionados aos existentes.`)) return;
+      onImport({ cards: newCards, archived: newArchived });
+      setSyncStatus({ type: "ok", msg: `✓ ${newCards.length} cards importados com sucesso.` });
       setTimeout(() => { if (isMountedRef.current) setSyncStatus(null); }, 4000);
     } catch (err) { setSyncStatus({ type: "err", msg: err?.message || "Erro ao importar." }); }
   }
@@ -229,15 +262,21 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, genExpiresAt, 
         {syncStatus && <div style={{ marginTop: "0.35rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", color: syncStatus.type === "ok" ? C.green : syncStatus.type === "err" ? C.red : C.textDim }}>{syncStatus.msg}</div>}
       </div>
       <div>
-        <label style={secLbl}>Backup</label>
+        <label style={secLbl}>Backup e Exportação / Importação</label>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
           <button onClick={exportBackup} style={rowBtn}>
-            <Icons.Download color={C.textDim} size={14} /> Exportar backup JSON
+            <Icons.Download color={C.textDim} size={14} /> Exportar backup completo (JSON)
+          </button>
+          <button onClick={handleExportCsv} style={rowBtn}>
+            <Icons.Download color={C.textDim} size={14} /> Exportar flashcards em CSV (Excel)
+          </button>
+          <button onClick={handleExportAnki} style={rowBtn}>
+            <Icons.Download color={C.textDim} size={14} /> Exportar flashcards para Anki (TSV)
           </button>
           <button onClick={() => fileRef.current?.click()} style={rowBtn}>
-            <Icons.Upload color={C.textDim} size={14} /> Importar backup JSON
+            <Icons.Upload color={C.textDim} size={14} /> Importar flashcards ou backup (JSON, CSV, Anki)
           </button>
-          <input ref={fileRef} type="file" accept=".json" onChange={handleImportFile} style={{ display: "none" }} />
+          <input ref={fileRef} type="file" accept=".json,.csv,.tsv,.txt" onChange={handleImportFile} style={{ display: "none" }} />
         </div>
       </div>
       <button onClick={onLogout} style={{ width: "100%", background: "transparent", border: "1px solid rgba(200,80,80,0.4)", color: C.red, padding: "0.65rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "12px", fontWeight: "bold", transition: "background 0.2s" }}>
