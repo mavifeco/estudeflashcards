@@ -37,6 +37,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
   const [filterMateria, setFilterMateria] = useState("Todas");
   const [filterSub, setFilterSub] = useState("Todas");
   const [filterPerf, setFilterPerf] = useState("todas");
+  const [filterTag, setFilterTag] = useState("Todas");
   const [cardPage, setCardPage] = useState(0); // paginação da aba cards (40 por página)
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [selectionMode, setSelectionMode] = useState(false);
@@ -44,11 +45,20 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
   const [targetMateria, setTargetMateria] = useState("");
   const [targetSubmateria, setTargetSubmateria] = useState("");
   const CARDS_PER_PAGE = 40;
+
+  const allTags = useMemo(() => {
+    const s = new Set();
+    cards.forEach((c) => {
+      (c.tags || []).forEach((t) => s.add(t));
+    });
+    return Array.from(s).sort();
+  }, [cards]);
   
   const filteredCards = useMemo(
       () => cards.filter((c) => {
         const mM = filterMateria === "Todas" || c.materia === filterMateria;
         const mS = filterSub === "Todas" || (c.submateria || "") === (filterSub === "Todas" ? "" : filterSub);
+        const mT = filterTag === "Todas" || (c.tags && c.tags.includes(filterTag));
   
         const lastKey = c.reviewHistory?.length
           ? c.reviewHistory[c.reviewHistory.length - 1].key
@@ -59,17 +69,18 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
           : filterPerf === "pendente" ? !c.nextReview || c.nextReview <= todayLocal()
           : lastKey === filterPerf;
   
-        return mM && mS && mR;
+        return mM && mS && mR && mT;
       }),
-      [cards, filterMateria, filterSub, filterPerf]
+      [cards, filterMateria, filterSub, filterPerf, filterTag]
     );
   
     // Reset to page 0 when filters change
-    const [prevFilters, setPrevFilters] = useState({ filterMateria, filterSub, filterPerf });
+    const [prevFilters, setPrevFilters] = useState({ filterMateria, filterSub, filterPerf, filterTag });
     if (prevFilters.filterMateria !== filterMateria ||
         prevFilters.filterSub !== filterSub ||
-        prevFilters.filterPerf !== filterPerf) {
-      setPrevFilters({ filterMateria, filterSub, filterPerf });
+        prevFilters.filterPerf !== filterPerf ||
+        prevFilters.filterTag !== filterTag) {
+      setPrevFilters({ filterMateria, filterSub, filterPerf, filterTag });
       if (cardPage !== 0) setCardPage(0);
     }
   
@@ -616,6 +627,33 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                     <button key={s} onClick={() => setFilterSub(s)} aria-pressed={filterSub === s}
                       style={{ background: filterSub === s ? C.goldMid : C.surface, border: `1px solid ${filterSub === s ? C.goldMid : C.border}`, color: filterSub === s ? "#fff" : C.textDim, padding: "0.28rem 0.65rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: filterSub === s ? 600 : 400, cursor: "pointer", borderRadius: "20px" }}>
                       {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {allTags.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginBottom: "0.85rem", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", fontWeight: 600, marginRight: "0.2rem" }}>Tags:</span>
+                  {["Todas", ...allTags].map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setFilterTag(t)}
+                      aria-pressed={filterTag === t}
+                      style={{
+                        background: filterTag === t ? `${C.gold}22` : C.surface,
+                        border: `1px solid ${filterTag === t ? C.gold : C.border}`,
+                        color: filterTag === t ? C.gold : C.textDim,
+                        padding: "0.2rem 0.55rem",
+                        fontSize: "0.68rem",
+                        fontFamily: "'Inter', sans-serif",
+                        fontWeight: filterTag === t ? 600 : 400,
+                        cursor: "pointer",
+                        borderRadius: "14px",
+                        transition: "all 0.12s ease",
+                      }}
+                    >
+                      {t === "Todas" ? "Todas" : `#${t}`}
                     </button>
                   ))}
                 </div>

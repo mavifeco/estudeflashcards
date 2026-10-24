@@ -4,12 +4,15 @@
 import { memo, useState, useCallback, useMemo, useLayoutEffect, useRef } from "react";
 import { safeHtml } from "../utils/appCore";
 import { FONT_SIZES, CARD_FIXED_H, HDR_H, FTR_H } from "../utils/appCore";
+import { speakText, stopSpeech } from "../utils/speech.js";
+import { triggerHaptic } from "../utils/haptics.js";
 import Icons from "./Icons.jsx";
 
 export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFlag, C, allMaterias = [], allSubcatMap = {}, isSelected = false, onToggleSelect }) => {
   const [flipped, setFlipped] = useState(false);
   const [showMat, setShowMat] = useState(false);
   const [showCitation, setShowCitation] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [fsIdx, setFsIdx] = useState(2);
   const [effectiveFsIdx, setEffectiveFsIdx] = useState(2);
   const frontButtonRef = useRef(null);
@@ -21,7 +24,27 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
   const [editM, setEditM] = useState(card.materia || "");
   const [editS, setEditS] = useState(card.submateria || "");
 
-  const flip = useCallback(() => setFlipped((f) => !f), []);
+  const flip = useCallback(() => {
+    stopSpeech();
+    setSpeaking(false);
+    triggerHaptic("flip");
+    setFlipped((f) => !f);
+  }, []);
+
+  const toggleTts = useCallback(() => {
+    if (speaking) {
+      stopSpeech();
+      setSpeaking(false);
+      return;
+    }
+    const textToRead = flipped ? card.back : card.front;
+    if (!textToRead) return;
+    speakText(textToRead, {
+      onStart: () => setSpeaking(true),
+      onEnd: () => setSpeaking(false),
+      onError: () => setSpeaking(false),
+    });
+  }, [speaking, flipped, card.front, card.back]);
   const frontHtml = useMemo(() => safeHtml(card.front, false), [card.front]);
   const backHtml = useMemo(() => safeHtml(card.back, true), [card.back]);
   const fs = FONT_SIZES[effectiveFsIdx];
@@ -323,6 +346,18 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                   }}
                   dangerouslySetInnerHTML={{ __html: isFront ? frontHtml : backHtml }}
                 />
+                {card.tags && card.tags.length > 0 && (
+                  <div style={{ position: "absolute", bottom: "4px", left: "6px", display: "flex", gap: "3px", maxWidth: "65%", overflow: "hidden", pointerEvents: "none" }}>
+                    {card.tags.slice(0, 2).map((t) => (
+                      <span key={t} style={{ fontSize: "0.52rem", color: C.goldMid, background: `${C.gold}18`, padding: "1px 4px", borderRadius: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        #{t}
+                      </span>
+                    ))}
+                    {card.tags.length > 2 && (
+                      <span style={{ fontSize: "0.52rem", color: C.textFaint }}>+{card.tags.length - 2}</span>
+                    )}
+                  </div>
+                )}
                 {!isFront && (card.citation || true) && (
                   <div style={{
                     position: "absolute",
@@ -446,6 +481,19 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                   style={btnSt}
                 >
                   <Icons.Flip color={C.textDim} size={13} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); toggleTts(); }}
+                  title={speaking ? "Parar leitura" : "Ouvir em voz alta (TTS)"}
+                  aria-label={speaking ? "Parar leitura" : "Ouvir card em voz alta"}
+                  style={{
+                    ...btnSt,
+                    background: speaking ? `${C.gold}33` : "transparent",
+                    border: `1px solid ${speaking ? C.gold : C.border}`,
+                    color: speaking ? C.gold : C.textDim,
+                  }}
+                >
+                  {speaking ? <Icons.VolumeX color={C.gold} size={13} /> : <Icons.Volume color={C.textDim} size={13} />}
                 </button>
                 <button
                   onClick={(e) => {

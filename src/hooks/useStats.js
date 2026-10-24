@@ -105,7 +105,7 @@ export default function useStats(cards, materias, subcatMap) {
         })
       );
 
-      return { ds, total, counts, label: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()], isToday: ds === today };
+      return { ds, total, counts, byKey: counts, label: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()], isToday: ds === today };
     });
   }, [cards, today]);
 

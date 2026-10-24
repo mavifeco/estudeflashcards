@@ -1,7 +1,7 @@
 // src/components/CardFormModal.jsx
-// Modal for creating/editing flashcards
+// Modal for creating/editing flashcards with formatting toolbar and tags support
 
-import { memo, useState, useCallback, useMemo } from "react";
+import { memo, useState, useCallback, useMemo, useRef } from "react";
 import { mkId } from "../utils/appCore";
 import ModalBase from "./ModalBase.jsx";
 
@@ -11,7 +11,11 @@ export const CardFormModal = memo(({ card, onSave, onClose, C, allMaterias = [],
   const [back, setBack] = useState(card?.back ?? "");
   const [materia, setMateria] = useState(card?.materia ?? "");
   const [submateria, setSubmateria] = useState(card?.submateria ?? "");
+  const [tagsInput, setTagsInput] = useState((card?.tags || []).join(", "));
   const canSave = front.trim() && back.trim() && materia.trim();
+
+  const frontRef = useRef(null);
+  const backRef = useRef(null);
 
   // Theme-dependent styles - memoized by C
   const inputSt = useMemo(() => ({
@@ -55,18 +59,107 @@ export const CardFormModal = memo(({ card, onSave, onClose, C, allMaterias = [],
     color: C.textFaint,
   }), [C]);
 
+  const toolbarBtnSt = useMemo(() => ({
+    background: C.surface,
+    border: `1px solid ${C.border}`,
+    color: C.textDim,
+    padding: "0.2rem 0.5rem",
+    borderRadius: "6px",
+    fontSize: "0.72rem",
+    cursor: "pointer",
+    fontFamily: "'Inter', sans-serif",
+    fontWeight: 600,
+    transition: "all 0.12s ease",
+  }), [C]);
+
+  const insertFormat = useCallback((targetField, tagOpen, tagClose, placeholder = "texto") => {
+    const isFrontField = targetField === "front";
+    const textarea = isFrontField ? frontRef.current : backRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart || 0;
+    const end = textarea.selectionEnd || 0;
+    const text = isFrontField ? front : back;
+    const selected = text.substring(start, end) || placeholder;
+    const replacement = `${tagOpen}${selected}${tagClose}`;
+    const nextVal = text.substring(0, start) + replacement + text.substring(end);
+
+    if (isFrontField) {
+      setFront(nextVal);
+    } else {
+      setBack(nextVal);
+    }
+
+    // Reposiciona o cursor após o React re-renderizar
+    setTimeout(() => {
+      textarea.focus();
+      const newCursorPos = start + tagOpen.length + selected.length;
+      textarea.setSelectionRange(newCursorPos, newCursorPos);
+    }, 10);
+  }, [front, back]);
+
   const handleSave = useCallback(() => {
     if (!canSave) return;
+    const parsedTags = tagsInput
+      .split(",")
+      .map((t) => t.trim().replace(/^#/, ""))
+      .filter(Boolean);
+
     onSave(isEdit
-      ? { ...card, front: front.trim(), back: back.trim(), materia: materia.trim(), submateria: submateria.trim() }
-      : { front: front.trim(), back: back.trim(), materia: materia.trim(), submateria: submateria.trim(), id: mkId(), createdAt: new Date().toISOString() }
+      ? { ...card, front: front.trim(), back: back.trim(), materia: materia.trim(), submateria: submateria.trim(), tags: parsedTags }
+      : { front: front.trim(), back: back.trim(), materia: materia.trim(), submateria: submateria.trim(), tags: parsedTags, id: mkId(), createdAt: new Date().toISOString() }
     );
-  }, [canSave, isEdit, card, front, back, materia, submateria, onSave]);
+  }, [canSave, isEdit, card, front, back, materia, submateria, tagsInput, onSave]);
 
   const subcatSuggestions = allSubcatMap[materia] || [];
 
   const handleFocusBorder = useCallback((e) => { e.target.style.borderColor = C.borderStrong; }, [C]);
   const handleBlurBorder = useCallback((e) => { e.target.style.borderColor = C.border; }, [C]);
+
+  const renderToolbar = (field) => (
+    <div style={{ display: "flex", gap: "0.3rem", alignItems: "center", marginBottom: "0.35rem", flexWrap: "wrap" }}>
+      <button
+        type="button"
+        onClick={() => insertFormat(field, "**", "**", "destaque")}
+        style={toolbarBtnSt}
+        title="Negrito (**texto**)"
+      >
+        <b>B</b>
+      </button>
+      <button
+        type="button"
+        onClick={() => insertFormat(field, "*", "*", "itálico")}
+        style={toolbarBtnSt}
+        title="Itálico (*texto*)"
+      >
+        <i>I</i>
+      </button>
+      <button
+        type="button"
+        onClick={() => insertFormat(field, "$", "$", "fórmula")}
+        style={{ ...toolbarBtnSt, color: C.goldMid }}
+        title="Fórmula KaTeX ($fórmula$)"
+      >
+        $fx$
+      </button>
+      <button
+        type="button"
+        onClick={() => insertFormat(field, "<mark>", "</mark>", "marca-texto")}
+        style={toolbarBtnSt}
+        title="Marca-texto (<mark>texto</mark>)"
+      >
+        Destaque
+      </button>
+      <button
+        type="button"
+        onClick={() => insertFormat(field, "\n• ", "", "item")}
+        style={toolbarBtnSt}
+        title="Item de Lista"
+      >
+        • Lista
+      </button>
+    </div>
+  );
 
   return (
     <ModalBase title={isEdit ? "Editar Flashcard" : "Criar Flashcard"} labelId="cf-title" onClose={onClose} C={C}
@@ -139,9 +232,24 @@ export const CardFormModal = memo(({ card, onSave, onClose, C, allMaterias = [],
         </datalist>
       </div>
       <div>
-        <label htmlFor="cf-front" style={secLbl}>Frente</label>
+        <label style={secLbl}>Tags Livres (Opcional, separadas por vírgula)</label>
+        <input
+          value={tagsInput}
+          onChange={(e) => setTagsInput(e.target.value)}
+          placeholder="Ex: jurisprudencia, sumula, artigo5, revisão"
+          style={textSt}
+          onFocus={handleFocusBorder}
+          onBlur={handleBlurBorder}
+        />
+      </div>
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <label htmlFor="cf-front" style={secLbl}>Frente</label>
+          {renderToolbar("front")}
+        </div>
         <textarea
           id="cf-front"
+          ref={frontRef}
           value={front}
           onChange={(e) => setFront(e.target.value)}
           style={{ ...inputSt, minHeight: "90px" }}
@@ -150,9 +258,13 @@ export const CardFormModal = memo(({ card, onSave, onClose, C, allMaterias = [],
         />
       </div>
       <div>
-        <label htmlFor="cf-back" style={secLbl}>Verso</label>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <label htmlFor="cf-back" style={secLbl}>Verso</label>
+          {renderToolbar("back")}
+        </div>
         <textarea
           id="cf-back"
+          ref={backRef}
           value={back}
           onChange={(e) => setBack(e.target.value)}
           style={{ ...inputSt, minHeight: "90px" }}

@@ -1,6 +1,8 @@
 // src/components/study/FocusMode.jsx
 import { useState, useEffect, useCallback, useMemo, useRef, memo, useLayoutEffect } from "react";
 import { RATINGS, safeHtml, getNextDays, focusFontSize } from "../../utils/appCore";
+import { speakText, stopSpeech } from "../../utils/speech.js";
+import { triggerHaptic } from "../../utils/haptics.js";
 import Icons from "../Icons.jsx";
 
 const FOCUS_FONT_STEPS = [1.2, 1.05, 0.92, 0.80, 0.70];
@@ -13,11 +15,17 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
   const [history, setHistory] = useState([]);
   const [done, setDone] = useState(false);
   const [animating, setAnimating] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [timedMode, setTimedMode] = useState(0); // 0 = desligado, 30 = 30s, 60 = 60s
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [dragX, setDragX] = useState(0);
+
   const queueCard = queue[idx];
   // Busca o card atualizado do estado real para refletir mudanças de flag em tempo real
   const card = (allCards && queueCard) ? (allCards.find(c => c.id === queueCard.id) || queueCard) : queueCard;
   const pct = Math.round(((idx + 1) / queue.length) * 100);
   const timerRef = useRef(null);
+  const touchStartRef = useRef({ x: 0, y: 0, time: 0 });
   const frontFocusButtonRef = useRef(null);
   const backFocusButtonRef = useRef(null);
   const frontFocusTextRef = useRef(null);
@@ -26,6 +34,9 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
   const [focusCitation, setFocusCitation] = useState(false);
 
   const flip = useCallback(() => {
+    stopSpeech();
+    setSpeaking(false);
+    triggerHaptic("flip");
     setFlipped(f => !f);
     setHasFlipped(true);
     setFocusCitation(false);
@@ -33,6 +44,9 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
 
   const handleUndo = useCallback(() => {
     if (history.length === 0 || done) return;
+    stopSpeech();
+    setSpeaking(false);
+    triggerHaptic("tap");
     const last = history[history.length - 1];
     setHistory((prev) => prev.slice(0, -1));
     setResults((prev) => prev.slice(0, -1));
@@ -42,7 +56,8 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
     setIdx(last.idx);
     setFlipped(true);
     setHasFlipped(true);
-  }, [history, done, onUndoRating]);
+    if (timedMode > 0) setTimeLeft(timedMode);
+  }, [history, done, onUndoRating, timedMode]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -54,7 +69,29 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [done, flip, handleUndo]);
 
-  useEffect(() => { return () => { if (timerRef.current) clearTimeout(timerRef.current); }; }, []);
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      stopSpeech();
+    };
+  }, []);
+
+  // Contagem regressiva no modo simulado / cronometrado
+  useEffect(() => {
+    if (timedMode === 0 || flipped || done) return;
+    const t = setTimeout(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          triggerHaptic("warning");
+          setFlipped(true);
+          setHasFlipped(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [timedMode, flipped, done, timeLeft]);
 
   const next = useCallback((cb) => {
     setAnimating(true);
@@ -62,17 +99,88 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
   }, []);
 
   const rate = useCallback((key) => {
+    stopSpeech();
+    setSpeaking(false);
+    triggerHaptic(key);
     setHistory((prev) => [...prev, { cardSnapshot: JSON.parse(JSON.stringify(card)), idx }]);
     onRate(card.id, key);
     const nr = [...results, { id: card.id, key }];
     setResults(nr);
     if (idx + 1 >= queue.length) {
+      triggerHaptic("celebrate");
       onSessionEnd(nr.filter((r) => r.key === "fail" || r.key === "hard").map((r) => r.id));
       next(() => setDone(true));
       return;
     }
-    next(() => { setIdx((i) => i + 1); setFlipped(false); setHasFlipped(false); });
-  }, [card, idx, queue, results, onRate, onSessionEnd, next]);
+    next(() => {
+      setIdx((i) => i + 1);
+      setFlipped(false);
+      setHasFlipped(false);
+      setSpeaking(false);
+      if (timedMode > 0) setTimeLeft(timedMode);
+    });
+  }, [card, idx, queue, results, onRate, onSessionEnd, next, timedMode]);
+
+  const toggleTts = useCallback(() => {
+    if (speaking) {
+      stopSpeech();
+      setSpeaking(false);
+      return;
+    }
+    const textToRead = flipped ? card?.back : card?.front;
+    if (!textToRead) return;
+    speakText(textToRead, {
+      onStart: () => setSpeaking(true),
+      onEnd: () => setSpeaking(false),
+      onError: () => setSpeaking(false),
+    });
+  }, [speaking, flipped, card]);
+
+  // Gestos de toque para celulares (Swipe to Flip & Swipe to Rate)
+  const handleTouchStart = (e) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      time: Date.now(),
+    };
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - touchStartRef.current.x;
+    if (Math.abs(dx) > 15 && Math.abs(dx) < 90) {
+      setDragX(dx * 0.4);
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    setDragX(0);
+    if (!touchStartRef.current.time) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - touchStartRef.current.x;
+    const dy = touch.clientY - touchStartRef.current.y;
+    const dt = Date.now() - touchStartRef.current.time;
+
+    // Swipe para cima -> virar card
+    if (dy < -45 && Math.abs(dx) < 60) {
+      flip();
+      return;
+    }
+
+    // Swipe horizontal
+    if (Math.abs(dx) > 65 && dt < 600) {
+      if (flipped) {
+        if (dx < 0) {
+          rate("fail"); // Swipe esquerda: Errei
+        } else {
+          rate("easy"); // Swipe direita: Fácil/Bom
+        }
+      } else {
+        flip();
+      }
+    }
+  };
 
   const frontHtml = useMemo(() => (card ? safeHtml(card.front, false) : ""), [card]);
   const backHtml  = useMemo(() => (card ? safeHtml(card.back,  true)  : ""), [card]);
@@ -124,7 +232,6 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
     );
   }
 
-  // ALTERAÇÃO 2: card maior (440px) e fonte dinâmica
   const FOCUS_CARD_H = 440;
   const HDR = 44;
   const FTR = 50;
@@ -133,6 +240,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
 
   return (
     <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: focusBg, display: "flex", flexDirection: "column", zIndex: 1000, transform: "translateZ(0)", WebkitTransform: "translateZ(0)" }}>
+      {/* Barra Superior */}
       <div style={{ padding: isMobile ? "0.6rem 1rem" : "0.7rem 1.2rem", display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: isMobile ? "center" : "space-between", alignItems: "center", gap: isMobile ? "0.2rem" : undefined, borderBottom: `1px solid ${C.divider}`, background: "rgba(255,255,255,0.02)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", order: isMobile ? 2 : undefined }}>
           <button onClick={onClose} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontWeight: 500 }}>← Sair</button>
@@ -159,27 +267,95 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
               ↩ Desfazer (Z)
             </button>
           )}
+
+          {/* Seletor de Modo Simulado / Timer */}
+          <button
+            onClick={() => {
+              const nextMode = timedMode === 0 ? 30 : timedMode === 30 ? 60 : 0;
+              setTimedMode(nextMode);
+              setTimeLeft(nextMode);
+            }}
+            title="Alternar Modo Simulado com Cronômetro por Card"
+            aria-label="Modo Simulado"
+            style={{
+              background: timedMode > 0 ? `${C.gold}22` : "transparent",
+              border: `1px solid ${timedMode > 0 ? C.gold : C.border}`,
+              color: timedMode > 0 ? C.gold : C.textDim,
+              padding: "0.2rem 0.55rem",
+              borderRadius: "8px",
+              fontSize: "0.68rem",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              fontFamily: "var(--font-ui)",
+              transition: "all 0.15s",
+            }}
+          >
+            ⏱️ {timedMode === 0 ? "Timer Off" : `${timedMode}s`}
+          </button>
         </div>
+
         <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.82rem", fontWeight: 600, color: C.textDim, order: isMobile ? 0 : undefined }}>{idx + 1}<span style={{ color: C.textFaint, fontWeight: 400 }}> / {queue.length}</span></span>
-        {/* ALTERAÇÃO 10: matéria+subcategoria sempre em linha única */}
+
         <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.68rem", color: C.goldLight, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: isMobile ? "90%" : "45%", textAlign: "center", order: isMobile ? 1 : undefined }}>
           {card.submateria ? `${card.materia} · ${card.submateria}` : card.materia}
         </span>
       </div>
-      <div style={{ height: "5px", background: "rgba(255,255,255,0.05)" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+
+      {/* Barra de Progresso Global da Fila */}
+      <div style={{ height: "4px", background: "rgba(255,255,255,0.05)" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div style={{ height: "100%", width: `${pct}%`, background: `linear-gradient(90deg,${C.gold},${C.goldLight})`, transition: "width 0.35s ease" }} />
       </div>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "1.2rem 1rem", overflowY: "auto" }}>
-        <div style={{ maxWidth: "520px", width: "100%", perspective: "1200px", height: `${FOCUS_CARD_H}px`, marginBottom: "1rem", opacity: animating ? 0 : 1, transition: "opacity 0.2s ease", WebkitPerspective: "1200px" }}>
+
+      {/* Barra de Cronômetro Regressivo (se ativo) */}
+      {timedMode > 0 && !flipped && (
+        <div style={{ height: "3px", background: "rgba(255,255,255,0.08)" }}>
+          <div
+            style={{
+              height: "100%",
+              width: `${(timeLeft / timedMode) * 100}%`,
+              background: timeLeft <= 5 ? "#ef4444" : C.gold,
+              transition: "width 1s linear, background 0.3s ease",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Área Central do Card com Gestos Touch */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "1.2rem 1rem", overflowY: "auto", userSelect: "none" }}
+      >
+        <div
+          style={{
+            maxWidth: "520px",
+            width: "100%",
+            perspective: "1200px",
+            height: `${FOCUS_CARD_H}px`,
+            marginBottom: "1rem",
+            opacity: animating ? 0 : 1,
+            transform: `translateX(${dragX}px)`,
+            transition: dragX === 0 ? "transform 0.25s ease, opacity 0.2s ease" : "none",
+            WebkitPerspective: "1200px",
+          }}
+        >
           <div style={{ position: "relative", transformStyle: "preserve-3d", WebkitTransformStyle: "preserve-3d", transition: "transform 0.45s ease", transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)", height: "100%", width: "100%", willChange: "transform" }}>
             {[true, false].map((isFront) => {
               return (
                 <div key={isFront ? "f" : "b"}
                   style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)", background: isFront ? C.card : C.versoBack, border: `1px solid ${C.border}`, borderRadius: "22px", boxShadow: "0 14px 44px rgba(0,0,0,0.22)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                  <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 1rem" }}>
                     <span style={{ fontSize: "0.65rem", fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 600 }}>
                       {isFront ? "FRENTE" : "VERSO"}
                     </span>
+                    {timedMode > 0 && !flipped && (
+                      <span style={{ fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", fontWeight: 700, color: timeLeft <= 5 ? "#ef4444" : C.goldMid }}>
+                        ⏱️ {timeLeft}s
+                      </span>
+                    )}
                   </div>
                   <button
                     ref={isFront ? frontFocusButtonRef : backFocusButtonRef}
@@ -226,7 +402,21 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                       {card.citation}
                     </div>
                   )}
-                  <div style={{ height: FTR, flexShrink: 0, borderTop: `1px solid ${C.divider}`, background: C.surface, borderRadius: "0 0 22px 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.6rem" }}>
+                  {/* Rodapé do Card com Virar e Leitura em Voz Alta (TTS) */}
+                  <div style={{ height: FTR, flexShrink: 0, borderTop: `1px solid ${C.divider}`, background: C.surface, borderRadius: "0 0 22px 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.75rem" }}>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); toggleTts(); }}
+                      style={{
+                        ...flipBtnSt,
+                        background: speaking ? `${C.gold}33` : "transparent",
+                        border: `1px solid ${speaking ? C.gold : C.border}`,
+                        color: speaking ? C.gold : C.textDim,
+                      }}
+                      title={speaking ? "Parar leitura em voz alta" : "Ouvir em voz alta (TTS)"}
+                      aria-label={speaking ? "Parar leitura" : "Ouvir card em voz alta"}
+                    >
+                      {speaking ? <Icons.VolumeX color={C.gold} size={15} /> : <Icons.Volume color={C.textDim} size={15} />}
+                    </button>
                     <button onClick={flip} style={flipBtnSt} title="Virar (F ou Espaço)" aria-label="Virar card">
                       <Icons.Flip color={C.textDim} size={15} />
                     </button>
@@ -237,10 +427,11 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
           </div>
         </div>
 
+        {/* Botões de Avaliação */}
         {hasFlipped && (
           <div style={{ maxWidth: "520px", width: "100%", opacity: animating ? 0 : 1, transition: "opacity 0.2s ease" }}>
             <div style={{ fontSize: "0.62rem", fontFamily: "'Inter', sans-serif", fontWeight: 500, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, marginBottom: "0.6rem", textAlign: "center" }}>
-              Como foi?
+              Como foi? {isMobile && <span style={{ opacity: 0.7 }}>(ou arraste: ⬅ Errei | Fácil ➡)</span>}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: "0.35rem" }}>
               {RATINGS.map((r) => {

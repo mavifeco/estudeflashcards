@@ -98,7 +98,7 @@ const StatsView = memo(({
                     <span style={{ fontSize: "0.55rem", color: d.total > 0 ? C.text : C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: d.isToday ? "bold" : "normal", lineHeight: 1 }}>{d.total > 0 ? d.total : "·"}</span>
                     <div style={{ width: "100%", maxWidth: "26px", height: "55px", display: "flex", flexDirection: "column-reverse", borderRadius: "3px", overflow: "hidden", background: C.divider }}>
                       {RATINGS.map((r) => {
-                        const cnt = d.byKey[r.key] || 0;
+                        const cnt = (d.byKey?.[r.key] ?? d.counts?.[r.key]) || 0;
                         const pct = d.total > 0 ? (cnt / maxDay) * 100 : 0;
                         return cnt > 0 ? <div key={r.key} style={{ height: `${pct}%`, background: r.color, width: "100%" }} title={`${r.label}: ${cnt}`} /> : null;
                       })}

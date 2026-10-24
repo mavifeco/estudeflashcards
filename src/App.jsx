@@ -88,6 +88,12 @@ export default function App() {
   // Cards sinalizados dentro do pool atual de estudo
   const flaggedCnt = useMemo(() => studyPool.filter(c => c.flagged).length, [studyPool]);
 
+  // Total de cards revisados hoje para meta diária
+  const todayReviewed = useMemo(() => {
+    const today = todayLocal();
+    return cards.reduce((s, c) => s + (c.reviewHistory?.filter((r) => r.date === today).length || 0), 0);
+  }, [cards]);
+
   const C = useMemo(() => mkC(dark), [dark]);
   const ww = useWindowWidthHook();
   const isMobile = ww < 768;
@@ -643,7 +649,20 @@ export default function App() {
       <PwaUpdateToast C={C} />
 
       <div style={{ height: "3px", background: `linear-gradient(90deg,${C.gold},${C.goldLight},${C.gold})` }} />
-      <Header isMobile={isMobile} C={C} canAccessBeta={canAccessBeta} archived={archived} setShowArchive={setShowArchive} setShowConta={setShowConta} dark={dark} toggleDark={toggleDark} syncStatus={syncStatus} onManualSync={triggerManualSync} />
+      <Header
+        isMobile={isMobile}
+        C={C}
+        canAccessBeta={canAccessBeta}
+        archived={archived}
+        setShowArchive={setShowArchive}
+        setShowConta={setShowConta}
+        dark={dark}
+        toggleDark={toggleDark}
+        syncStatus={syncStatus}
+        onManualSync={triggerManualSync}
+        dailyGoal={dailyGoal}
+        todayReviewed={todayReviewed}
+      />
 
       <NavTabs activeTab={activeTab} setActiveTab={setActiveTab} cardsLength={cards.length} isMobile={isMobile} C={C} />
 

@@ -67,6 +67,7 @@ export function mergeSingleCard(localCard, remoteCard) {
     ...secondaryCard,
     ...baseCard,
     flagged: localCard.flagged || remoteCard.flagged,
+    tags: Array.from(new Set([...(localCard.tags || []), ...(remoteCard.tags || [])])),
     reviewHistory: mergedHistory,
     repetitions: baseCard.repetitions !== undefined ? baseCard.repetitions : secondaryCard.repetitions,
     interval: baseCard.interval !== undefined ? baseCard.interval : secondaryCard.interval,

@@ -2,7 +2,20 @@ import { useMemo } from "react";
 import Icons from "../Icons.jsx";
 import BalancaIcon from "../ui/BalancaIcon.jsx";
 
-export default function Header({ isMobile, C, canAccessBeta, archived, setShowArchive, setShowConta, dark, toggleDark, syncStatus = "synced", onManualSync }) {
+export default function Header({
+  isMobile,
+  C,
+  canAccessBeta,
+  archived,
+  setShowArchive,
+  setShowConta,
+  dark,
+  toggleDark,
+  syncStatus = "synced",
+  onManualSync,
+  dailyGoal,
+  todayReviewed,
+}) {
   const hdrBtnSt = useMemo(() => ({
     background: "transparent",
     border: `1px solid ${C.border}`,
@@ -77,6 +90,28 @@ export default function Header({ isMobile, C, canAccessBeta, archived, setShowAr
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexShrink: 0 }}>
+        {dailyGoal > 0 && typeof todayReviewed === "number" && (
+          <div
+            title={`Meta diária: ${todayReviewed} de ${dailyGoal} cards revisados hoje`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: isMobile ? "0.22rem 0.45rem" : "0.3rem 0.65rem",
+              borderRadius: "999px",
+              fontSize: isMobile ? "0.62rem" : "0.72rem",
+              fontFamily: "'Inter', sans-serif",
+              fontWeight: 600,
+              background: todayReviewed >= dailyGoal ? `${C.green || "#10b981"}20` : `${C.gold}18`,
+              color: todayReviewed >= dailyGoal ? (C.green || "#10b981") : C.goldMid,
+              border: `1px solid ${todayReviewed >= dailyGoal ? (C.green || "#10b981") : C.goldMid}44`,
+              marginRight: "2px",
+            }}
+          >
+            <span>🎯</span>
+            <span>{todayReviewed}/{dailyGoal}</span>
+          </div>
+        )}
         <button
           onClick={onManualSync}
           disabled={syncStatus === "syncing" || syncStatus === "offline"}

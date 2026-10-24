@@ -1,5 +1,5 @@
 // src/utils/cardImportExport.js
-// Utilitários para importação e exportação de flashcards em CSV e formato Anki (TSV).
+// Utilitários para importação e exportação de flashcards em CSV, formato Anki (TSV) e Pacote de Baralho (JSON).
 
 import { todayLocal } from "./appCore.js";
 
@@ -16,16 +16,17 @@ export function escapeCsvField(val) {
 }
 
 /**
- * Exporta array de cards para formato CSV padrão.
+ * Exporta array de cards para formato CSV padrão (incluindo Tags).
  */
 export function exportCardsToCsv(cards = []) {
-  const headers = ["Frente", "Verso", "Fundamentação", "Matéria", "Submatéria"];
+  const headers = ["Frente", "Verso", "Fundamentação", "Matéria", "Submatéria", "Tags"];
   const rows = cards.map((c) => [
     escapeCsvField(c.front || ""),
     escapeCsvField(c.back || ""),
     escapeCsvField(c.citation || ""),
     escapeCsvField(c.materia || "Geral"),
     escapeCsvField(c.submateria || ""),
+    escapeCsvField((c.tags || []).join(", ")),
   ].join(","));
 
   return [headers.join(","), ...rows].join("\r\n");
@@ -43,9 +44,71 @@ export function exportCardsToAnki(cards = []) {
       const citation = (c.citation || "").replace(/\t/g, " ");
       const materia = (c.materia || "Geral").replace(/\t/g, " ");
       const submateria = (c.submateria || "").replace(/\t/g, " ");
-      return `${front}\t${back}\t${citation}\t${materia}\t${submateria}`;
+      const tags = (c.tags || []).join(" ").replace(/\t/g, " ");
+      return `${front}\t${back}\t${citation}\t${materia}\t${submateria}\t${tags}`;
     })
     .join("\r\n");
+}
+
+/**
+ * Exporta um baralho específico em formato de pacote JSON intercambiável.
+ */
+export function exportDeckPackage(deckName = "Baralho", cards = []) {
+  const pkg = {
+    version: "1.0",
+    app: "EstudeFlashcards",
+    name: deckName,
+    exportedAt: new Date().toISOString(),
+    totalCards: cards.length,
+    cards: cards.map((c) => ({
+      front: c.front,
+      back: c.back,
+      citation: c.citation || "",
+      materia: c.materia || deckName,
+      submateria: c.submateria || "",
+      tags: c.tags || [],
+    })),
+  };
+  return JSON.stringify(pkg, null, 2);
+}
+
+/**
+ * Importa e valida um pacote de baralho JSON.
+ */
+export function parseDeckPackage(jsonString) {
+  try {
+    const data = JSON.parse(jsonString);
+    if (!data || !Array.isArray(data.cards)) {
+      return { valid: false, error: "Formato de pacote de baralho inválido.", cards: [] };
+    }
+    const today = todayLocal();
+    const importedCards = data.cards
+      .filter((c) => c && c.front && c.back)
+      .map((c) => ({
+        id: `card-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+        front: String(c.front).trim(),
+        back: String(c.back).trim(),
+        citation: c.citation ? String(c.citation).trim() : "",
+        materia: c.materia ? String(c.materia).trim() : (data.name || "Geral"),
+        submateria: c.submateria ? String(c.submateria).trim() : "",
+        tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
+        createdAt: today,
+        repetitions: 0,
+        interval: 1,
+        easeFactor: 2.5,
+        nextReview: today,
+        reviewHistory: [],
+      }));
+
+    return {
+      valid: true,
+      name: data.name || "Baralho Compartilhado",
+      total: importedCards.length,
+      cards: importedCards,
+    };
+  } catch (err) {
+    return { valid: false, error: `Erro ao processar JSON: ${err.message}`, cards: [] };
+  }
 }
 
 /**
@@ -150,6 +213,7 @@ export function parseCardsFromText(text, defaultMateria = "Geral") {
   let citIdx = -1;
   let matIdx = -1;
   let subIdx = -1;
+  let tagIdx = -1;
   let startIndex = 0;
 
   firstRowNorm.forEach((col, idx) => {
@@ -158,18 +222,20 @@ export function parseCardsFromText(text, defaultMateria = "Geral") {
     if (col === "fundamentacao" || col === "citation" || col === "fonte" || col === "lei") citIdx = idx;
     if (col === "materia" || col === "subject" || col === "disciplina") matIdx = idx;
     if (col === "submateria" || col === "subcat" || col === "assunto" || col === "tema") subIdx = idx;
+    if (col === "tags" || col === "tag" || col === "etiquetas" || col === "marcadores") tagIdx = idx;
   });
 
   const hasHeader = frontIdx !== -1 && backIdx !== -1;
   if (hasHeader) {
     startIndex = 1;
   } else {
-    // Ordem padrão posicional: 0 = Frente, 1 = Verso, 2 = Fundamentação, 3 = Matéria, 4 = Submatéria
+    // Ordem padrão posicional: 0 = Frente, 1 = Verso, 2 = Fundamentação, 3 = Matéria, 4 = Submatéria, 5 = Tags
     frontIdx = 0;
     backIdx = 1;
     citIdx = 2;
     matIdx = 3;
     subIdx = 4;
+    tagIdx = 5;
     startIndex = 0;
   }
 
@@ -192,6 +258,10 @@ export function parseCardsFromText(text, defaultMateria = "Geral") {
     const citation = citIdx >= 0 && row[citIdx] ? row[citIdx].trim() : "";
     const materia = matIdx >= 0 && row[matIdx] && row[matIdx].trim() ? row[matIdx].trim() : defaultMateria;
     const submateria = subIdx >= 0 && row[subIdx] ? row[subIdx].trim() : "";
+    const tagsRaw = tagIdx >= 0 && row[tagIdx] ? row[tagIdx].trim() : "";
+    const tags = tagsRaw
+      ? tagsRaw.split(/[,;\s]+/).map((t) => t.trim().replace(/^#/, "")).filter(Boolean)
+      : [];
 
     const id = `card-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     cards.push({
@@ -201,6 +271,7 @@ export function parseCardsFromText(text, defaultMateria = "Geral") {
       citation,
       materia,
       submateria,
+      tags,
       createdAt: today,
       repetitions: 0,
       interval: 1,

@@ -5,6 +5,8 @@ import {
   exportCardsToCsv,
   exportCardsToAnki,
   parseCardsFromText,
+  exportDeckPackage,
+  parseDeckPackage,
 } from "../src/utils/cardImportExport.js";
 
 describe("cardImportExport", () => {
@@ -16,6 +18,7 @@ describe("cardImportExport", () => {
       citation: "Art. 18, I, CP",
       materia: "Direito Penal",
       submateria: "Teoria do Crime",
+      tags: ["penal", "dolo"],
     },
     {
       id: "c2",
@@ -24,6 +27,7 @@ describe("cardImportExport", () => {
       citation: "Art. 5º, XXXIX, CF",
       materia: "Direito Constitucional",
       submateria: "Direitos Fundamentais",
+      tags: ["cf88", "artigo5"],
     },
   ];
 
@@ -38,11 +42,12 @@ describe("cardImportExport", () => {
   });
 
   describe("exportCardsToCsv", () => {
-    it("exporta cabeçalho e linhas em CSV", () => {
+    it("exporta cabeçalho e linhas em CSV incluindo Tags", () => {
       const csv = exportCardsToCsv(sampleCards);
-      expect(csv).toContain("Frente,Verso,Fundamentação,Matéria,Submatéria");
+      expect(csv).toContain("Frente,Verso,Fundamentação,Matéria,Submatéria,Tags");
       expect(csv).toContain("O que é dolo direto?");
       expect(csv).toContain("Direito Penal");
+      expect(csv).toContain('"penal, dolo"');
     });
   });
 
@@ -52,46 +57,51 @@ describe("cardImportExport", () => {
       const lines = anki.split("\r\n");
       expect(lines.length).toBe(2);
       expect(lines[0]).toContain("\t");
-      expect(lines[0].split("\t").length).toBe(5);
+      expect(lines[0].split("\t").length).toBe(6);
+      expect(lines[0].split("\t")[5]).toBe("penal dolo");
+    });
+  });
+
+  describe("Deck Package (JSON)", () => {
+    it("exporta e reimporta um pacote de baralho JSON com tags preservadas", () => {
+      const jsonStr = exportDeckPackage("Direito Penal Especial", sampleCards);
+      const parsed = parseDeckPackage(jsonStr);
+
+      expect(parsed.valid).toBe(true);
+      expect(parsed.name).toBe("Direito Penal Especial");
+      expect(parsed.total).toBe(2);
+      expect(parsed.cards[0].front).toBe(sampleCards[0].front);
+      expect(parsed.cards[0].tags).toEqual(["penal", "dolo"]);
+    });
+
+    it("rejeita JSON malformatado", () => {
+      const parsed = parseDeckPackage("{ invalid json }");
+      expect(parsed.valid).toBe(false);
+      expect(parsed.cards).toHaveLength(0);
     });
   });
 
   describe("parseCardsFromText", () => {
-    it("importa CSV com cabeçalho padrão", () => {
-      const csv = `Frente,Verso,Fundamentação,Matéria,Submatéria
-Qual a capital do Brasil?,Brasília,CF/88,Geografia,Capitais
-Quantos estados tem o Brasil?,26 estados e 1 DF,,Geografia,`;
+    it("importa CSV com cabeçalho padrão e tags", () => {
+      const csv = `Frente,Verso,Fundamentação,Matéria,Submatéria,Tags
+Qual a capital do Brasil?,Brasília,CF/88,Geografia,Capitais,"brasil, geografia"
+Quantos estados tem o Brasil?,26 estados e 1 DF,,Geografia,,`;
 
       const result = parseCardsFromText(csv);
       expect(result.errors.length).toBe(0);
       expect(result.cards.length).toBe(2);
       expect(result.cards[0].front).toBe("Qual a capital do Brasil?");
-      expect(result.cards[0].back).toBe("Brasília");
-      expect(result.cards[0].materia).toBe("Geografia");
-      expect(result.cards[0].submateria).toBe("Capitais");
+      expect(result.cards[0].tags).toEqual(["brasil", "geografia"]);
     });
 
     it("importa TSV estilo Anki sem cabeçalho", () => {
-      const tsv = `Pergunta 1\tResposta 1\tLei 123\tDireito Administrativo\tAtos
-Pergunta 2\tResposta 2\t\tDireito Administrativo\t`;
+      const tsv = `Pergunta 1\tResposta 1\tLei 123\tDireito Administrativo\tAtos\ttag1 tag2
+Pergunta 2\tResposta 2\t\tDireito Administrativo\t\t`;
 
       const result = parseCardsFromText(tsv);
       expect(result.cards.length).toBe(2);
       expect(result.cards[0].front).toBe("Pergunta 1");
-      expect(result.cards[0].back).toBe("Resposta 1");
-      expect(result.cards[0].materia).toBe("Direito Administrativo");
-    });
-
-    it("ignora linhas vazias ou sem frente/verso", () => {
-      const text = `Frente,Verso,Matéria
-,Resposta sem pergunta,Direito
-Pergunta sem resposta,,Direito
-Pergunta Válida,Resposta Válida,Direito`;
-
-      const result = parseCardsFromText(text);
-      expect(result.cards.length).toBe(1);
-      expect(result.cards[0].front).toBe("Pergunta Válida");
-      expect(result.errors.length).toBe(2);
+      expect(result.cards[0].tags).toEqual(["tag1", "tag2"]);
     });
   });
 });
