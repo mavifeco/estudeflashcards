@@ -55,6 +55,12 @@ export const useAppStore = create((set) => ({
   editingCard: null,
   setEditingCard: (val) => set({ editingCard: val }),
 
+  // Sync State
+  syncStatus: 'synced', // 'synced' | 'syncing' | 'error' | 'offline'
+  setSyncStatus: (val) => set({ syncStatus: val }),
+  lastSyncAt: null,
+  setLastSyncAt: (val) => set({ lastSyncAt: val }),
+
   // Stats & Progress
   streak: { count: 0, lastDate: null },
   setStreak: (val) => set({ streak: val }),

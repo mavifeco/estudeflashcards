@@ -125,13 +125,30 @@ export async function onRequestPost(context) {
       return respond({ success: true, type: keyRow.type, limit: LIMITS[keyRow.type] ?? 1, alreadyLinked: true });
     }
 
-    // Verifica se este usuário já tem outra chave ativa
+    // Verifica se este usuário já tem outra chave vinculada
     const existingKey = await context.env.DB.prepare(
-      "SELECT key FROM activation_keys WHERE used_by = ? LIMIT 1"
+      "SELECT key, type, activated_at FROM activation_keys WHERE used_by = ? LIMIT 1"
     ).bind(userId).first();
 
     if (existingKey) {
-      return respond({ error: "Sua conta já possui uma chave de ativação." }, 409);
+      // Verifica se a chave existente já expirou (365 dias) ou é free/deleted
+      let isExpired = false;
+      if (existingKey.activated_at && (existingKey.type === "paid" || existingKey.type === "test")) {
+        const exp = new Date(existingKey.activated_at);
+        exp.setDate(exp.getDate() + 365);
+        if (exp < new Date()) isExpired = true;
+      } else if (existingKey.type === "deleted" || existingKey.type === "free") {
+        isExpired = true;
+      }
+
+      if (!isExpired) {
+        return respond({ error: "Sua conta já possui uma chave de ativação ativa." }, 409);
+      }
+
+      // Desvincula a chave expirada para permitir a ativação da renovação
+      await context.env.DB.prepare(
+        "UPDATE activation_keys SET used_by = NULL, type = 'expired' WHERE key = ?"
+      ).bind(existingKey.key).run();
     }
 
     // Vincula a chave ao usuário

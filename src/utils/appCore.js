@@ -1,7 +1,7 @@
 // src/utils/appCore.js
 // Utilitários puros + constantes de domínio usados por hooks e componentes.
 
-import { getInterval, getMasteredThreshold, getMatureInterval, initSrsConfig } from "./srsConfig.js";
+import { getMasteredThreshold, getMatureInterval, initSrsConfig } from "./srsConfig.js";
 
 // Re-export initSrsConfig for backward compatibility
 export { initSrsConfig };
@@ -117,27 +117,95 @@ export const safeHtml = (text, applyBold = true) => {
     .replace(/\n/g, "<br/>");
 };
 
-// ==================== SRS / SCHEDULING ====================
-export const calculateNextReview = (card, qualityKey) => {
-  const days = getInterval(qualityKey);
-  let reps = Number(card.repetitions) || 0;
+// ==================== SRS / SCHEDULING (SM-2 PROGRESSIVO) ====================
+
+/**
+ * Calcula o agendamento de repetição espaçada (SM-2 simplificado e progressivo).
+ * Cada acerto consecutivo expande o intervalo com base no histórico de repetições
+ * e no fator de facilidade (easeFactor), evitando a sobrecarga de revisões.
+ */
+export const calculateSrsSchedule = (card, qualityKey) => {
+  const currentReps = Number(card?.repetitions) || 0;
+  const currentInterval = Number(card?.interval) || 0;
+  const currentEase = typeof card?.easeFactor === "number" && !isNaN(card.easeFactor) && card.easeFactor >= 1.3
+    ? card.easeFactor
+    : 2.5;
+
+  let newReps = currentReps;
+  let newInterval = 1;
+  let newEase = currentEase;
+
   if (qualityKey === "fail") {
-    reps = 0;
-  } else {
-    reps++;
+    // Erro zera a sequência de repetições consecutivas e reduz a facilidade
+    newReps = 0;
+    newInterval = 1;
+    newEase = Math.max(1.3, Number((currentEase - 0.2).toFixed(2)));
+  } else if (qualityKey === "hard") {
+    // Difícil: avanço conservador e penalização leve no easeFactor
+    newEase = Math.max(1.3, Number((currentEase - 0.15).toFixed(2)));
+    if (currentReps === 0) {
+      newInterval = 1;
+      newReps = 1;
+    } else if (currentReps === 1) {
+      newInterval = 2;
+      newReps = 2;
+    } else {
+      newInterval = Math.max(currentInterval + 1, Math.round(currentInterval * 1.2));
+      newReps = currentReps + 1;
+    }
+  } else if (qualityKey === "good") {
+    // Bom: progressão padrão do SM-2
+    if (currentReps === 0) {
+      newInterval = 2;
+      newReps = 1;
+    } else if (currentReps === 1) {
+      newInterval = 5;
+      newReps = 2;
+    } else {
+      newInterval = Math.max(currentInterval + 2, Math.round(currentInterval * newEase));
+      newReps = currentReps + 1;
+    }
+  } else if (qualityKey === "easy") {
+    // Fácil: bônus de intervalo e acréscimo no easeFactor
+    newEase = Math.min(3.0, Number((currentEase + 0.15).toFixed(2)));
+    if (currentReps === 0) {
+      newInterval = 4;
+      newReps = 1;
+    } else if (currentReps === 1) {
+      newInterval = 8;
+      newReps = 2;
+    } else {
+      newInterval = Math.max(currentInterval + 3, Math.round(currentInterval * newEase * 1.3));
+      newReps = currentReps + 1;
+    }
   }
+
+  // Teto máximo de intervalo (365 dias)
+  newInterval = Math.min(365, newInterval);
+
   return {
-    repetitions: reps,
-    interval: days,
-    nextReview: addDaysLocal(days),
+    repetitions: newReps,
+    interval: newInterval,
+    easeFactor: newEase,
+    days: newInterval,
+  };
+};
+
+export const calculateNextReview = (card, qualityKey) => {
+  const schedule = calculateSrsSchedule(card, qualityKey);
+  return {
+    repetitions: schedule.repetitions,
+    interval: schedule.interval,
+    easeFactor: schedule.easeFactor,
+    nextReview: addDaysLocal(schedule.days),
     reviewHistory: [
-      ...(card.reviewHistory || []),
+      ...(card?.reviewHistory || []),
       { date: todayLocal(), key: qualityKey },
     ].slice(-50),
   };
 };
 
-export const getNextDays = (_card, qualityKey) => getInterval(qualityKey);
+export const getNextDays = (card, qualityKey) => calculateSrsSchedule(card, qualityKey).days;
 
 export const errRate = (c) => {
   const h = c.reviewHistory || [];

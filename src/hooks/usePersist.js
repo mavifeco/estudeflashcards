@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { SK, store } from "../utils/appCore";
+import { useAppStore } from "../store/useAppStore.js";
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_BASE = 1000;
@@ -55,10 +56,51 @@ export default function usePersist(initialData, authToken) {
     return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current); };
   }, []);
 
+  const triggerManualSync = useCallback(async () => {
+    if (!authToken) return;
+    const { setSyncStatus, setLastSyncAt } = useAppStore.getState();
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setSyncStatus("offline");
+      return;
+    }
+    setSyncStatus("syncing");
+    try {
+      await syncWithRetry(dataRef.current, authToken);
+      setSyncStatus("synced");
+      setLastSyncAt(new Date().toISOString());
+    } catch (err) {
+      console.error("[usePersist] Erro ao sincronizar manualmente:", err);
+      setSyncStatus("error");
+    }
+  }, [authToken]);
+
+  // Listener para status online/offline do navegador
+  useEffect(() => {
+    const handleOnline = () => {
+      triggerManualSync();
+    };
+    const handleOffline = () => {
+      useAppStore.getState().setSyncStatus("offline");
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [triggerManualSync]);
+
   const persist = useCallback(
     async (overrides = {}) => {
       if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
       dataRef.current = { ...dataRef.current, ...overrides };
+
+      const { setSyncStatus, setLastSyncAt } = useAppStore.getState();
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncStatus("offline");
+      } else if (authToken) {
+        setSyncStatus("syncing");
+      }
 
       persistTimerRef.current = setTimeout(async () => {
         try {
@@ -66,12 +108,21 @@ export default function usePersist(initialData, authToken) {
           await store.set(SK, JSON.stringify(newData));
 
           if (authToken) {
-            syncWithRetry(newData, authToken).catch((err) => {
-              console.error("Erro sync após retries:", err);
-            });
+            syncWithRetry(newData, authToken)
+              .then(() => {
+                setSyncStatus("synced");
+                setLastSyncAt(new Date().toISOString());
+              })
+              .catch((err) => {
+                console.error("[usePersist] Erro sync após retries:", err);
+                setSyncStatus("error");
+              });
+          } else {
+            setSyncStatus("synced");
           }
         } catch (err) {
-          console.error("[persist]", err);
+          console.error("[usePersist]", err);
+          setSyncStatus("error");
           if (err.message === "QUOTA_EXCEEDED") {
             alert("⚠️ Armazenamento cheio! Faça um backup em JSON.");
           }
@@ -81,6 +132,5 @@ export default function usePersist(initialData, authToken) {
     [authToken]
   );
 
-  return { persist, dataRef };
+  return { persist, dataRef, triggerManualSync };
 }
-

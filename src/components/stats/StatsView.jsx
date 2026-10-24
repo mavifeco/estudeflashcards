@@ -58,11 +58,11 @@ const StatsView = memo(({ cards, streak, dailyGoal, C, materias, subcatMap, isMo
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
 
-      {/* KPIs — 4 colunas: Total | Inéditos | Dominados | Maduros */}
+      {/* KPIs — 4 colunas: Total | A Revisar | Dominados | Maduros */}
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,1fr)" : "repeat(4,1fr)", gap: "0.5rem" }}>
         {[
           { v: cards.length, l: "Total", c: C.goldMid },
-          { v: dueAll, l: "Inéditos", c: dueAll > 0 ? C.goldMid : C.green },
+          { v: dueAll, l: "A Revisar", c: dueAll > 0 ? C.goldMid : C.green, tip: "Cards vencidos para revisão hoje" },
           { v: mastered, l: "Dominados", c: C.green, tip: "≥ 3× Fácil" },
           { v: mature, l: "Maduros", c: mature > 0 ? C.green : C.textFaint, tip: "Intervalo ≥ 21 dias" },
         ].map((k, i) => (

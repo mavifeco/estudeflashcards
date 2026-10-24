@@ -25,7 +25,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                   { label: "Todos", value: "all" },
                 ];
                 const MODES = [
-                  { key: "due",     label: "Inéditos",    count: studyDue,          badge: "New",          badgeBg: "#1A6FD4",          badgeColor: "#fff" },
+                  { key: "due",     label: "A Revisar",   count: studyDue,          badge: "Pendentes",    badgeBg: "#1A6FD4",          badgeColor: "#fff" },
                   { key: "flagged", label: "Sinalizados", count: flaggedCnt,         badge: "Para revisar", badgeBg: `${C.gold}22`,      badgeColor: C.gold },
                   { key: "all",     label: "Todos",       count: studyPool.length,   badge: "Completo",     badgeBg: C.surface,          badgeColor: C.textDim },
                 ];

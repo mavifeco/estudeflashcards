@@ -4,7 +4,6 @@
 import { signJWT, buildAuthCookie, getUserIdFromRequest } from "./jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 
-const DEV_ACCESS_KEY = "7v!#Kz9$p@L2m&Qx*c4F";
 
 // Re-export for backward compatibility during migration
 export { getUserIdFromRequest as extractUserIdFromJWT };
@@ -49,7 +48,12 @@ export async function onRequestPost(context) {
     if (loginMethod === "access_key") {
       const normalizedKey = String(credential || "").trim();
 
-      if (normalizedKey !== DEV_ACCESS_KEY) {
+      const devAccessKey = context.env.DEV_ACCESS_KEY;
+      if (!devAccessKey) {
+        return trackedJson(context, trace, { error: "Acesso de desenvolvimento não configurado no servidor." }, 503);
+      }
+
+      if (normalizedKey !== devAccessKey) {
         return trackedJson(context, trace, { error: "Chave de acesso inválida." }, 401);
       }
 

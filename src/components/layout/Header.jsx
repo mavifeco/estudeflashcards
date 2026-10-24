@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import Icons from "../Icons.jsx";
 import BalancaIcon from "../ui/BalancaIcon.jsx";
 
-export default function Header({ isMobile, C, canAccessBeta, archived, setShowArchive, setShowConta, dark, toggleDark }) {
+export default function Header({ isMobile, C, canAccessBeta, archived, setShowArchive, setShowConta, dark, toggleDark, syncStatus = "synced", onManualSync }) {
   const hdrBtnSt = useMemo(() => ({
     background: "transparent",
     border: `1px solid ${C.border}`,
@@ -77,6 +77,46 @@ export default function Header({ isMobile, C, canAccessBeta, archived, setShowAr
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexShrink: 0 }}>
+        <button
+          onClick={onManualSync}
+          disabled={syncStatus === "syncing" || syncStatus === "offline"}
+          style={{
+            ...hdrBtnSt,
+            cursor: syncStatus === "syncing" || syncStatus === "offline" ? "default" : "pointer",
+            opacity: syncStatus === "offline" ? 0.6 : 1,
+          }}
+          title={
+            syncStatus === "syncing"
+              ? "Sincronizando com a nuvem..."
+              : syncStatus === "error"
+              ? "Erro na sincronização (clique para tentar novamente)"
+              : syncStatus === "offline"
+              ? "Modo offline (sem internet)"
+              : "Sincronizado na nuvem (clique para sincronizar)"
+          }
+          aria-label={
+            syncStatus === "syncing"
+              ? "Sincronizando"
+              : syncStatus === "error"
+              ? "Erro na sincronização"
+              : syncStatus === "offline"
+              ? "Modo offline"
+              : "Sincronizado"
+          }
+        >
+          {syncStatus === "syncing" ? (
+            <span style={{ display: "inline-flex", animation: "spin 1s linear infinite" }}>
+              <Icons.Sync color={C.goldMid || C.textDim} size={18} />
+            </span>
+          ) : syncStatus === "error" ? (
+            <Icons.CloudOff color={C.red || "#ef4444"} size={18} />
+          ) : syncStatus === "offline" ? (
+            <Icons.CloudOff color={C.textDim} size={18} />
+          ) : (
+            <Icons.CloudCheck color={C.green || "#10b981"} size={18} />
+          )}
+        </button>
+
         <button
           onClick={() => setShowArchive(true)}
           style={hdrBtnSt}

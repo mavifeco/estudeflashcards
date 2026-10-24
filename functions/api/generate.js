@@ -417,7 +417,9 @@ export async function onRequestPost(context) {
       promptUsuario,
     ].join("\n");
 
-    // ── Função para chamar API com fallback ─────────────────────────────────────
+    // ── Função para chamar API com fallback e timeout granular (25s) ───────────
+    const AI_TIMEOUT_MS = 25000;
+
     const callAiWithFallback = async () => {
       const providers = [];
       let lastError = null;
@@ -427,6 +429,7 @@ export async function onRequestPost(context) {
         try {
           const orResponse = await fetch(OR_URL, {
             method: "POST",
+            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
@@ -441,18 +444,25 @@ export async function onRequestPost(context) {
             }),
           });
 
-          const orResult = await orResponse.json();
-
-          if (orResult.error) {
-            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: orResult.error.message });
-            lastError = orResult.error.message;
+          if (!orResponse.ok) {
+            const errData = await orResponse.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${orResponse.status}`;
+            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
+            lastError = errMsg;
           } else {
-            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
-            return { result: orResult, providers, usedFallback: false };
+            const orResult = await orResponse.json();
+            if (orResult.error) {
+              providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: orResult.error.message });
+              lastError = orResult.error.message;
+            } else {
+              providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
+              return { result: orResult, providers, usedFallback: false };
+            }
           }
         } catch (e) {
-          providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: e.message });
-          lastError = e.message;
+          const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
+          providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
+          lastError = errMsg;
         }
       }
 
@@ -461,6 +471,7 @@ export async function onRequestPost(context) {
         try {
           const dsResponse = await fetch(DEEPSEEK_URL, {
             method: "POST",
+            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
@@ -475,18 +486,25 @@ export async function onRequestPost(context) {
             }),
           });
 
-          const dsResult = await dsResponse.json();
-
-          if (dsResult.error) {
-            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: dsResult.error.message });
-            lastError = dsResult.error.message;
+          if (!dsResponse.ok) {
+            const errData = await dsResponse.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${dsResponse.status}`;
+            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
+            lastError = errMsg;
           } else {
-            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
-            return { result: dsResult, providers, usedFallback: true };
+            const dsResult = await dsResponse.json();
+            if (dsResult.error) {
+              providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: dsResult.error.message });
+              lastError = dsResult.error.message;
+            } else {
+              providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
+              return { result: dsResult, providers, usedFallback: true };
+            }
           }
         } catch (e) {
-          providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: e.message });
-          lastError = e.message;
+          const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
+          providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
+          lastError = errMsg;
         }
       }
 
@@ -495,6 +513,7 @@ export async function onRequestPost(context) {
         try {
           const hy3Response = await fetch(OR_URL, {
             method: "POST",
+            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
@@ -509,18 +528,25 @@ export async function onRequestPost(context) {
             }),
           });
 
-          const hy3Result = await hy3Response.json();
-
-          if (hy3Result.error) {
-            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: hy3Result.error.message });
-            lastError = hy3Result.error.message;
+          if (!hy3Response.ok) {
+            const errData = await hy3Response.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${hy3Response.status}`;
+            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: errMsg });
+            lastError = errMsg;
           } else {
-            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: true });
-            return { result: hy3Result, providers, usedFallback: true };
+            const hy3Result = await hy3Response.json();
+            if (hy3Result.error) {
+              providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: hy3Result.error.message });
+              lastError = hy3Result.error.message;
+            } else {
+              providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: true });
+              return { result: hy3Result, providers, usedFallback: true };
+            }
           }
         } catch (e) {
-          providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: e.message });
-          lastError = e.message;
+          const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
+          providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: errMsg });
+          lastError = errMsg;
         }
       }
 

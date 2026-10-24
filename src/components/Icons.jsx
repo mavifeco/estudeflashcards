@@ -36,6 +36,20 @@ const UserIcon = memo(({ color = "currentColor", size = 16 }) => (
   </svg>
 ));
 
+const CloudCheckIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+    <polyline points="9 13 11.5 15.5 15.5 11.5" />
+  </svg>
+));
+
+const CloudOffIcon = memo(({ color = "currentColor", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0-4 7h1a5 5 0 0 0 4.14 4.86" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </svg>
+));
+
 const SyncIcon = memo(({ color = "currentColor", size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="1 4 1 10 7 10" /><polyline points="23 20 23 14 17 14" />
@@ -234,6 +248,8 @@ const Icons = {
   Archive: ArchiveIcon,
   User: UserIcon,
   Sync: SyncIcon,
+  CloudCheck: CloudCheckIcon,
+  CloudOff: CloudOffIcon,
   Flip: FlipIcon,
   Tag: TagIcon,
   Filter: FilterIcon,

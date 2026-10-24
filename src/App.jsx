@@ -49,13 +49,14 @@ export default function App() {
     devLogs, setDevLogs,
     statsActivityByDay, setStatsActivityByDay, statsLastGoalEdit, setStatsLastGoalEdit,
     revisoes, setRevisoes, caderno, setCaderno,
+    syncStatus,
   } = useAppStore();
   const [scrolled, setScrolled] = useState(false);
 
 
-  const { persist, dataRef } = usePersistHook({}, authToken);
+  const { persist, dataRef, triggerManualSync } = usePersistHook({}, authToken);
   const cardsHook = useCardsHook([], [], persist);
-  const { cards, archived, archiveCard, restoreCard, deleteArchived, clearArchive, updateCard, changeMateria, handleRate, setCards, setArchived } = cardsHook;
+  const { cards, archived, archiveCard, restoreCard, deleteArchived, clearArchive, updateCard, changeMateria, handleRate, revertCard, setCards, setArchived } = cardsHook;
 
   // derivedMaterias: usa Set para O(n) — sem duplicatas por referência
   const derivedMaterias = useMemo(() => {
@@ -366,7 +367,7 @@ export default function App() {
     genSubmateria, setGenSubmateria,
     loading, status, setStatus,
     handleGenerate,
-  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
+  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs, authToken);
 
   const handleSaveCard = useCallback((updated) => {
     updateCard(updated);
@@ -413,6 +414,43 @@ export default function App() {
       return nextActivity;
     });
   }, [handleRate, streak, dailyGoal, setStreak, setStatsActivityByDay, persist]);
+
+  const handleUndoRating = useCallback(
+    (cardSnapshot) => {
+      if (!cardSnapshot?.id) return;
+      const newCards = revertCard(cardSnapshot);
+      const t = todayLocal();
+      setStatsActivityByDay((prev) => {
+        const currentVal = prev?.[t] || 0;
+        const nextActivity = { ...(prev || {}), [t]: Math.max(0, currentVal - 1) };
+        persist({ cards: newCards, statsActivityByDay: nextActivity });
+        return nextActivity;
+      });
+    },
+    [revertCard, setStatsActivityByDay, persist]
+  );
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Silencia erro de rede durante logout
+    }
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("keyType");
+    localStorage.removeItem("genExpiresAt");
+    localStorage.removeItem("activatedKey");
+    localStorage.removeItem("activation_skipped");
+    setAuthToken(null);
+    setUser(null);
+    setActivatedKey(null);
+    setGenExpiresAt(null);
+    setFeatureFlags({});
+    setShowConta(false);
+  }, [setActivatedKey, setAuthToken, setFeatureFlags, setGenExpiresAt, setShowConta, setUser]);
 
   // ==================== ESTATÍSTICAS (controle de meta + reset) ====================
   const canEditDailyGoalToday = statsLastGoalEdit !== todayLocal();
@@ -637,7 +675,7 @@ export default function App() {
       `}</style>
 
       {focusQueue && (
-        <FocusMode queue={focusQueue} onClose={() => setFocusQueue(null)} onRate={handleRateWithStreak} onSessionEnd={handleSessionEnd} onFlag={handleFlag} cards={cards} C={C} dark={dark} isMobile={isMobile} />
+        <FocusMode queue={focusQueue} onClose={() => setFocusQueue(null)} onRate={handleRateWithStreak} onUndoRating={handleUndoRating} onSessionEnd={handleSessionEnd} onFlag={handleFlag} cards={cards} C={C} dark={dark} isMobile={isMobile} />
       )}
       {editingCard && (
         <CardFormModal card={editingCard} onSave={handleSaveCard} onClose={() => setEditingCard(null)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
@@ -650,14 +688,14 @@ export default function App() {
           onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); localStorage.setItem("activatedKey", key); } }}
           cards={cards} archived={archived} dataRef={dataRef} onImport={handleImport}
           onClose={() => setShowConta(false)}
-          onLogout={() => { localStorage.removeItem('authToken'); localStorage.removeItem('keyType'); localStorage.removeItem('genExpiresAt'); localStorage.removeItem('activatedKey'); localStorage.removeItem('activation_skipped'); setAuthToken(null); setUser(null); setActivatedKey(null); setGenExpiresAt(null); setFeatureFlags({}); setShowConta(false); }}
+          onLogout={handleLogout}
           C={C} />
       )}
 
       <ArchiveModal C={C} isMobile={isMobile} archived={archived} onClear={clearArchive} onRestore={restoreCard} onDelete={deleteArchived} />
 
       <div style={{ height: "3px", background: `linear-gradient(90deg,${C.gold},${C.goldLight},${C.gold})` }} />
-      <Header isMobile={isMobile} C={C} canAccessBeta={canAccessBeta} archived={archived} setShowArchive={setShowArchive} setShowConta={setShowConta} dark={dark} toggleDark={toggleDark} />
+      <Header isMobile={isMobile} C={C} canAccessBeta={canAccessBeta} archived={archived} setShowArchive={setShowArchive} setShowConta={setShowConta} dark={dark} toggleDark={toggleDark} syncStatus={syncStatus} onManualSync={triggerManualSync} />
 
       <NavTabs activeTab={activeTab} setActiveTab={setActiveTab} cardsLength={cards.length} isMobile={isMobile} C={C} />
 

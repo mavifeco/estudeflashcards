@@ -1,0 +1,11 @@
+{
+  "documentador-sistema": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node scripts/docs-sync.mjs",
+        "timeout": 20
+      }
+    ]
+  }
+}

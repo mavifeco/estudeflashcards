@@ -5,11 +5,12 @@ import Icons from "../Icons.jsx";
 
 const FOCUS_FONT_STEPS = [1.2, 1.05, 0.92, 0.80, 0.70];
 
-const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: allCards, C, dark, isMobile }) => {
+const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, onFlag, cards: allCards, C, dark, isMobile }) => {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [hasFlipped, setHasFlipped] = useState(false);
   const [results, setResults] = useState([]);
+  const [history, setHistory] = useState([]);
   const [done, setDone] = useState(false);
   const [animating, setAnimating] = useState(false);
   const queueCard = queue[idx];
@@ -30,14 +31,28 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
     setFocusCitation(false);
   }, []);
 
+  const handleUndo = useCallback(() => {
+    if (history.length === 0 || done) return;
+    const last = history[history.length - 1];
+    setHistory((prev) => prev.slice(0, -1));
+    setResults((prev) => prev.slice(0, -1));
+    if (onUndoRating) {
+      onUndoRating(last.cardSnapshot);
+    }
+    setIdx(last.idx);
+    setFlipped(true);
+    setHasFlipped(true);
+  }, [history, done, onUndoRating]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (done) return;
       if (e.key === " " || e.key === "f") { e.preventDefault(); flip(); return; }
+      if (e.key === "z" || e.key === "Z") { e.preventDefault(); handleUndo(); return; }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [done, flip]);
+  }, [done, flip, handleUndo]);
 
   useEffect(() => { return () => { if (timerRef.current) clearTimeout(timerRef.current); }; }, []);
 
@@ -47,6 +62,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
   }, []);
 
   const rate = useCallback((key) => {
+    setHistory((prev) => [...prev, { cardSnapshot: JSON.parse(JSON.stringify(card)), idx }]);
     onRate(card.id, key);
     const nr = [...results, { id: card.id, key }];
     setResults(nr);
@@ -118,7 +134,32 @@ const FocusMode = memo(({ queue, onClose, onRate, onSessionEnd, onFlag, cards: a
   return (
     <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: focusBg, display: "flex", flexDirection: "column", zIndex: 1000, transform: "translateZ(0)", WebkitTransform: "translateZ(0)" }}>
       <div style={{ padding: isMobile ? "0.6rem 1rem" : "0.7rem 1.2rem", display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: isMobile ? "center" : "space-between", alignItems: "center", gap: isMobile ? "0.2rem" : undefined, borderBottom: `1px solid ${C.divider}`, background: "rgba(255,255,255,0.02)" }}>
-        <button onClick={onClose} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontWeight: 500, order: isMobile ? 2 : undefined }}>← Sair</button>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", order: isMobile ? 2 : undefined }}>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontWeight: 500 }}>← Sair</button>
+          {history.length > 0 && !done && (
+            <button
+              onClick={handleUndo}
+              title="Desfazer última avaliação (Z)"
+              aria-label="Desfazer última avaliação"
+              style={{
+                background: "transparent",
+                border: `1px solid ${C.border}`,
+                color: C.textDim,
+                padding: "0.2rem 0.6rem",
+                borderRadius: "8px",
+                fontSize: "0.68rem",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                fontFamily: "var(--font-ui)",
+                transition: "all 0.15s",
+              }}
+            >
+              ↩ Desfazer (Z)
+            </button>
+          )}
+        </div>
         <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.82rem", fontWeight: 600, color: C.textDim, order: isMobile ? 0 : undefined }}>{idx + 1}<span style={{ color: C.textFaint, fontWeight: 400 }}> / {queue.length}</span></span>
         {/* ALTERAÇÃO 10: matéria+subcategoria sempre em linha única */}
         <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.68rem", color: C.goldLight, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: isMobile ? "90%" : "45%", textAlign: "center", order: isMobile ? 1 : undefined }}>

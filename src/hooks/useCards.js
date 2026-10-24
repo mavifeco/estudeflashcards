@@ -82,6 +82,17 @@ export default function useCards(initialCards, initialArchived, persist) {
     [cards, persist]
   );
 
+  const revertCard = useCallback(
+    (cardSnapshot) => {
+      if (!cardSnapshot?.id) return;
+      const newCards = cards.map((c) => (c.id === cardSnapshot.id ? cardSnapshot : c));
+      setCards(newCards);
+      persist({ cards: newCards });
+      return newCards;
+    },
+    [cards, persist]
+  );
+
   // Importante: mantemos a API do hook igual ao original do App.jsx.
   return {
     cards,
@@ -93,6 +104,7 @@ export default function useCards(initialCards, initialArchived, persist) {
     updateCard,
     changeMateria,
     handleRate,
+    revertCard,
     setCards,
     setArchived,
   };
