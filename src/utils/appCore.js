@@ -295,7 +295,11 @@ export const mkC = (mode) => {
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.12)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
       text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#b0a288", textFaint: "#9c8e76",
-      green: "#4ade80", red: "#f87171", shadowCard: "0 12px 54px rgba(0,0,0,0.92)",
+      green: "#4ade80", red: "#f87171",
+      shadowSm: "0 0 0 1px rgba(200,180,120,0.15), 0 1px 3px rgba(0,0,0,0.80)",
+      shadowCard: "0 0 0 1px rgba(200,180,120,0.22), 0 12px 48px rgba(0,0,0,0.95)",
+      shadowRaised: "0 0 0 1px rgba(200,180,120,0.30), 0 20px 60px rgba(0,0,0,0.98)",
+      shadowHover: "0 0 0 1px rgba(212,165,32,0.60), 0 12px 36px rgba(212,165,32,0.18)",
       inputBg: "#0a0a08", heatmapEmpty: "rgba(160,140,80,0.06)",
     };
   }
@@ -306,17 +310,25 @@ export const mkC = (mode) => {
       border: "rgba(180,160,100,0.18)", borderStrong: "rgba(200,170,80,0.40)", divider: "rgba(160,140,80,0.14)",
       gold: "#d4a520", goldMid: "#e0b530", goldLight: "#ecc840",
       text: "#f0ebe0", textMid: "#d5ccb8", textDim: "#b0a288", textFaint: "#9c8e76",
-      green: "#4ade80", red: "#f87171", shadowCard: "0 8px 32px rgba(0,0,0,0.60)",
+      green: "#4ade80", red: "#f87171",
+      shadowSm: "0 0 0 1px rgba(255,255,255,0.06), 0 1px 2px rgba(0,0,0,0.40)",
+      shadowCard: "0 0 0 1px rgba(255,255,255,0.08), 0 8px 32px rgba(0,0,0,0.55)",
+      shadowRaised: "0 0 0 1px rgba(255,255,255,0.12), 0 16px 40px rgba(0,0,0,0.70)",
+      shadowHover: "0 0 0 1px rgba(212,165,32,0.45), 0 8px 28px rgba(0,0,0,0.65)",
       inputBg: "#1e1e1c", heatmapEmpty: "rgba(160,140,80,0.08)",
     };
   }
 
   return {
     bg: "#f8f7f4", surface: "#ffffff", card: "#ffffff", versoBack: "#faf9f6",
-    border: "rgba(0,0,0,0.12)", borderStrong: "rgba(0,0,0,0.22)", divider: "rgba(0,0,0,0.08)",
+    border: "rgba(0,0,0,0.10)", borderStrong: "rgba(0,0,0,0.22)", divider: "rgba(0,0,0,0.06)",
     gold: "#9a7209", goldMid: "#b8860b", goldLight: "#d4a520",
     text: "#1a1208", textMid: "#3d352b", textDim: "#54493b", textFaint: "#6e6252",
-    green: "#1b753b", red: "#c53030", shadowCard: "0 1px 2px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.06)",
+    green: "#1b753b", red: "#c53030",
+    shadowSm: "0 0 0 1px rgba(0,0,0,0.05), 0 1px 2px rgba(0,0,0,0.04)",
+    shadowCard: "0 0 0 1px rgba(0,0,0,0.07), 0 1px 3px rgba(0,0,0,0.04), 0 8px 24px -4px rgba(0,0,0,0.07)",
+    shadowRaised: "0 0 0 1px rgba(0,0,0,0.08), 0 4px 12px -2px rgba(0,0,0,0.06), 0 16px 36px -6px rgba(0,0,0,0.10)",
+    shadowHover: "0 0 0 1px rgba(184,134,11,0.35), 0 4px 14px rgba(184,134,11,0.12), 0 14px 28px -4px rgba(0,0,0,0.09)",
     inputBg: "#ffffff", heatmapEmpty: "rgba(0,0,0,0.04)",
   };
 };

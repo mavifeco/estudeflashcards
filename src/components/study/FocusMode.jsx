@@ -233,35 +233,92 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
   }
 
   const FOCUS_CARD_H = 440;
-  const HDR = 44;
-  const FTR = 50;
-  const flipBtnSt = { background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, width: "40px", height: "36px", cursor: "pointer", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s" };
-  const focusBg = dark === 'amoled' ? "#000000" : dark === 'dark' ? "#0e0c08" : "#120e04";
+  const HDR = 46;
+  const FTR = 52;
+  const flipBtnSt = {
+    background: "transparent",
+    border: `1px solid ${C.border}`,
+    color: C.textDim,
+    width: "42px",
+    height: "38px",
+    cursor: "pointer",
+    borderRadius: "12px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    transition: "all 0.16s cubic-bezier(0.16, 1, 0.3, 1)",
+    boxShadow: C.shadowSm,
+  };
+  const focusBaseBg = dark === 'amoled' ? "#000000" : dark === 'dark' ? "#100f0c" : "#14110a";
 
   return (
-    <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: focusBg, display: "flex", flexDirection: "column", zIndex: 1000, transform: "translateZ(0)", WebkitTransform: "translateZ(0)" }}>
-      {/* Barra Superior */}
-      <div style={{ padding: isMobile ? "0.6rem 1rem" : "0.7rem 1.2rem", display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: isMobile ? "center" : "space-between", alignItems: "center", gap: isMobile ? "0.2rem" : undefined, borderBottom: `1px solid ${C.divider}`, background: "rgba(255,255,255,0.02)" }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        backgroundColor: focusBaseBg,
+        backgroundImage: `radial-gradient(circle at 50% 32%, ${C.gold}12 0%, transparent 68%)`,
+        display: "flex",
+        flexDirection: "column",
+        zIndex: 1000,
+        transform: "translateZ(0)",
+        WebkitTransform: "translateZ(0)",
+      }}
+    >
+      {/* Barra Superior com Efeito Vidro */}
+      <div style={{
+        padding: isMobile ? "0.65rem 1rem" : "0.75rem 1.4rem",
+        display: "flex",
+        flexDirection: isMobile ? "column" : "row",
+        justifyContent: isMobile ? "center" : "space-between",
+        alignItems: "center",
+        gap: isMobile ? "0.3rem" : undefined,
+        borderBottom: `1px solid ${C.divider}`,
+        background: "rgba(255, 255, 255, 0.02)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
+      }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", order: isMobile ? 2 : undefined }}>
-          <button onClick={onClose} style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontWeight: 500 }}>← Sair</button>
+          <button
+            onClick={onClose}
+            className="btn-press"
+            style={{
+              background: "transparent",
+              border: `1px solid ${C.border}`,
+              color: C.textDim,
+              cursor: "pointer",
+              fontFamily: "var(--font-ui)",
+              fontSize: "0.74rem",
+              fontWeight: 600,
+              padding: "0.28rem 0.75rem",
+              borderRadius: "8px",
+              boxShadow: C.shadowSm,
+            }}
+          >
+            ← Sair
+          </button>
           {history.length > 0 && !done && (
             <button
               onClick={handleUndo}
               title="Desfazer última avaliação (Z)"
               aria-label="Desfazer última avaliação"
+              className="btn-press"
               style={{
                 background: "transparent",
                 border: `1px solid ${C.border}`,
                 color: C.textDim,
-                padding: "0.2rem 0.6rem",
+                padding: "0.28rem 0.65rem",
                 borderRadius: "8px",
-                fontSize: "0.68rem",
+                fontSize: "0.72rem",
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "4px",
                 fontFamily: "var(--font-ui)",
-                transition: "all 0.15s",
+                fontWeight: 500,
+                boxShadow: C.shadowSm,
               }}
             >
               ↩ Desfazer (Z)
@@ -277,19 +334,21 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
             }}
             title="Alternar Modo Simulado com Cronômetro por Card"
             aria-label="Modo Simulado"
+            className="btn-press"
             style={{
-              background: timedMode > 0 ? `${C.gold}22` : "transparent",
+              background: timedMode > 0 ? `${C.gold}24` : "transparent",
               border: `1px solid ${timedMode > 0 ? C.gold : C.border}`,
-              color: timedMode > 0 ? C.gold : C.textDim,
-              padding: "0.2rem 0.55rem",
+              color: timedMode > 0 ? C.goldLight : C.textDim,
+              padding: "0.28rem 0.65rem",
               borderRadius: "8px",
-              fontSize: "0.68rem",
+              fontSize: "0.72rem",
               cursor: "pointer",
               display: "inline-flex",
               alignItems: "center",
               gap: "4px",
               fontFamily: "var(--font-ui)",
-              transition: "all 0.15s",
+              fontWeight: 600,
+              boxShadow: timedMode > 0 ? `0 0 8px ${C.gold}30` : C.shadowSm,
             }}
           >
             ⏱️ {timedMode === 0 ? "Timer Off" : `${timedMode}s`}
@@ -303,9 +362,9 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
         </span>
       </div>
 
-      {/* Barra de Progresso Global da Fila */}
-      <div style={{ height: "4px", background: "rgba(255,255,255,0.05)" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div style={{ height: "100%", width: `${pct}%`, background: `linear-gradient(90deg,${C.gold},${C.goldLight})`, transition: "width 0.35s ease" }} />
+      {/* Barra de Progresso Global da Fila (Delicada com Glow) */}
+      <div style={{ height: "3px", background: "rgba(255,255,255,0.06)" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div style={{ height: "100%", width: `${pct}%`, background: `linear-gradient(90deg, ${C.gold}, ${C.goldLight})`, boxShadow: `0 0 8px ${C.gold}60`, transition: "width 0.35s ease" }} />
       </div>
 
       {/* Barra de Cronômetro Regressivo (se ativo) */}
@@ -316,13 +375,14 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
               height: "100%",
               width: `${(timeLeft / timedMode) * 100}%`,
               background: timeLeft <= 5 ? "#ef4444" : C.gold,
+              boxShadow: timeLeft <= 5 ? "0 0 8px #ef444480" : `0 0 8px ${C.gold}50`,
               transition: "width 1s linear, background 0.3s ease",
             }}
           />
         </div>
       )}
 
-      {/* Área Central do Card com Gestos Touch */}
+      {/* Área Central do Card com Gestos Touch e Stage Spotlight */}
       <div
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -335,24 +395,41 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
             width: "100%",
             perspective: "1200px",
             height: `${FOCUS_CARD_H}px`,
-            marginBottom: "1rem",
+            marginBottom: "1.1rem",
             opacity: animating ? 0 : 1,
             transform: `translateX(${dragX}px)`,
-            transition: dragX === 0 ? "transform 0.25s ease, opacity 0.2s ease" : "none",
+            transition: dragX === 0 ? "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease" : "none",
             WebkitPerspective: "1200px",
           }}
         >
-          <div style={{ position: "relative", transformStyle: "preserve-3d", WebkitTransformStyle: "preserve-3d", transition: "transform 0.45s ease", transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)", height: "100%", width: "100%", willChange: "transform" }}>
+          <div style={{ position: "relative", transformStyle: "preserve-3d", WebkitTransformStyle: "preserve-3d", transition: "transform 0.45s cubic-bezier(0.16, 1, 0.3, 1)", transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)", height: "100%", width: "100%", willChange: "transform" }}>
             {[true, false].map((isFront) => {
               return (
                 <div key={isFront ? "f" : "b"}
-                  style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)", background: isFront ? C.card : C.versoBack, border: `1px solid ${C.border}`, borderRadius: "22px", boxShadow: "0 14px 44px rgba(0,0,0,0.22)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                  <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 1rem" }}>
-                    <span style={{ fontSize: "0.65rem", fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 600 }}>
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    backfaceVisibility: "hidden",
+                    WebkitBackfaceVisibility: "hidden",
+                    transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)",
+                    background: isFront ? C.card : C.versoBack,
+                    border: `1px solid ${C.border}`,
+                    borderRadius: "22px",
+                    boxShadow: dark === 'amoled'
+                      ? "0 0 0 1px rgba(200, 180, 120, 0.25), 0 20px 60px rgba(0,0,0,0.95)"
+                      : dark === 'dark'
+                      ? "0 0 0 1px rgba(255, 255, 255, 0.10), 0 16px 48px rgba(0,0,0,0.70)"
+                      : "0 0 0 1px rgba(0,0,0,0.08), 0 4px 16px -2px rgba(0,0,0,0.06), 0 20px 48px -6px rgba(0,0,0,0.14)",
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                  }}>
+                  <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 1.1rem" }}>
+                    <span style={{ fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 700 }}>
                       {isFront ? "FRENTE" : "VERSO"}
                     </span>
                     {timedMode > 0 && !flipped && (
-                      <span style={{ fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", fontWeight: 700, color: timeLeft <= 5 ? "#ef4444" : C.goldMid }}>
+                      <span style={{ fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: 700, color: timeLeft <= 5 ? "#ef4444" : C.goldMid }}>
                         ⏱️ {timeLeft}s
                       </span>
                     )}
@@ -369,7 +446,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                     />
                     {/* Bandeira + lupa no verso — canto inferior direito, igual aos cards avulsos */}
                     {!isFront && (
-                      <div style={{ position: "absolute", bottom: "6px", right: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <div style={{ position: "absolute", bottom: "8px", right: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
                         <span
                           role="button"
                           aria-label={card.flagged ? "Remover sinalização" : "Sinalizar card"}
@@ -377,7 +454,8 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                           onClick={(e) => { e.stopPropagation(); onFlag(card.id); }}
                           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onFlag(card.id); } }}
                           title={card.flagged ? "Sinalizado" : "Sinalizar"}
-                          style={{ fontSize: "1.1rem", cursor: "pointer", lineHeight: 1, userSelect: "none", opacity: card.flagged ? 1 : 0.35, transition: "all 0.15s", color: card.flagged ? "#e82222" : C.textFaint }}
+                          className="btn-press"
+                          style={{ fontSize: "1.15rem", cursor: "pointer", lineHeight: 1, userSelect: "none", opacity: card.flagged ? 1 : 0.35, color: card.flagged ? "#e82222" : C.textFaint }}
                         >
                           ⚑
                         </span>
@@ -389,7 +467,8 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                             onClick={(e) => { e.stopPropagation(); setFocusCitation(s => !s); }}
                             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocusCitation(s => !s); } }}
                             title={card.citation}
-                            style={{ fontSize: "1rem", cursor: "pointer", color: C.textFaint, lineHeight: 1, userSelect: "none", opacity: focusCitation ? 1 : 0.6 }}
+                            className="btn-press"
+                            style={{ fontSize: "1.05rem", cursor: "pointer", color: C.textFaint, lineHeight: 1, userSelect: "none", opacity: focusCitation ? 1 : 0.6 }}
                           >
                             🔍
                           </span>
@@ -398,27 +477,34 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                     )}
                   </button>
                   {!isFront && focusCitation && card.citation && (
-                    <div style={{ margin: "0 0.8rem 0.5rem", padding: "0.35rem 0.75rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", fontSize: "0.68rem", color: C.textDim, fontFamily: "'Inter', sans-serif", lineHeight: 1.4 }}>
+                    <div style={{ margin: "0 0.8rem 0.5rem", padding: "0.4rem 0.85rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", fontSize: "0.72rem", color: C.textDim, fontFamily: "'Inter', sans-serif", lineHeight: 1.45, boxShadow: C.shadowSm }}>
                       {card.citation}
                     </div>
                   )}
                   {/* Rodapé do Card com Virar e Leitura em Voz Alta (TTS) */}
-                  <div style={{ height: FTR, flexShrink: 0, borderTop: `1px solid ${C.divider}`, background: C.surface, borderRadius: "0 0 22px 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.75rem" }}>
+                  <div style={{ height: FTR, flexShrink: 0, borderTop: `1px solid ${C.divider}`, background: C.surface, borderRadius: "0 0 22px 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.85rem" }}>
                     <button
                       onClick={(e) => { e.stopPropagation(); toggleTts(); }}
+                      className="btn-press"
                       style={{
                         ...flipBtnSt,
-                        background: speaking ? `${C.gold}33` : "transparent",
+                        background: speaking ? `${C.gold}28` : "transparent",
                         border: `1px solid ${speaking ? C.gold : C.border}`,
-                        color: speaking ? C.gold : C.textDim,
+                        color: speaking ? C.goldLight : C.textDim,
                       }}
                       title={speaking ? "Parar leitura em voz alta" : "Ouvir em voz alta (TTS)"}
                       aria-label={speaking ? "Parar leitura" : "Ouvir card em voz alta"}
                     >
-                      {speaking ? <Icons.VolumeX color={C.gold} size={15} /> : <Icons.Volume color={C.textDim} size={15} />}
+                      {speaking ? <Icons.VolumeX color={C.goldLight} size={16} /> : <Icons.Volume color={C.textDim} size={16} />}
                     </button>
-                    <button onClick={flip} style={flipBtnSt} title="Virar (F ou Espaço)" aria-label="Virar card">
-                      <Icons.Flip color={C.textDim} size={15} />
+                    <button
+                      onClick={flip}
+                      className="btn-press"
+                      style={flipBtnSt}
+                      title="Virar (F ou Espaço)"
+                      aria-label="Virar card"
+                    >
+                      <Icons.Flip color={C.textDim} size={16} />
                     </button>
                   </div>
                 </div>
@@ -427,20 +513,42 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
           </div>
         </div>
 
-        {/* Botões de Avaliação */}
+        {/* Botões de Avaliação (StageShow Tactile Cards) */}
         {hasFlipped && (
-          <div style={{ maxWidth: "520px", width: "100%", opacity: animating ? 0 : 1, transition: "opacity 0.2s ease" }}>
-            <div style={{ fontSize: "0.62rem", fontFamily: "'Inter', sans-serif", fontWeight: 500, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, marginBottom: "0.6rem", textAlign: "center" }}>
+          <div style={{ maxWidth: "520px", width: "100%", opacity: animating ? 0 : 1, transition: "opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1)" }}>
+            <div style={{ fontSize: "0.65rem", fontFamily: "'Inter', sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, marginBottom: "0.65rem", textAlign: "center" }}>
               Como foi? {isMobile && <span style={{ opacity: 0.7 }}>(ou arraste: ⬅ Errei | Fácil ➡)</span>}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: "0.35rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "0.45rem" }}>
               {RATINGS.map((r) => {
                 const days = getNextDays(card, r.key);
                 return (
-                  <button key={r.key} onClick={() => rate(r.key)} aria-label={r.label}
-                    style={{ background: r.color + "20", border: `2px solid ${r.color}`, color: r.color, padding: isMobile ? "0.55rem 0.2rem" : "0.7rem 0.3rem", borderRadius: "14px", cursor: "pointer", fontFamily: "'Inter', sans-serif", textAlign: "center", transition: "all 0.15s", minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: "0.78rem" }}>{r.label}</div>
-                    <div style={{ fontSize: "0.65rem", opacity: 0.75, marginTop: "0.2rem" }}>
+                  <button
+                    key={r.key}
+                    onClick={() => rate(r.key)}
+                    aria-label={r.label}
+                    className="btn-press"
+                    style={{
+                      background: `${r.color}18`,
+                      border: `1px solid ${r.color}50`,
+                      boxShadow: `0 1px 3px ${r.color}15`,
+                      color: r.color,
+                      padding: isMobile ? "0.6rem 0.25rem" : "0.75rem 0.35rem",
+                      borderRadius: "14px",
+                      cursor: "pointer",
+                      fontFamily: "'Inter', sans-serif",
+                      textAlign: "center",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: isMobile ? "0.76rem" : "0.82rem", letterSpacing: "0.02em" }}>{r.label}</div>
+                    <div style={{
+                      fontSize: "0.64rem",
+                      opacity: 0.85,
+                      marginTop: "0.25rem",
+                      fontWeight: 500,
+                      whiteSpace: "nowrap",
+                    }}>
                       {days === 1 ? "1 dia" : `${days} dias`}
                     </div>
                   </button>

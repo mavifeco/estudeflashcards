@@ -61,7 +61,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
     setShowMat(false);
   }, [card.id, editM, editS, onChangeMateria]);
 
-  // Theme-dependent styles - memoized by C
+  // Theme-dependent styles - memoized by C (StageShow Craft)
   const btnSt = useMemo(() => ({
     background: "transparent",
     border: `1px solid ${C.border}`,
@@ -74,7 +74,8 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-    transition: "all 0.15s",
+    boxShadow: C.shadowSm,
+    transition: "all 0.16s cubic-bezier(0.16, 1, 0.3, 1)",
   }), [C]);
 
   const tagInpSt = useMemo(() => ({
@@ -238,13 +239,15 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                 WebkitBackfaceVisibility: "hidden",
                 transform: isFront ? "rotateY(0deg)" : "rotateY(180deg)",
                 background: isFront ? C.card : C.versoBack,
-                border: isSelected ? `2px solid ${C.goldMid}` : `1px solid ${C.border}`,
+                border: isSelected ? `1px solid ${C.goldMid}` : `1px solid ${C.border}`,
                 borderRadius: "18px",
-                boxShadow: isSelected ? `0 0 0 2px ${C.goldMid}33, ${C.shadowCard}` : C.shadowCard,
+                boxShadow: isSelected
+                  ? `0 0 0 2px ${C.goldMid}, ${C.shadowRaised || C.shadowCard}`
+                  : C.shadowCard,
                 display: "flex",
                 flexDirection: "column",
                 overflow: "hidden",
-                transition: "box-shadow 0.2s, border 0.2s"
+                transition: "box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
               }}>
               <div style={{
                 height: HDR_H,

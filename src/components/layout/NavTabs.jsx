@@ -8,7 +8,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
     { key: "stats", label: "Estatísticas", shortLabel: "Estatísticas", icon: Icons.Target },
   ], [cardsLength]);
 
-  // Navegação mobile: Barra fixa inferior (Bottom Navigation)
+  // Navegação mobile: Barra fixa inferior (Bottom Navigation - StageShow Craft)
   if (isMobile) {
     return (
       <nav
@@ -21,14 +21,14 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
           right: 0,
           zIndex: 850,
           background: C.surface,
-          borderTop: `1px solid ${C.border}`,
+          borderTop: `1px solid ${C.divider}`,
           backdropFilter: "blur(16px)",
           WebkitBackdropFilter: "blur(16px)",
           paddingBottom: "max(env(safe-area-inset-bottom), 6px)",
-          paddingTop: "4px",
+          paddingTop: "5px",
           display: "grid",
           gridTemplateColumns: "repeat(3, 1fr)",
-          boxShadow: "0 -4px 20px rgba(0, 0, 0, 0.08)",
+          boxShadow: "0 -4px 24px rgba(0, 0, 0, 0.08)",
         }}
       >
         {tabs.map((tab) => {
@@ -40,6 +40,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
               onClick={() => setActiveTab(tab.key)}
               role="tab"
               aria-selected={act}
+              className="btn-press"
               style={{
                 display: "flex",
                 flexDirection: "column",
@@ -52,7 +53,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
                 background: "transparent",
                 cursor: "pointer",
                 color: act ? C.goldMid : C.textDim,
-                transition: "color 0.18s, transform 0.15s",
+                transition: "color 0.16s cubic-bezier(0.16, 1, 0.3, 1), transform 0.15s cubic-bezier(0.16, 1, 0.3, 1)",
               }}
             >
               <div style={{
@@ -60,17 +61,18 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                padding: "2px 14px",
+                padding: "3px 16px",
                 borderRadius: "16px",
-                background: act ? `${C.goldMid}20` : "transparent",
-                transition: "background 0.18s",
+                background: act ? `${C.goldMid}22` : "transparent",
+                border: act ? `1px solid ${C.goldMid}35` : "1px solid transparent",
+                transition: "all 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
               }}>
                 <IconComp color={act ? C.goldMid : C.textDim} size={18} />
               </div>
               <span style={{
                 fontSize: "0.68rem",
                 fontFamily: "'Inter', sans-serif",
-                fontWeight: act ? 600 : 500,
+                fontWeight: act ? 700 : 500,
                 letterSpacing: "0.02em",
                 whiteSpace: "nowrap",
               }}>
@@ -90,10 +92,11 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
       aria-label="Navegação Principal"
       style={{
         display: "flex",
-        borderBottom: `1px solid ${C.border}`,
+        borderBottom: `1px solid ${C.divider}`,
         padding: "0 1.75rem",
         background: C.surface,
         gap: "0.5rem",
+        boxShadow: C.shadowSm,
       }}
     >
       {tabs.map((tab) => {
@@ -104,6 +107,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
             onClick={() => setActiveTab(tab.key)}
             role="tab"
             aria-selected={act}
+            className="btn-press"
             style={{
               background: act ? `${C.gold}14` : "transparent",
               border: "none",
@@ -119,7 +123,7 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
               marginBottom: "-1px",
               whiteSpace: "nowrap",
               fontWeight: act ? 600 : 500,
-              transition: "all 0.18s cubic-bezier(0.4, 0, 0.2, 1)",
+              transition: "all 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
             }}
           >
             {tab.label}

@@ -141,14 +141,34 @@ body {
   display: none;
 }
 
-/* Minimalist action buttons — gold fill on hover/active */
-.btn-action:not(:disabled):hover,
-.btn-action:not(:disabled):active {
+/* Minimalist action buttons — gold fill on hover/active (StageShow spring feel) */
+.btn-action {
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+.btn-action:not(:disabled):hover {
   background: linear-gradient(135deg, var(--accent-hover), var(--accent)) !important;
   color: #fff !important;
   border-color: transparent !important;
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
+}
+.btn-action:not(:disabled):active {
+  background: linear-gradient(135deg, var(--accent-hover), var(--accent)) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+  transform: scale(0.96) !important;
+  box-shadow: none;
+}
+
+/* StageShow Stage Spotlight / Vignette */
+.stage-spotlight {
+  background: radial-gradient(circle at 50% 30%, rgba(184, 134, 11, 0.08) 0%, rgba(0, 0, 0, 0) 70%);
+}
+[data-theme="dark"] .stage-spotlight {
+  background: radial-gradient(circle at 50% 30%, rgba(212, 165, 32, 0.09) 0%, rgba(0, 0, 0, 0) 75%);
+}
+[data-theme="amoled"] .stage-spotlight {
+  background: radial-gradient(circle at 50% 30%, rgba(212, 165, 32, 0.06) 0%, rgba(0, 0, 0, 0) 80%);
 }
 
 /* Editable content areas */

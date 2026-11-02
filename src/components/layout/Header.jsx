@@ -29,7 +29,8 @@ export default function Header({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    transition: "all 0.18s cubic-bezier(0.4, 0, 0.2, 1)",
+    boxShadow: C.shadowSm,
+    transition: "all 0.16s cubic-bezier(0.16, 1, 0.3, 1)",
     position: "relative",
   }), [C]);
 
@@ -39,14 +40,15 @@ export default function Header({
   return (
     <header style={{
       padding: isMobile ? "0.65rem 1rem" : "0.85rem 1.75rem",
-      borderBottom: `1px solid ${C.border}`,
+      borderBottom: `1px solid ${C.divider}`,
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
       gap: "0.75rem",
       background: C.surface,
-      backdropFilter: "blur(12px)",
-      WebkitBackdropFilter: "blur(12px)",
+      backdropFilter: "blur(16px)",
+      WebkitBackdropFilter: "blur(16px)",
+      boxShadow: C.shadowSm,
       position: "sticky",
       top: 0,
       zIndex: 100,
@@ -115,6 +117,7 @@ export default function Header({
         <button
           onClick={onManualSync}
           disabled={syncStatus === "syncing" || syncStatus === "offline"}
+          className="btn-press"
           style={{
             ...hdrBtnSt,
             cursor: syncStatus === "syncing" || syncStatus === "offline" ? "default" : "pointer",
@@ -154,6 +157,7 @@ export default function Header({
 
         <button
           onClick={() => setShowArchive(true)}
+          className="btn-press"
           style={hdrBtnSt}
           aria-label={archiveLabel}
           title={archiveLabel}
@@ -190,6 +194,7 @@ export default function Header({
           onClick={() => setShowConta(true)}
           title="Minha Conta"
           aria-label="Minha Conta"
+          className="btn-press"
           style={hdrBtnSt}
         >
           <Icons.User color={C.textDim} size={18} />
@@ -199,6 +204,7 @@ export default function Header({
           onClick={toggleDark}
           title={themeLabel}
           aria-label={themeLabel}
+          className="btn-press"
           style={hdrBtnSt}
         >
           {dark === 'amoled'
