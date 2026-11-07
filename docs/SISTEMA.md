@@ -59,7 +59,9 @@ Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB
 
 ```
 index.html, vite.config.js, eslint.config.js, package.json, .env.example, wrangler.toml.example
-AGENTS.md, README.md, README-DEV.md          docs desatualizados (ver §12)
+AGENTS.md, README.md, README-DEV.md          regras do agente e docs legados (ver §12)
+docs/                  SISTEMA.md (documento-mestre vivo), HANDOVER_AGENTE.md (guia para novos agentes),
+                       analytics-funnel.md, planejamento-melhorias.md, .sistema-sync.json
 models.json, prompt_temp.txt                 scratch local, ignorados pelo git
 migrations/        0001_initial_schema.sql (DDL completo do D1, 9 tabelas + índices)
 tests/             appCore.test.js, cardImportExport.test.js, stats.test.js, syncMerge.test.js (Vitest, 31 testes)
