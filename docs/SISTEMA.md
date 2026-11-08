@@ -435,7 +435,7 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 - `npm run lint` (`eslint .`), `npm test` (`vitest run` — 5 arquivos / 45 testes), `npm run preview`.
 - Functions rodam no Cloudflare Pages; migrations em `migrations/0001_initial_schema.sql` + `migrations/0002_security_hardening.sql`; configuração real em `wrangler.toml` (`pages_build_output_dir="dist"`, `[[d1_databases]] binding="DB"`, `database_name="cards_db"`, `migrations_dir="migrations"`).
 - Deploy: `npm run build`, `npx wrangler d1 migrations apply cards_db --remote` e `npx wrangler pages deploy dist --project-name estudeflashcards --branch main`. O deploy envia assets, `_headers` e o bundle de Functions. `wrangler.toml` contém o `database_id` (identificador, não segredo); segredos ficam no painel/`.dev.vars`.
-- Produção: `https://estudeflashcards.pages.dev` (projeto Pages `estudeflashcards`, branch `main`; deploy de 2026-11-08 `65a4e1bf` a partir do commit `648e967`, com migrations 0001/0002 já aplicadas em `cards_db`).
+- Produção: `https://estudeflashcards.pages.dev` (projeto Pages `estudeflashcards`, branch `main`; deploy de 2026-11-08 `b0dd1650` a partir do commit `9c18308`, com migrations 0001/0002 já aplicadas em `cards_db`).
 - `node scripts/generate_keys.mjs --type paid|test|dev|free --count N` → imprime chaves e `INSERT`s para o D1 (usa `crypto.randomInt`).
 - `node scripts/generate_icons.mjs` → regenera `public/icons/icon-192.png`, `icon-512.png` e `icon-maskable-512.png`.
 - `scripts/metrics-queries.sql`: consultas operacionais sobre `ai_request_metrics`.
