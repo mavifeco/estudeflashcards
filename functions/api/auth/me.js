@@ -31,6 +31,7 @@ export async function onRequestGet(context) {
       },
     }, 200);
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message || "Erro interno" }, 500, { error: err });
+    console.error("[auth/me] Erro ao buscar usuário:", err);
+    return trackedJson(context, trace, { error: "Falha ao obter dados do usuário." }, 500, { error: err });
   }
 }

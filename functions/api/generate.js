@@ -695,7 +695,7 @@ export async function onRequestPost(context) {
             if (emittedCount === 0) {
               await refundQuota();
             }
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: streamErr.message || "Erro no streaming" })}\n\n`));
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Falha ao gerar flashcards. Tente novamente." })}\n\n`));
           } finally {
             controller.close();
           }
@@ -860,7 +860,7 @@ export async function onRequestPost(context) {
         errorCode: "upstream_error",
         errorMessage: result.error.message,
       });
-      return trackedJson(context, trace, { error: result.error.message }, 400, {
+      return trackedJson(context, trace, { error: "Falha ao chamar a IA. Tente novamente." }, 400, {
         headers: rateLimitHeaders,
         extra: { upstream: usedFallback ? "deepseek" : "openrouter" },
       });

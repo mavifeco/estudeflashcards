@@ -48,14 +48,14 @@
     "functions/api/analytics.js": "ae8adaf2678087e70fd509967ab9132936411b8a",
     "functions/api/entitlements.js": "fe0de3c41d69c4855a306ffb26e10a7b13c4decb",
     "functions/api/flags.js": "856a1abea3695bbee1bc51338495f8e4276bbc11",
-    "functions/api/generate.js": "83842aabae8edbf065dd0c159920ff3dc644944a",
+    "functions/api/generate.js": "84a17553a99971f0e868cee282e4803284be207b",
     "functions/api/observability.js": "3406656b1eb3c21543fd926f08131005d75688e0",
     "functions/api/sync.js": "719af143221b5bd94f2b67d042997044b0e58908",
     "functions/api/admin/housekeeping.js": "de809fceddd25dc1dbf681f895a3ef1d9816086e",
     "functions/api/auth/jwt-utils.js": "ffd48f1e659bbe263ea2c8f2d5f3f711e9e87b48",
-    "functions/api/auth/login.js": "9d0ba395996ccc18f70307d8bf445ec7bd694013",
+    "functions/api/auth/login.js": "645d2297cd8de92758358a430d4ecee343e1fa03",
     "functions/api/auth/logout.js": "96359b92fc153a9001c1d7afb9fce04d08453a67",
-    "functions/api/auth/me.js": "463bfedfdfcd5265bdc5d207eca1745f955bf84e",
+    "functions/api/auth/me.js": "4cc2c1b8a0d4fc33916bc36c82eef91b51e2bb78",
     "functions/api/metrics/ai.js": "3e1204d6cc9a99ad9a4124ae2003a37c376285e8",
     "functions/api/metrics/estimate.js": "e500831d0ed6bd794fcb8a56508f2e1ba78d5536",
     "functions/api/metrics/export.js": "ca08519a09f5fd254b5ec9f8c16330ec25cc2379",
@@ -90,6 +90,6 @@
     "eslint.config.js": "a446514f50a3fd11f689d8d0bacaaff88769614b"
   },
   "blocks": 0,
-  "fingerprint": "afb862088e3c0848a87071dea1c49eb6c0a26c8b",
-  "updatedAt": "2026-11-08T01:33:16.060Z"
+  "fingerprint": "41dc4ef87143865d0f73368223e365cc44ab36ce",
+  "updatedAt": "2026-11-08T01:44:15.976Z"
 }

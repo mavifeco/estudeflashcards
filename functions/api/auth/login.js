@@ -11,24 +11,27 @@ import { timingSafeEqual } from "../../_lib/security.js";
 export { getUserIdFromRequest as extractUserIdFromJWT };
 export { getUserIdFromRequest };
 
-// Função para validar token do Google
+// Função para validar token do Google.
+// Retorna o payload de usuário do Google ou null na falha.
 async function validateGoogleToken(token) {
+  if (!token) return null;
+
   try {
     const response = await fetch("https://www.googleapis.com/oauth2/v1/userinfo", {
       headers: { Authorization: `Bearer ${token}` }
     });
 
     if (!response.ok) {
-      throw new Error("Token inválido");
+      return null;
     }
 
     const user = await response.json();
-    if (user.verified_email === false) {
-      throw new Error("Conta Google não verificada");
+    if (!user?.email || user.verified_email === false) {
+      return null;
     }
     return user;
-  } catch (err) {
-    throw new Error("Falha ao validar token: " + err.message);
+  } catch {
+    return null;
   }
 }
 
@@ -123,10 +126,13 @@ export async function onRequestPost(context) {
       };
     } else {
       if (!credential) {
-        return trackedJson(context, trace, { error: "Token do Google não fornecido" }, 400);
+        return trackedJson(context, trace, { error: "Método de login inválido." }, 400);
       }
 
       googleUser = await validateGoogleToken(credential);
+      if (!googleUser) {
+        return trackedJson(context, trace, { error: "Falha ao autenticar com o Google. Tente novamente." }, 401);
+      }
 
       user = await context.env.DB.prepare(
         "SELECT * FROM users WHERE google_id = ? OR email = ? LIMIT 1"
