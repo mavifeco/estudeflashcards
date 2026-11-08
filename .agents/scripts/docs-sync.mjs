@@ -19,7 +19,7 @@ const STATE_FILE = join(ROOT, 'docs', '.sistema-sync.json');
 const MAX_BLOCKS = 2; // evita loop infinito se o agente não conseguir sincronizar
 
 // O que faz parte do "sistema" e precisa estar documentado.
-const WATCH_DIRS = ['src', 'functions', 'public', 'scripts'];
+const WATCH_DIRS = ['src', 'functions', 'public', 'scripts', 'migrations', 'tests'];
 const WATCH_FILES = ['package.json', 'index.html', 'vite.config.js', '.env.example', 'wrangler.toml', 'eslint.config.js'];
 const TEXT_EXT = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.css', '.html', '.json', '.sql', '.toml', '.webmanifest', '.example']);
 const IGNORE_DIRS = new Set(['node_modules', 'dist', '.git']);
