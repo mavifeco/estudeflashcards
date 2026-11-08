@@ -60,6 +60,11 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
   const [accessKey, setAccessKey] = useState('')
   const heroRef = useRef(null)
 
+  // O client ID é público (vai no bundle). Blocos com valores fictícios ou vazios
+  // indicam build sem credencial real configurada.
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+  const googleConfigured = Boolean(googleClientId) && !/dummy|your-|example|placeholder/i.test(googleClientId)
+
   const login = useGoogleLogin({
     onSuccess: async (codeResponse) => {
       setLoginLoading(true); setLoginError(null)
@@ -68,19 +73,31 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
           method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ credential: codeResponse.access_token, loginMethod: 'google' }),
         })
-        if (!res.ok) throw new Error('Erro ao fazer login')
+        if (!res.ok) throw new Error('Não foi possível entrar. Tente novamente.')
         const data = await res.json()
         onLoginSuccess(data)
-      } catch {
-        setLoginError('Não foi possível entrar. Tente novamente.')
+      } catch (err) {
+        setLoginError(err?.message || 'Não foi possível entrar. Tente novamente.')
         setLoginLoading(false)
       }
     },
-    onError: () => { setLoginError('Login falhou. Tente novamente.'); setLoginLoading(false) },
+    onError: (err) => {
+      // O detalhe técnico do Google não ajuda o usuário final.
+      console.error('[login] Falha no Google OAuth:', err)
+      setLoginError('Login com Google indisponível no momento. Use o acesso por chave ou tente mais tarde.')
+      setLoginLoading(false)
+    },
     flow: 'implicit',
   })
 
-  const handleLogin = () => { setLoginLoading(true); login() }
+  const handleLogin = () => {
+    if (!googleConfigured) {
+      setLoginError('Login com Google não configurado neste ambiente. Use o acesso por chave abaixo.')
+      return
+    }
+    setLoginLoading(true)
+    login()
+  }
 
   const handleAccessKeyLogin = async () => {
     const cleanKey = accessKey.trim()
@@ -249,8 +266,8 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
             <a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Termos</a>
             <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Privacidade</a>
             <span style={{ color: C.textFaint, fontSize: '12px' }}>© {new Date().getFullYear()}</span>
-            {import.meta.env.DEV && <details style={{ position: 'relative' }}>
-              <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso dev</summary>
+            <details style={{ position: 'relative' }}>
+              <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso por chave</summary>
               <div style={{ position: 'absolute', right: 0, bottom: '24px', width: 'min(320px, 78vw)', background: '#fff', border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px', boxShadow: '0 12px 28px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 10 }}>
                 <input
                   value={accessKey}
@@ -287,7 +304,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
                   {loginLoading ? 'Entrando…' : 'Entrar'}
                 </button>
               </div>
-            </details>}
+            </details>
           </div>
         </div>
       </footer>
