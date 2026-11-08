@@ -3,7 +3,7 @@
     "src/App.jsx": "f89df96e112050ee70b856fee7fcd2741423a613",
     "src/design-system.css": "fb2d9b426743ace81371520f4eda6344d8fd4654",
     "src/index.css": "d9f344708dd9bffa3918da9a432739329957a393",
-    "src/LoginScreen.jsx": "b21b93578df6c95da11be5373351eed26fb4670c",
+    "src/LoginScreen.jsx": "ceb3c7e744a3c41e62b7d43b0cff5cd9cbcd896f",
     "src/main.jsx": "6146fdbbf2e12021e925a0378006f6ab791676cf",
     "src/mockAuth.js": "4222682c46d4f148877fbc7ff02ea61c78529ca9",
     "src/api/client.js": "2e06e719aceea9a5b4f97e8c5543f406d65965f6",
@@ -90,6 +90,6 @@
     "eslint.config.js": "a446514f50a3fd11f689d8d0bacaaff88769614b"
   },
   "blocks": 0,
-  "fingerprint": "0794609421264628570fe00107be76fa0e2880df",
-  "updatedAt": "2026-11-08T01:54:07.317Z"
+  "fingerprint": "19b205444f2702248d1141b1a292c5ac270549b9",
+  "updatedAt": "2026-11-08T01:55:17.051Z"
 }

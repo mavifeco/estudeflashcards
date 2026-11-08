@@ -84,7 +84,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
     onError: (err) => {
       // O detalhe técnico do Google não ajuda o usuário final.
       console.error('[login] Falha no Google OAuth:', err)
-      setLoginError('Login com Google indisponível no momento. Use o acesso por chave ou tente mais tarde.')
+      setLoginError('Login com Google indisponível no momento. Use o Acesso dev ou tente mais tarde.')
       setLoginLoading(false)
     },
     flow: 'implicit',
@@ -92,7 +92,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
 
   const handleLogin = () => {
     if (!googleConfigured) {
-      setLoginError('Login com Google não configurado neste ambiente. Use o acesso por chave abaixo.')
+      setLoginError('Login com Google não configurado neste ambiente. Use o Acesso dev abaixo.')
       return
     }
     setLoginLoading(true)
@@ -267,7 +267,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
             <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Privacidade</a>
             <span style={{ color: C.textFaint, fontSize: '12px' }}>© {new Date().getFullYear()}</span>
             <details style={{ position: 'relative' }}>
-              <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso por chave</summary>
+              <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso dev</summary>
               <div style={{ position: 'absolute', right: 0, bottom: '24px', width: 'min(320px, 78vw)', background: '#fff', border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px', boxShadow: '0 12px 28px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 10 }}>
                 <input
                   value={accessKey}
