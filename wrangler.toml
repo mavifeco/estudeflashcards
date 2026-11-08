@@ -1,0 +1,16 @@
+# wrangler.toml
+# Configuração real do Cloudflare Pages + D1 do EstudeFlashcards.
+# O `database_id` não é segredo; os segredos ficam em `.dev.vars`/painel Cloudflare.
+
+name = "estudeflashcards"
+compatibility_date = "2024-01-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cards_db"
+database_id = "250ed94e-008f-4e11-a6b4-64ed2c51a5fb"
+migrations_dir = "migrations"
+
+[vars]
+ENVIRONMENT = "production"

@@ -45,7 +45,7 @@ Versões reais de `package.json` (semver declarado):
 - **IA:** OpenRouter `deepseek/deepseek-v4-flash` (primário) → DeepSeek direto `deepseek-chat` (fallback 1) → OpenRouter `tencent/hy3:free` (fallback 2). `AI_TIMEOUT_MS = 25000` por tentativa (stream e não-stream).
 - **Auth:** Google OAuth (`flow: 'implicit'`, access token validado em `https://www.googleapis.com/oauth2/v1/userinfo`) → JWT HS256 próprio (24 h, com `jti` e revogação em `revoked_tokens`) em cookie `HttpOnly`; o frontend não recebe nem armazena o token. `GET /api/auth/me` + `POST /api/auth/logout` (revoga o `jti` no servidor).
 - **Observabilidade & Manutenção:** logs JSON por request (`X-Request-Id`), Sentry por envelope HTTP manual (opcional), métricas de IA em D1 e rotina `POST /api/admin/housekeeping`.
-- **Hospedagem:** Cloudflare Pages (assets de `dist/` + Functions); template em `wrangler.toml.example` (`pages_build_output_dir = "dist"`, binding D1 `DB`, `compatibility_date = "2024-01-01"`).
+- **Hospedagem:** Cloudflare Pages (assets de `dist/` + Functions); configuração real em `wrangler.toml` (projeto `estudeflashcards`, binding D1 `DB` → `cards_db`, `pages_build_output_dir = "dist"`) e template em `wrangler.toml.example`.
 
 ```
 Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB)
@@ -58,7 +58,7 @@ Browser (React SPA) ──fetch /api/*──► Pages Functions ──► D1 (DB
 ## 3. Estrutura de pastas e arquivos
 
 ```
-index.html, vite.config.js, eslint.config.js, package.json, .env.example, wrangler.toml.example
+index.html, vite.config.js, eslint.config.js, package.json, .env.example, wrangler.toml, wrangler.toml.example
 AGENTS.md, README.md, README-DEV.md          regras do agente e docs legados (ver §12)
 docs/                  SISTEMA.md (documento-mestre vivo), HANDOVER_AGENTE.md (guia para novos agentes),
                        analytics-funnel.md, planejamento-melhorias.md, .sistema-sync.json
@@ -421,7 +421,7 @@ Analytics do servidor grava apenas com cookie `analytics_consent=granted` (o `lo
 | `RATE_LIMIT_ACTIVATE_WINDOW_SECONDS` | Opcional | Janela do rate limit de ativação (padrão 60) |
 | `RATE_LIMIT_ACTIVATE_IP_LIMIT` | Opcional | Limite por IP na ativação (padrão 30) |
 | `SENTRY_DSN` | Opcional | Habilita envio de erros |
-| `ENVIRONMENT` | Opcional | `[vars]` do `wrangler.toml.example` (`"production"`); não é lido pelo código |
+| `ENVIRONMENT` | Opcional | `[vars]` do `wrangler.toml` (`"production"`); não é lido pelo código |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY` | **Não usadas** | Listadas em `.env.example`, sem uso no código |
 
 Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca documentar valores.
@@ -433,13 +433,14 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 - `npm run dev` (Vite; em DEV `setupMockAuth()` intercepta `/api/auth/login`, `/api/auth/me`, `/api/auth/logout` e `/api/generate`).
 - `npm run build` → `dist/` com nomes de arquivo por hash (`assets/[hash].js`), chunks `vendor-react`, `vendor-auth`, `vendor-misc`; `chunkSizeWarningLimit: 500`.
 - `npm run lint` (`eslint .`), `npm test` (`vitest run` — 5 arquivos / 45 testes), `npm run preview`.
-- Functions rodam no Cloudflare Pages; migrations em `migrations/0001_initial_schema.sql` + `migrations/0002_security_hardening.sql`; configuração de exemplo em `wrangler.toml.example` (`pages_build_output_dir="dist"`, `[[d1_databases]] binding="DB"`, `migrations_dir="migrations"`).
+- Functions rodam no Cloudflare Pages; migrations em `migrations/0001_initial_schema.sql` + `migrations/0002_security_hardening.sql`; configuração real em `wrangler.toml` (`pages_build_output_dir="dist"`, `[[d1_databases]] binding="DB"`, `database_name="cards_db"`, `migrations_dir="migrations"`).
+- Deploy: `npm run build`, `npx wrangler d1 migrations apply cards_db --remote` e `npx wrangler pages deploy dist --project-name estudeflashcards --branch main`. O deploy envia assets, `_headers` e o bundle de Functions. `wrangler.toml` contém o `database_id` (identificador, não segredo); segredos ficam no painel/`.dev.vars`.
+- Produção: `https://estudeflashcards.pages.dev` (projeto Pages `estudeflashcards`, branch `main`; deploy de 2026-11-07 a partir do commit `480dfd2`, com migrations 0001/0002 aplicadas em `cards_db`).
 - `node scripts/generate_keys.mjs --type paid|test|dev|free --count N` → imprime chaves e `INSERT`s para o D1 (usa `crypto.randomInt`).
 - `node scripts/generate_icons.mjs` → regenera `public/icons/icon-192.png`, `icon-512.png` e `icon-maskable-512.png`.
-- Deploy: `npm run build` e publicar `dist/` no Cloudflare Pages; aplicar schema com `npx wrangler d1 migrations apply estudeflashcards-db --remote` (requer `wrangler.toml` real com `database_id`, que não está versionado). `dist/` inclui `_headers` e `register-sw.js`.
 - `scripts/metrics-queries.sql`: consultas operacionais sobre `ai_request_metrics`.
 - `scripts/*.py` e `scripts/check_auth.cjs`: scratch pessoal (paths absolutos de outra máquina; `puppeteer` não está nas dependências); ignorados pelo `.gitignore`.
-- Sincronia docs: `node .agents/scripts/docs-sync.mjs --check` / `--mark`; sem args + JSON no stdin = modo hook `Stop` (bloqueia até 2 vezes). Monitora `src/`, `functions/`, `public/`, `scripts/` e os arquivos `package.json`, `index.html`, `vite.config.js`, `.env.example`, `wrangler.toml`, `eslint.config.js`; estado em `docs/.sistema-sync.json`.
+- Sincronia docs: `node .agents/scripts/docs-sync.mjs --check` / `--mark`; sem args + JSON no stdin = modo hook `Stop` (bloqueia até 2 vezes). Monitora `src/`, `functions/`, `public/`, `scripts/`, `migrations/`, `tests/` e os arquivos `package.json`, `index.html`, `vite.config.js`, `.env.example`, `wrangler.toml`, `eslint.config.js`; estado em `docs/.sistema-sync.json`.
 
 ---
 
@@ -453,7 +454,7 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 5. *(Resolvido)* `POST /api/flags`/`entitlements` exigem usuário com chave `dev` **e** segredo administrativo, comparado em tempo constante. `GET /api/metrics/ai`/`export` continuam exigindo apenas o segredo (também em tempo constante), sem usuário logado.
 6. `POST /api/metrics/reset` e `GET /api/metrics/summary` continuam abertos a qualquer usuário autenticado (o reset só afeta as métricas do próprio usuário).
 7. *(Resolvido)* Chaves `deleted`/`expired` não podem mais ser reativadas (410) e são apresentadas como `free` no `GET /api/activate`; `generate` nunca recebe `dailyLimit` indefinido por esse caminho.
-8. **Revogação é fail-open sem a migration 0002:** se `revoked_tokens` não existir, `isTokenRevoked` loga o erro e retorna `false`. Aplicar `0002_security_hardening.sql` em produção é pré-requisito para o logout invalidar o JWT de fato.
+8. **Revogação é fail-open sem a migration 0002:** se `revoked_tokens` não existir, `isTokenRevoked` loga o erro e retorna `false`. A `0002_security_hardening.sql` já foi aplicada em produção em 2026-11-07; ambientes novos precisam aplicá-la para o logout invalidar o JWT de fato.
 9. O bloco "Acesso dev" só é renderizado em `import.meta.env.DEV`, mas o endpoint `loginMethod:'access_key'` permanece ativo em produção se `DEV_ACCESS_KEY` estiver configurada. A proteção é o rate limit (10/IP/60 s), a comparação constante e a exigência de chave `dev` já vinculada.
 10. A CSP de `public/_headers` permite os domínios do Google OAuth/GSI e fontes, mas usa `style-src 'unsafe-inline'` (necessário para estilos inline do React). Mudanças no GSI podem exigir ajuste de `script-src`/`frame-src`; validar em produção após deploy.
 11. `POST /api/admin/housekeeping` aceita `Authorization: Bearer <segredo>` além de `x-admin-secret` por compatibilidade; o mesmo header é usado para JWT de usuário, então os dois fluxos não devem ser confundidos.
@@ -477,7 +478,7 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 - `README-DEV.md`: cita billing/Stripe (`functions/_lib/billing.js`, `api/billing/*`, tabelas `billing_*`, variáveis `STRIPE_*`/`BILLING_*`) — **removido**; cita scripts `npm run test:flags|billing|entitlements|ratelimit|metrics` e `scripts/*-smoke.mjs` — **inexistentes**; diz que a IA prioriza Groq/Mistral — o código usa OpenRouter → DeepSeek → OpenRouter HY3.
 - `docs/file-index.md`: desatualizado (usar este documento). `docs/analytics-funnel.md` continua válido como consulta SQL do funil.
 - `.env.example`: agora lista `FEATURE_FLAGS_ADMIN_SECRET`, `ENTITLEMENTS_ADMIN_SECRET`, `AI_METRICS_ADMIN_SECRET`, `HOUSEKEEPING_ADMIN_SECRET`, `ADMIN_SECRET`, `SENTRY_DSN` e as variáveis de rate limit; mantém `GEMINI/GROQ/MISTRAL_API_KEY` sem uso e `VITE_DEV_ACCESS_KEY` (só mock em DEV).
-- `wrangler.toml.example` lista `GOOGLE_CLIENT_ID` como segredo de servidor, mas o código usa apenas `VITE_GOOGLE_CLIENT_ID` no build.
+- *(Resolvido)* `wrangler.toml.example` agora usa `database_name = "cards_db"`, lista os segredos administrativos e não trata mais `GOOGLE_CLIENT_ID` como segredo de servidor (o client ID é público e vai no build via `VITE_GOOGLE_CLIENT_ID`).
 - `GET /api/metrics/export` e `POST /api/metrics/reset` não constam no OpenAPI (`functions/api/v1/openapi.js`) nem nos docs antigos; `auth/me`, `auth/logout` e `admin/housekeeping` também não. O OpenAPI já reflete login sem `token` e activate sem `srsConfig`.
 - `models.json` e `prompt_temp.txt` são artefatos locais (ignorados pelo git), não fazem parte do runtime.
 
@@ -487,6 +488,7 @@ Segredos locais ficam em `.env`/`.dev.vars` (ignorados pelo git). Nunca document
 
 | Data | Mudança | Arquivos |
 |---|---|---|
+| 2026-11-07 | Deploy de produção no Cloudflare Pages (`https://estudeflashcards.pages.dev`, branch `main`, source `480dfd2`) com assets, `_headers` e bundle de Functions; migrations `0001`/`0002` aplicadas no D1 remoto `cards_db` (tabela `revoked_tokens` confirmada). `wrangler.toml` real versionado e template alinhado ao banco real. | `wrangler.toml`, `wrangler.toml.example`, `docs/SISTEMA.md` |
 | 2026-11-07 | Hardening de segurança: JWT com `jti`/revogação (`revoked_tokens`), login sem token no corpo e cookie-only no frontend; rate limit duro em login/ativação e limites para `dev` (sem bypass); comparação de segredos em tempo constante; escrita admin exigindo usuário `dev` + segredo; rejeição de chaves `deleted`/`expired`; validação de entrada da geração; housekeeping sem `DEV_ACCESS_KEY` e com purge em ms + tokens revogados; neutralização de CSV injection e limites de importação; CSP/headers, registro de SW externo e ícones PWA PNG; migrations 0002; testes de segurança (45 no total); hook docs-sync corrigido. | `functions/_lib/security.js`, `functions/api/auth/jwt-utils.js`, `functions/api/auth/login.js`, `functions/api/auth/logout.js`, `functions/api/activate.js`, `functions/api/generate.js`, `functions/api/admin/housekeeping.js`, `functions/api/flags.js`, `functions/api/entitlements.js`, `functions/api/metrics/ai.js`, `functions/api/metrics/export.js`, `functions/api/v1/openapi.js`, `functions/_lib/rate-limit.js`, `src/store/useAppStore.js`, `src/hooks/usePersist.js`, `src/hooks/useCloudSync.js`, `src/hooks/useGeneration.js`, `src/App.jsx`, `src/LoginScreen.jsx`, `src/main.jsx`, `src/mockAuth.js`, `src/components/account/ContaModal.jsx`, `src/utils/cardImportExport.js`, `public/_headers`, `public/register-sw.js`, `public/manifest.json`, `public/icons/*`, `index.html`, `scripts/generate_icons.mjs`, `scripts/generate_keys.mjs`, `migrations/0002_security_hardening.sql`, `.env.example`, `.agents/hooks.json`, `.agents/scripts/docs-sync.mjs`, `tests/security.test.js`, `tests/cardImportExport.test.js`, `docs/SISTEMA.md` |
 | 2026-11-02 | Refinamento Visual StageShow Craft: anéis perimétricos de contorno (`0 0 0 1px`), sombras multicamadas em light/dark/amoled; transições táteis spring (`.btn-press`); StudyTab com Bento Deck e controles segmentados de quantidade; FocusMode com spotlight central e cards de avaliação translúcidos; Header e NavTabs com efeito vidro fosco e feedback tátil. | `src/design-system.css`, `src/index.css`, `src/utils/appCore.js`, `src/components/tabs/StudyTab.jsx`, `src/components/study/FocusMode.jsx`, `src/components/FlashCard.jsx`, `src/components/layout/Header.jsx`, `src/components/layout/NavTabs.jsx`, `docs/SISTEMA.md` |
 | 2026-10-24 | Auditoria completa do documento contra o código: versões exatas da stack; árvore corrigida (`.agents/scripts/docs-sync.mjs`, `dist`, `models.json`, `prompt_temp.txt`); fluxo de geração com ordem exata (rate limit → cota → validação) e timeout real de 25 s; tabela de endpoints com payloads/erros reais (`/api/sync` com merge por `_updatedAt` e `updatedAt` na resposta, `/api/auth/logout` com `message`, housekeeping com `HOUSEKEEPING_ADMIN_SECRET`/`ADMIN_SECRET`); DDL completo das 9 tabelas com colunas/índices e divergência entre migration e runtime; mecânica exata do SM-2 e do rate limit (janela em ms, headers, `>` limite); store/hooks/componentes com props e atalhos (`z`, `f`, timer 30/60 s); novas descobertas (§12 itens 7, 19–25: chaves `deleted` reativáveis, `srsConfig` morto, meta diária divergente, índices duplicados, hook `docs-sync` quebrado, `mockAuth` sem expiração). | `docs/SISTEMA.md` |

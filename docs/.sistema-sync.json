@@ -86,9 +86,10 @@
     "index.html": "8c681ed1410f89e8a352fd13dd279a3edefa4d51",
     "vite.config.js": "309546041b683c31a6e15554ed2c79aad60a74b0",
     ".env.example": "5289c63da1b32a9e34f1ed3a7bbefa14b2c16741",
+    "wrangler.toml": "28977228ee9a2f70a4dcb9d76b2785baaa97b006",
     "eslint.config.js": "a446514f50a3fd11f689d8d0bacaaff88769614b"
   },
   "blocks": 0,
-  "fingerprint": "5990c9ee4aebe38fd2b95b099a1313b73efede42",
-  "updatedAt": "2026-11-08T01:25:26.253Z"
+  "fingerprint": "afb862088e3c0848a87071dea1c49eb6c0a26c8b",
+  "updatedAt": "2026-11-08T01:33:16.060Z"
 }
