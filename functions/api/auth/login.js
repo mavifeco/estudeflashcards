@@ -3,6 +3,8 @@
 
 import { signJWT, buildAuthCookie, getUserIdFromRequest } from "./jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
+import { evaluateRateLimit } from "../../_lib/rate-limit.js";
+import { timingSafeEqual } from "../../_lib/security.js";
 
 
 // Re-export for backward compatibility during migration
@@ -38,7 +40,39 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "JWT_SECRET não configurado no servidor." }, 500);
     }
 
-    const data = await context.request.json();
+    // Rate limit por IP com bloqueio duro, mesmo em modo `monitor`.
+    // Protege tanto o login Google quanto o login por chave dev contra brute force.
+    const rateLimit = await evaluateRateLimit(context, {
+      userId: null,
+      keyType: "free",
+      endpoint: "auth-login",
+      limitsByKeyType: { free: null },
+      defaultUserLimit: null,
+      defaultIpLimit: 10,
+      defaultWindowSeconds: 60,
+      envWindowKey: "RATE_LIMIT_LOGIN_WINDOW_SECONDS",
+      envIpLimitKey: "RATE_LIMIT_LOGIN_IP_LIMIT",
+    });
+
+    if (rateLimit.exceeded) {
+      return trackedJson(context, trace, {
+        error: "Muitas tentativas de login. Aguarde um minuto e tente novamente.",
+      }, 429, {
+        headers: {
+          ...rateLimit.headers,
+          "Retry-After": rateLimit.headers["X-RateLimit-Reset"] || "60",
+        },
+        extra: { rate_limit: rateLimit.telemetry },
+      });
+    }
+
+    let data;
+    try {
+      data = await context.request.json();
+    } catch {
+      return trackedJson(context, trace, { error: "Corpo da requisição inválido." }, 400);
+    }
+
     const loginMethod = data.loginMethod || "google";
     const credential = data.credential;
 
@@ -53,7 +87,7 @@ export async function onRequestPost(context) {
         return trackedJson(context, trace, { error: "Acesso de desenvolvimento não configurado no servidor." }, 503);
       }
 
-      if (normalizedKey !== devAccessKey) {
+      if (!(await timingSafeEqual(normalizedKey, devAccessKey))) {
         return trackedJson(context, trace, { error: "Chave de acesso inválida." }, 401);
       }
 
@@ -116,29 +150,30 @@ export async function onRequestPost(context) {
 
     setTraceUserId(trace, user.id);
 
+    const nowSeconds = Math.floor(Date.now() / 1000);
     const jwtToken = await signJWT(
       {
         sub: user.id,
         email: user.email,
-        iat: Math.floor(Date.now() / 1000),
-        exp: Math.floor(Date.now() / 1000) + 86400,
+        jti: crypto.randomUUID(),
+        iat: nowSeconds,
+        exp: nowSeconds + 86400,
       },
       secret
     );
 
+    // O token vai apenas no cookie HttpOnly; nunca no corpo da resposta.
     return trackedJson(
       context,
       trace,
       {
-        token: jwtToken,
         user: {
           id: user.id,
           email: user.email,
           name: user.name,
           google_id: user.google_id
         }
-      }
-      ,
+      },
       200,
       {
         headers: {
@@ -149,6 +184,6 @@ export async function onRequestPost(context) {
 
   } catch (err) {
     console.error("Erro no login:", err);
-    return trackedJson(context, trace, { error: err.message }, 500, { error: err });
+    return trackedJson(context, trace, { error: "Erro interno ao processar o login." }, 500, { error: err });
   }
 }

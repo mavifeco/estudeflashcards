@@ -23,6 +23,7 @@ const OPENAPI_SPEC = {
                 type: "object",
                 properties: {
                   credential: { type: "string" },
+                  loginMethod: { type: "string", enum: ["google", "access_key"] },
                 },
                 required: ["credential"],
                 additionalProperties: true,
@@ -38,7 +39,6 @@ const OPENAPI_SPEC = {
                 schema: {
                   type: "object",
                   properties: {
-                    token: { type: "string" },
                     user: {
                       type: "object",
                       properties: {
@@ -51,7 +51,7 @@ const OPENAPI_SPEC = {
                       additionalProperties: true,
                     },
                   },
-                  required: ["token", "user"],
+                  required: ["user"],
                   additionalProperties: true,
                 },
               },
@@ -579,24 +579,6 @@ const OPENAPI_SPEC = {
           usedToday: { type: "number" },
           expiresAt: { type: ["string", "null"] },
           expired: { type: "boolean" },
-          srsConfig: {
-            type: "object",
-            properties: {
-              intervals: {
-                type: "object",
-                properties: {
-                  fail: { type: "number" },
-                  hard: { type: "number" },
-                  good: { type: "number" },
-                  easy: { type: "number" },
-                },
-                additionalProperties: true,
-              },
-              masteredThreshold: { type: "number" },
-              matureInterval: { type: "number" },
-            },
-            additionalProperties: true,
-          },
         },
         required: ["hasKey", "type", "limit", "usedToday", "expired"],
         additionalProperties: true,

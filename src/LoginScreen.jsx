@@ -249,7 +249,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
             <a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Termos</a>
             <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.textFaint, textDecoration: 'none', fontSize: '12px' }}>Privacidade</a>
             <span style={{ color: C.textFaint, fontSize: '12px' }}>© {new Date().getFullYear()}</span>
-            <details style={{ position: 'relative' }}>
+            {import.meta.env.DEV && <details style={{ position: 'relative' }}>
               <summary style={{ listStyle: 'none', cursor: 'pointer', fontSize: '11px', color: C.textFaint, userSelect: 'none' }}>Acesso dev</summary>
               <div style={{ position: 'absolute', right: 0, bottom: '24px', width: 'min(320px, 78vw)', background: '#fff', border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px', boxShadow: '0 12px 28px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 10 }}>
                 <input
@@ -287,7 +287,7 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
                   {loginLoading ? 'Entrando…' : 'Entrar'}
                 </button>
               </div>
-            </details>
+            </details>}
           </div>
         </div>
       </footer>

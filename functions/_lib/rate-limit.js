@@ -6,7 +6,7 @@
 // - Tabela usada: `rate_limit_counters` com PRIMARY KEY(scope, scope_id, endpoint, window_start).
 // - Configuração: `RATE_LIMIT_MODE` define `monitor` (não bloqueia) ou `enforce` (bloqueia quando excedido).
 // - `evaluateRateLimit` aceita chaves para obter limites via ambiente (`envWindowKey`, `envIpLimitKey`).
-// - Nota: `dev` keyType tem bypass automático; `getClientIp` tenta cabeçalhos CF/Forwarded/Real-IP.
+// - Nota: `dev` também passa pelo rate limit (com limite maior); `getClientIp` confia apenas em CF-Connecting-IP/Real-IP.
 // - Uso recomendado: chamar `evaluateRateLimit` no início do handler e, se `shouldBlock` for true,
 //   retornar 429/403 conforme política.
 // - Sugestão: considerar índices adicionais ou compactação/rollup se o tráfego gerar muitos contadores antigos.
@@ -28,9 +28,10 @@ function normalizeKeyType(keyType) {
 }
 
 function getClientIp(request) {
+  // Não confiar em X-Forwarded-For: o cliente pode forjá-lo. Em Cloudflare
+  // Pages, CF-Connecting-IP é definido pela borda.
   return (
     request.headers.get("CF-Connecting-IP") ||
-    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
     request.headers.get("X-Real-IP") ||
     "unknown"
   );
@@ -113,26 +114,6 @@ export async function evaluateRateLimit(context, {
     "X-RateLimit-Window": String(windowSeconds),
     "X-RateLimit-Reset": String(resetAfterSeconds),
   };
-
-  if (normalizedKeyType === "dev") {
-    headers["X-RateLimit-Bypass"] = "dev";
-    return {
-      mode,
-      exceeded: false,
-      shouldBlock: false,
-      bypass: true,
-      keyType: normalizedKeyType,
-      headers,
-      telemetry: {
-        endpoint,
-        keyType: normalizedKeyType,
-        mode,
-        bypass: true,
-        user: null,
-        ip: null,
-      },
-    };
-  }
 
   await ensureRateLimitSchema(context);
 

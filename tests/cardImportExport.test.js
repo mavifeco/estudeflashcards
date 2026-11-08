@@ -39,6 +39,15 @@ describe("cardImportExport", () => {
     it("escapa campos contendo vírgula ou aspas", () => {
       expect(escapeCsvField('Art. 18, I, "CP"')).toBe('"Art. 18, I, ""CP"""');
     });
+
+    it("neutraliza fórmulas de planilha (CSV injection)", () => {
+      expect(escapeCsvField("=SUM(A1:A2)")).toBe("'=SUM(A1:A2)");
+      expect(escapeCsvField("+1")).toBe("'+1");
+      expect(escapeCsvField("-1")).toBe("'-1");
+      expect(escapeCsvField("@cmd")).toBe("'@cmd");
+      expect(escapeCsvField("\tfoo")).toBe("'\tfoo");
+      expect(escapeCsvField('=HYPERLINK("http://x","y")')).toBe(`"'=HYPERLINK(""http://x"",""y"")"`);
+    });
   });
 
   describe("exportCardsToCsv", () => {
@@ -79,6 +88,13 @@ describe("cardImportExport", () => {
       expect(parsed.valid).toBe(false);
       expect(parsed.cards).toHaveLength(0);
     });
+
+    it("rejeita pacote acima de 2 MB", () => {
+      const huge = JSON.stringify({ cards: [{ front: "x".repeat(2 * 1024 * 1024), back: "y" }] });
+      const parsed = parseDeckPackage(huge);
+      expect(parsed.valid).toBe(false);
+      expect(parsed.cards).toHaveLength(0);
+    });
   });
 
   describe("parseCardsFromText", () => {
@@ -102,6 +118,27 @@ Pergunta 2\tResposta 2\t\tDireito Administrativo\t\t`;
       expect(result.cards.length).toBe(2);
       expect(result.cards[0].front).toBe("Pergunta 1");
       expect(result.cards[0].tags).toEqual(["tag1", "tag2"]);
+    });
+
+    it("rejeita arquivo acima de 2 MB", () => {
+      const huge = "a".repeat(2 * 1024 * 1024 + 1);
+      const result = parseCardsFromText(huge);
+      expect(result.cards).toHaveLength(0);
+      expect(result.errors[0]).toMatch(/2 MB/);
+    });
+
+    it("limita a importação a 5000 cards", () => {
+      const lines = Array.from({ length: 5001 }, (_, i) => `Pergunta ${i}\tResposta ${i}`).join("\n");
+      const result = parseCardsFromText(lines);
+      expect(result.cards).toHaveLength(5000);
+      expect(result.errors.some((error) => error.includes("5000"))).toBe(true);
+    });
+
+    it("trunca campos com mais de 5000 caracteres", () => {
+      const csv = `Frente,Verso\n${"a".repeat(6000)},${"b".repeat(6000)}`;
+      const result = parseCardsFromText(csv);
+      expect(result.cards[0].front).toHaveLength(5000);
+      expect(result.cards[0].back).toHaveLength(5000);
     });
   });
 });

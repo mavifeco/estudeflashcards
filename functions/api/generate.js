@@ -352,7 +352,7 @@ export async function onRequestPost(context) {
       userId,
       keyType,
       endpoint: "generate",
-      limitsByKeyType: { free: 20, paid: 80, test: 120, dev: null },
+      limitsByKeyType: { free: 20, paid: 80, test: 120, dev: 300 },
       defaultUserLimit: 20,
       defaultIpLimit: 200,
       defaultWindowSeconds: 60,
@@ -415,11 +415,37 @@ export async function onRequestPost(context) {
     }
     // ── Fim da verificação ───────────────────────────────────────────────────
 
-    const data = await context.request.json();
+    let data;
+    try {
+      data = await context.request.json();
+    } catch {
+      await refundQuota();
+      return trackedJson(context, trace, { error: "Corpo da requisição inválido." }, 400, {
+        headers: rateLimitHeaders,
+        extra: { rate_limit: rateLimitTelemetry },
+      });
+    }
+
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      await refundQuota();
+      return trackedJson(context, trace, { error: "Corpo da requisição inválido." }, 400, {
+        headers: rateLimitHeaders,
+        extra: { rate_limit: rateLimitTelemetry },
+      });
+    }
+
     requestSourceType = data.sourceType === "explanation_bundle" ? "explanation_bundle" : "raw_input";
 
-    // Validação de tamanho do input (proteção contra abusos de custo)
-    const inputText = data.payload || "";
+    // Validação estrita de entrada (proteção contra abusos de custo e payloads malformados).
+    if (typeof data.payload !== "string" || !data.payload.trim()) {
+      await refundQuota();
+      return trackedJson(context, trace, { error: "Conteúdo não informado para geração." }, 400, {
+        headers: rateLimitHeaders,
+        extra: { rate_limit: rateLimitTelemetry },
+      });
+    }
+
+    const inputText = data.payload;
     if (inputText.length > 12000) {
       await refundQuota();
       return trackedJson(context, trace, { error: "Texto muito longo. Divida em partes menores para melhores resultados (máximo 12.000 caracteres por geração)." }, 400, {
@@ -428,9 +454,31 @@ export async function onRequestPost(context) {
       });
     }
 
+    if (data.subject !== undefined && data.subject !== null && typeof data.subject !== "string") {
+      await refundQuota();
+      return trackedJson(context, trace, { error: "Matéria inválida." }, 400, {
+        headers: rateLimitHeaders,
+        extra: { rate_limit: rateLimitTelemetry },
+      });
+    }
+
+    if (data.subcats !== undefined && data.subcats !== null) {
+      if (!Array.isArray(data.subcats) || data.subcats.some((item) => typeof item !== "string")) {
+        await refundQuota();
+        return trackedJson(context, trace, { error: "Subcategorias inválidas." }, 400, {
+          headers: rateLimitHeaders,
+          extra: { rate_limit: rateLimitTelemetry },
+        });
+      }
+    }
+
     const promptUsuario = inputText;
-    const materia = data.subject || "Geral";
-    const subcats = data.subcats ? data.subcats.join(", ") : "";
+    const materia = typeof data.subject === "string" && data.subject.trim()
+      ? data.subject.trim().slice(0, 120)
+      : "Geral";
+    const subcats = Array.isArray(data.subcats)
+      ? data.subcats.map((item) => item.trim()).filter(Boolean).slice(0, 20).map((item) => item.slice(0, 80)).join(", ")
+      : "";
     const systemPrompt = PROMPT_GERAL;
     const userPrompt = [
       `ORIGEM DO CONTEÚDO: ${requestSourceType}`,
@@ -912,7 +960,7 @@ export async function onRequestPost(context) {
       errorCode: "internal_error",
       errorMessage: err?.message || "Erro interno",
     });
-    return trackedJson(context, trace, { error: err.message }, 500, {
+    return trackedJson(context, trace, { error: "Erro interno ao gerar flashcards. Tente novamente." }, 500, {
       error: err,
       headers: rateLimitHeaders,
       extra: {

@@ -8,15 +8,18 @@
 // Saída: chaves formatadas + SQL pronto para colar no D1
 // ============================================================
 
+import { randomInt } from "node:crypto";
+
 // Caracteres seguros — sem I, O, 0, 1 para evitar confusão
 const SAFE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function generateKey() {
   // Gera 6 blocos de 5 caracteres: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
-  // Total: 30 chars sem traços, 35 com traços
+  // Total: 30 chars sem traços, 35 com traços.
+  // Usa CSPRNG (randomInt) para evitar previsibilidade de chaves.
   const blocks = Array.from({ length: 6 }, () =>
     Array.from({ length: 5 }, () =>
-      SAFE_CHARS[Math.floor(Math.random() * SAFE_CHARS.length)]
+      SAFE_CHARS[randomInt(SAFE_CHARS.length)]
     ).join("")
   );
   return blocks.join("-");

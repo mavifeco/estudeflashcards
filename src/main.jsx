@@ -12,10 +12,12 @@ import { setupMockAuth } from './mockAuth'
 
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
-// Limpeza de dados legados (editais e resumos foram removidos do app)
+// Limpeza de dados legados (editais/resumos removidos e tokens antigos em localStorage)
 try {
   localStorage.removeItem('user_editais')
   localStorage.removeItem('user_resumos')
+  localStorage.removeItem('authToken')
+  localStorage.removeItem('activatedKey')
 } catch { /* ignore */ }
 
 // Setup mock para testes locais

@@ -39,7 +39,7 @@ const LoginScreen = lazy(() => import("./LoginScreen"));
 // ==================== COMPONENTE PRINCIPAL ====================
 export default function App() {
   const {
-    authToken, setAuthToken, user, setUser, checkingAuth, setCheckingAuth,
+    user, setUser, checkingAuth, setCheckingAuth,
     keyType, setKeyType, genUsedToday, setGenUsedToday, genLimit, setGenLimit, planLimits, setPlanLimits, genExpiresAt, setGenExpiresAt,
     activatedKey, setActivatedKey, showActivation, setShowActivation,
     featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, setAiOpsSummary,
@@ -54,7 +54,7 @@ export default function App() {
   const [scrolled, setScrolled] = useState(false);
 
 
-  const { persist, dataRef, triggerManualSync } = usePersistHook({}, authToken);
+  const { persist, dataRef, triggerManualSync } = usePersistHook({});
   const cardsHook = useCardsHook([], [], persist);
   const { cards, archived, archiveCard, archiveCards, restoreCard, deleteArchived, deleteCards, clearArchive, updateCard, changeMateria, changeMateriaBatch, handleRate, revertCard, setCards, setArchived } = cardsHook;
 
@@ -148,7 +148,6 @@ export default function App() {
       try {
         const res = await fetch("/api/auth/me", {
           credentials: "include",
-          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
         });
         if (res.ok) {
           const data = await res.json();
@@ -158,10 +157,8 @@ export default function App() {
         } else if (res.status === 401) {
           if (active) {
             setUser(null);
-            setAuthToken(null);
             try {
               localStorage.removeItem("user_profile");
-              localStorage.removeItem("authToken");
             } catch {
               // ignore
             }
@@ -175,7 +172,7 @@ export default function App() {
     };
     verifyAuth();
     return () => { active = false; };
-  }, [authToken, setAuthToken, setCheckingAuth, setUser]);
+  }, [setCheckingAuth, setUser]);
 
   // ── Notificações do navegador (lembrete de revisão) ──
   useEffect(() => {
@@ -202,7 +199,6 @@ export default function App() {
   // ── Sincronização em nuvem e telemetria (Hook desacoplado - Item 6.2) ──
   useCloudSync({
     user,
-    authToken,
     dataRef,
     setCards,
     setArchived,
@@ -310,7 +306,7 @@ export default function App() {
     loading, status, setStatus,
     streamingCards,
     handleGenerate,
-  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs, authToken);
+  } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
 
   const handleSaveCard = useCallback((updated) => {
     updateCard(updated);
@@ -383,18 +379,16 @@ export default function App() {
       // Silencia erro de rede durante logout
     }
     localStorage.removeItem("user_profile");
-    localStorage.removeItem("authToken");
     localStorage.removeItem("keyType");
     localStorage.removeItem("genExpiresAt");
-    localStorage.removeItem("activatedKey");
+    localStorage.removeItem("activatedKey"); // limpeza legada: a chave não é mais persistida
     localStorage.removeItem("activation_skipped");
-    setAuthToken(null);
     setUser(null);
     setActivatedKey(null);
     setGenExpiresAt(null);
     setFeatureFlags({});
     setShowConta(false);
-  }, [setActivatedKey, setAuthToken, setFeatureFlags, setGenExpiresAt, setShowConta, setUser]);
+  }, [setActivatedKey, setFeatureFlags, setGenExpiresAt, setShowConta, setUser]);
 
   // ==================== ESTATÍSTICAS (controle de meta + reset) ====================
   const canEditDailyGoalToday = statsLastGoalEdit !== todayLocal();
@@ -566,7 +560,6 @@ export default function App() {
         <Suspense fallback={<div style={{ minHeight: "100vh", background: "#ede8da" }} />}>
           <LoginScreen
             onLoginSuccess={(data) => {
-              if (data.token) setAuthToken(data.token);
               setUser(data.user);
             }}
             C={C}
@@ -586,7 +579,7 @@ export default function App() {
           setKeyType(type);
           setGenLimit(limit);
           if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); }
-          if (key) { setActivatedKey(key); localStorage.setItem("activatedKey", key); }
+          if (key) { setActivatedKey(key); }
           setShowActivation(false);
         }}
         onSkip={() => {
@@ -638,7 +631,7 @@ export default function App() {
       )}
       {showConta && (
         <ContaModal user={user} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} planLimits={planLimits} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
-          onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); localStorage.setItem("activatedKey", key); } }}
+          onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); } }}
           cards={cards} archived={archived} dataRef={dataRef} onImport={handleImport}
           onClose={() => setShowConta(false)}
           onLogout={handleLogout}

@@ -1,10 +1,9 @@
 import { useEffect } from "react";
 import { mergeAppState } from "../utils/syncMerge.js";
-import { initSrsConfig, SK } from "../utils/appCore.js";
+import { SK } from "../utils/appCore.js";
 
 export function useCloudSync({
   user,
-  authToken,
   dataRef,
   setCards,
   setArchived,
@@ -32,7 +31,6 @@ export function useCloudSync({
     if (!user) return;
 
     let active = true;
-    const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
     const loadData = async () => {
       try {
@@ -41,7 +39,6 @@ export function useCloudSync({
           const res = await fetch("/api/sync", {
             method: "GET",
             credentials: "include",
-            headers: authHeaders,
           });
           if (res.ok) {
             cloudData = await res.json();
@@ -75,7 +72,6 @@ export function useCloudSync({
         try {
           const keyRes = await fetch("/api/activate", {
             credentials: "include",
-            headers: authHeaders,
           });
           if (keyRes.ok && active) {
             const kd = await keyRes.json();
@@ -92,9 +88,6 @@ export function useCloudSync({
               setGenExpiresAt(kd.expiresAt);
               localStorage.setItem("genExpiresAt", kd.expiresAt);
             }
-            if (kd.srsConfig) {
-              initSrsConfig(kd.srsConfig);
-            }
           }
         } catch {
           // silencia — app funciona offline
@@ -108,7 +101,6 @@ export function useCloudSync({
     return () => { active = false; };
   }, [
     user,
-    authToken,
     dataRef,
     setArchived,
     setCaderno,
@@ -131,13 +123,11 @@ export function useCloudSync({
   // 2. Feature Flags
   useEffect(() => {
     if (!user) return;
-    const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
     const loadFlags = async () => {
       try {
         const res = await fetch("/api/flags", {
           credentials: "include",
-          headers: authHeaders,
         });
         if (!res.ok) return;
         const data = await res.json();
@@ -150,18 +140,16 @@ export function useCloudSync({
     };
 
     loadFlags();
-  }, [user, authToken, setFeatureFlags]);
+  }, [user, setFeatureFlags]);
 
   // 3. Estimativa de tempo e telemetria operacional de IA
   useEffect(() => {
     if (!user) return;
-    const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
     const loadAiEstimate = async () => {
       try {
         const res = await fetch("/api/metrics/estimate", {
           credentials: "include",
-          headers: authHeaders,
         });
         if (!res.ok) return;
         const data = await res.json();
@@ -174,18 +162,16 @@ export function useCloudSync({
     loadAiEstimate();
     const id = setInterval(loadAiEstimate, 60000);
     return () => clearInterval(id);
-  }, [user, authToken, setAiEstimate]);
+  }, [user, setAiEstimate]);
 
   // 4. Sumário operacional de IA (apenas quando canAccessBeta for verdadeiro)
   useEffect(() => {
     if (!user || !canAccessBeta) return;
-    const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
     const loadAiOpsSummary = async () => {
       try {
         const res = await fetch("/api/metrics/summary?windowHours=24", {
           credentials: "include",
-          headers: authHeaders,
         });
         if (!res.ok) return;
         const data = await res.json();
@@ -198,5 +184,5 @@ export function useCloudSync({
     loadAiOpsSummary();
     const id = setInterval(loadAiOpsSummary, 60000);
     return () => clearInterval(id);
-  }, [user, authToken, canAccessBeta, setAiOpsSummary]);
+  }, [user, canAccessBeta, setAiOpsSummary]);
 }

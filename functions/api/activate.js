@@ -6,6 +6,7 @@ import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 import { trackEvent, trackEventOnce } from "./analytics.js";
 import { PLAN_LIMITS } from "../_lib/entitlements.js";
+import { evaluateRateLimit } from "../_lib/rate-limit.js";
 
 const LIMITS = PLAN_LIMITS;
 
@@ -34,7 +35,9 @@ export async function onRequestGet(context) {
     ).bind(userId).first();
 
     const type = keyRow?.type ?? "free";
-    const limit = LIMITS[type] ?? 1;
+    const inactiveType = type === "deleted" || type === "expired";
+    const effectiveType = inactiveType ? "free" : type;
+    const limit = LIMITS[effectiveType] ?? 1;
 
     // Busca o uso de hoje
     const logRow = await context.env.DB.prepare(
@@ -45,7 +48,7 @@ export async function onRequestGet(context) {
 
     // Calcula validade restante (paid e test têm 365 dias)
     let expiresAt = null;
-    if ((type === "paid" || type === "test") && keyRow) {
+    if ((effectiveType === "paid" || effectiveType === "test") && keyRow) {
       // Se activated_at não existe (chave antiga), atualiza agora
       if (!keyRow.activated_at) {
         const now = new Date().toISOString();
@@ -59,27 +62,22 @@ export async function onRequestGet(context) {
       expiresAt = d.toISOString();
     }
 
-    // Verifica se a chave expirou
-    const expired = expiresAt && new Date(expiresAt) < new Date();
+    // Chaves `deleted`/`expired` e chaves fora da validade contam como free.
+    const dateExpired = !!expiresAt && new Date(expiresAt) < new Date();
+    const inactive = inactiveType || dateExpired;
 
     return respond({
-      hasKey: !!keyRow && !expired,
-      type: expired ? "free" : type,
-      limit: expired ? LIMITS.free : limit,
+      hasKey: !!keyRow && !inactive,
+      type: inactive ? "free" : type,
+      limit: inactive ? LIMITS.free : limit,
       planLimits: LIMITS,
       usedToday,
       expiresAt,
-      expired: expired || false,
-      // Parâmetros do SRS servidos pelo Worker — nunca expostos no frontend
-      srsConfig: {
-        intervals: { fail: 1, hard: 3, good: 5, easy: 7 },
-        masteredThreshold: 3,
-        matureInterval: 21,
-      },
+      expired: inactive,
     });
 
   } catch (err) {
-    return respond({ error: err.message }, 500, { error: err });
+    return respond({ error: "Erro interno ao processar a ativação." }, 500, { error: err });
   }
 }
 
@@ -96,7 +94,39 @@ export async function onRequestPost(context) {
       return respond({ error: "Não autorizado" }, 401);
     }
 
-    const { key } = await context.request.json();
+    // Rate limit duro contra tentativa e erro de chaves de ativação.
+    const rateLimit = await evaluateRateLimit(context, {
+      userId,
+      keyType: "free",
+      endpoint: "activate",
+      limitsByKeyType: { free: 10 },
+      defaultUserLimit: 10,
+      defaultIpLimit: 30,
+      defaultWindowSeconds: 60,
+      envWindowKey: "RATE_LIMIT_ACTIVATE_WINDOW_SECONDS",
+      envIpLimitKey: "RATE_LIMIT_ACTIVATE_IP_LIMIT",
+    });
+
+    if (rateLimit.exceeded) {
+      return respond({
+        error: "Muitas tentativas de ativação. Aguarde um minuto e tente novamente.",
+      }, 429, {
+        headers: {
+          ...rateLimit.headers,
+          "Retry-After": rateLimit.headers["X-RateLimit-Reset"] || "60",
+        },
+        extra: { rate_limit: rateLimit.telemetry },
+      });
+    }
+
+    let body;
+    try {
+      body = await context.request.json();
+    } catch {
+      return respond({ error: "Corpo da requisição inválido." }, 400);
+    }
+
+    const { key } = body;
 
     if (!key || typeof key !== "string") {
       return respond({ error: "Chave não informada." }, 400);
@@ -116,6 +146,11 @@ export async function onRequestPost(context) {
 
     if (!keyRow) {
       return respond({ error: "Chave inválida. Verifique e tente novamente." }, 404);
+    }
+
+    // Chaves deletadas/expiradas não podem ser reativadas por ninguém.
+    if (keyRow.type === "deleted" || keyRow.type === "expired") {
+      return respond({ error: "Esta chave não está mais ativa." }, 410);
     }
 
     if (keyRow.used_by && keyRow.used_by !== userId) {
@@ -190,7 +225,7 @@ export async function onRequestPost(context) {
     });
 
   } catch (err) {
-    return respond({ error: err.message }, 500, { error: err });
+    return respond({ error: "Erro interno ao processar a ativação." }, 500, { error: err });
   }
 }
 
@@ -220,6 +255,6 @@ export async function onRequestDelete(context) {
     return respond({ success: true });
 
   } catch (err) {
-    return respond({ error: err.message }, 500, { error: err });
+    return respond({ error: "Erro interno ao processar a ativação." }, 500, { error: err });
   }
 }

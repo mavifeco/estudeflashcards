@@ -3,20 +3,27 @@
 // - Autenticação: header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
 // - Uso: útil para análises offline, auditoria e exportação rápida de métricas.
 import { createRequestTrace, trackedJson } from "../observability.js";
+import { verifyAdminSecret } from "../../_lib/security.js";
 
-function isAdminAuthorized(context) {
-  const headerSecret = context.request.headers.get("x-admin-secret");
-  const envSecret = context.env.AI_METRICS_ADMIN_SECRET || context.env.FEATURE_FLAGS_ADMIN_SECRET || "";
-  if (!envSecret) return { ok: false, reason: "missing-secret" };
-  if (headerSecret !== envSecret) return { ok: false, reason: "invalid-secret" };
-  return { ok: true };
+async function isAdminAuthorized(context) {
+  return verifyAdminSecret(context, {
+    envKeys: ["AI_METRICS_ADMIN_SECRET", "FEATURE_FLAGS_ADMIN_SECRET"],
+  });
+}
+
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+/** Neutraliza injeção de fórmula em planilhas (CSV injection). */
+function sanitizeCsvValue(value) {
+  const str = value == null ? "" : String(value);
+  return FORMULA_PREFIX.test(str) ? `'${str}` : str;
 }
 
 export async function onRequestGet(context) {
   const trace = createRequestTrace(context);
 
   try {
-    const auth = isAdminAuthorized(context);
+    const auth = await isAdminAuthorized(context);
     if (!auth.ok) {
       if (auth.reason === "missing-secret") {
         return trackedJson(context, trace, { error: "Admin secret não configurado" }, 503);
@@ -25,9 +32,21 @@ export async function onRequestGet(context) {
     }
 
     const url = new URL(context.request.url);
-    const windowHours = Number(url.searchParams.get("windowHours") || "24");
-    const provider = url.searchParams.get("provider") || null;
-    const limit = Math.min(5000, Number(url.searchParams.get("limit") || "1000"));
+
+    const rawWindowHours = Number(url.searchParams.get("windowHours") || "24");
+    const windowHours = Number.isFinite(rawWindowHours)
+      ? Math.min(720, Math.max(1, Math.floor(rawWindowHours)))
+      : 24;
+
+    const rawProvider = url.searchParams.get("provider");
+    const provider = rawProvider && /^[a-zA-Z0-9._:/-]{1,80}$/.test(rawProvider)
+      ? rawProvider
+      : null;
+
+    const rawLimit = Number(url.searchParams.get("limit") || "1000");
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(5000, Math.max(1, Math.floor(rawLimit)))
+      : 1000;
 
     let sql = `SELECT id, created_at, endpoint, status, duration_ms, provider_final, providers_json, error_code, error_message, user_id, key_type
                FROM ai_request_metrics
@@ -50,8 +69,7 @@ export async function onRequestGet(context) {
 
     for (const r of results) {
       const vals = headers.map((h) => {
-        const v = r[h] == null ? "" : String(r[h]);
-        const s = v.replace(/"/g, '""');
+        const s = sanitizeCsvValue(r[h]).replace(/"/g, '""');
         return `"${s}"`;
       });
       csvRows.push(vals.join(","));

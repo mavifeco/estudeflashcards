@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { mkId } from "../utils/appCore.js";
 
-export function useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs, authToken) {
+export function useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs) {
   const [input, setInput] = useState("");
   const [genMateria, setGenMateria] = useState("");
   const [genSubmateria, setGenSubmateria] = useState("");
@@ -21,17 +21,13 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
     try {
       setStatus({ type: "loading", msg: "gerando" });
 
-      const headers = { "Content-Type": "application/json" };
-      const token = authToken || (typeof window !== "undefined" ? localStorage.getItem("authToken") : null);
-      if (token) headers.Authorization = `Bearer ${token}`;
-
       let res;
       try {
         res = await fetch("/api/generate", {
           method: "POST",
           signal: ctrl.signal,
           credentials: "include",
-          headers,
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input", stream: true }),
         });
         clearTimeout(timer);
@@ -177,7 +173,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       setStreamingCards([]);
     }
     setLoading(false);
-  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs, authToken]);
+  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs]);
 
   return {
     input, setInput,

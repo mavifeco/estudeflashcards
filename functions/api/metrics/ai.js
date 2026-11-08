@@ -4,20 +4,19 @@
 // - Usa: ../../_lib/ai-metrics.js (getAiOperationsSummary).
 import { createRequestTrace, trackedJson } from "../observability.js";
 import { getAiOperationsSummary } from "../../_lib/ai-metrics.js";
+import { verifyAdminSecret } from "../../_lib/security.js";
 
-function isAdminAuthorized(context) {
-  const headerSecret = context.request.headers.get("x-admin-secret");
-  const envSecret = context.env.AI_METRICS_ADMIN_SECRET || context.env.FEATURE_FLAGS_ADMIN_SECRET || "";
-  if (!envSecret) return { ok: false, reason: "missing-secret" };
-  if (headerSecret !== envSecret) return { ok: false, reason: "invalid-secret" };
-  return { ok: true, reason: null };
+async function isAdminAuthorized(context) {
+  return verifyAdminSecret(context, {
+    envKeys: ["AI_METRICS_ADMIN_SECRET", "FEATURE_FLAGS_ADMIN_SECRET"],
+  });
 }
 
 export async function onRequestGet(context) {
   const trace = createRequestTrace(context);
 
   try {
-    const auth = isAdminAuthorized(context);
+    const auth = await isAdminAuthorized(context);
     if (!auth.ok) {
       if (auth.reason === "missing-secret") {
         return trackedJson(context, trace, { error: "Admin secret não configurado" }, 503);

@@ -94,7 +94,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       const data = await apiClient.activateKey(clean);
       localStorage.setItem("keyType", data.type);
       if (data.expiresAt) localStorage.setItem("genExpiresAt", data.expiresAt);
-      localStorage.setItem("activatedKey", clean);
+      localStorage.removeItem("activatedKey"); // limpeza legada: a chave fica só em memória
       setKeyStatus({ type: "ok", msg: "✓ Chave ativada com sucesso!" });
       setKeyInput("");
       if (onActivated) onActivated(data.type, data.limit, data.expiresAt, clean);

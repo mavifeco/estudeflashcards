@@ -1,9 +1,7 @@
 import { create } from 'zustand';
 
 export const useAppStore = create((set) => ({
-  // Auth
-  authToken: null, // Mantido apenas em memória na sessão; proteção principal via cookie HttpOnly (Item 1.3)
-  setAuthToken: (val) => set({ authToken: val }),
+  // Auth — a sessão vive apenas no cookie HttpOnly; nenhum token fica no JS/localStorage.
   user: (() => {
     try {
       const u = localStorage.getItem('user_profile');
@@ -35,7 +33,7 @@ export const useAppStore = create((set) => ({
   setGenLimit: (val) => set({ genLimit: val }),
   genExpiresAt: localStorage.getItem('genExpiresAt') || null,
   setGenExpiresAt: (val) => set({ genExpiresAt: val }),
-  activatedKey: localStorage.getItem('activatedKey') || null,
+  activatedKey: null, // Apenas em memória; nunca persistir a chave completa no navegador.
   setActivatedKey: (val) => set({ activatedKey: val }),
   showActivation: false,
   setShowActivation: (val) => set({ showActivation: val }),

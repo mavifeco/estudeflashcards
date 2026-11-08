@@ -6,6 +6,10 @@
 
 const encoder = new TextEncoder();
 
+// Janela máxima aceita para tokens antigos e tolerância de relógio.
+const MAX_TOKEN_AGE_SECONDS = 7 * 86400;
+const CLOCK_SKEW_SECONDS = 300;
+
 // Base64URL encode (no padding)
 function b64url(buf) {
   const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
@@ -60,12 +64,51 @@ export async function verifyJWT(token, secret) {
 
     const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
 
-    // Check expiration
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    const now = Math.floor(Date.now() / 1000);
+
+    // `exp` é obrigatório: tokens sem expiração são rejeitados.
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
+    if (payload.exp <= now) return null;
+
+    // `iat` também é obrigatório e não pode estar no futuro nem ser antigo demais.
+    if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat)) return null;
+    if (payload.iat > now + CLOCK_SKEW_SECONDS) return null;
+    if (payload.iat < now - MAX_TOKEN_AGE_SECONDS) return null;
 
     return payload;
   } catch {
     return null;
+  }
+}
+
+// Extrai o token da requisição (cookie HttpOnly primeiro, Authorization como fallback).
+export function getTokenFromRequest(request) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  const match = cookieHeader.match(/(?:^|;\s*)auth_token=([^;]+)/);
+  if (match) return match[1];
+
+  const authHeader = request.headers.get("Authorization");
+  if (authHeader) {
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (token) return token;
+  }
+
+  return null;
+}
+
+async function isTokenRevoked(context, payload) {
+  if (!payload?.jti || !context.env?.DB) return false;
+
+  try {
+    const row = await context.env.DB.prepare(
+      "SELECT jti FROM revoked_tokens WHERE jti = ? LIMIT 1"
+    ).bind(payload.jti).first();
+    return !!row;
+  } catch (err) {
+    // A tabela pode não existir antes da migration 0002. Não bloqueia toda a
+    // autenticação por isso; o erro fica visível nos logs do Worker.
+    console.error("[jwt] Falha ao consultar revoked_tokens:", err);
+    return false;
   }
 }
 
@@ -77,23 +120,37 @@ export async function getUserIdFromRequest(context) {
     return null;
   }
 
-  // 1. Try httpOnly cookie
-  const cookieHeader = context.request.headers.get("Cookie") || "";
-  const match = cookieHeader.match(/(?:^|;\s*)auth_token=([^;]+)/);
-  if (match) {
-    const payload = await verifyJWT(match[1], secret);
-    if (payload?.sub) return payload.sub;
-  }
+  const token = getTokenFromRequest(context.request);
+  if (!token) return null;
 
-  // 2. Fallback to Authorization header (migration period)
-  const authHeader = context.request.headers.get("Authorization");
-  if (authHeader) {
-    const token = authHeader.replace("Bearer ", "");
-    const payload = await verifyJWT(token, secret);
-    if (payload?.sub) return payload.sub;
-  }
+  const payload = await verifyJWT(token, secret);
+  if (!payload?.sub) return null;
 
-  return null;
+  if (await isTokenRevoked(context, payload)) return null;
+
+  return payload.sub;
+}
+
+/**
+ * Revoga um token (logout) gravando seu `jti` em `revoked_tokens`.
+ * Retorna true quando a revogação foi persistida.
+ */
+export async function revokeJWT(context, token) {
+  const secret = context.env.JWT_SECRET;
+  if (!token || !secret || !context.env?.DB) return false;
+
+  const payload = await verifyJWT(token, secret);
+  if (!payload?.jti || typeof payload.exp !== "number") return false;
+
+  await context.env.DB.prepare(
+    `INSERT INTO revoked_tokens (jti, user_id, expires_at, revoked_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(jti) DO NOTHING`
+  )
+    .bind(payload.jti, payload.sub || null, payload.exp, new Date().toISOString())
+    .run();
+
+  return true;
 }
 
 // Build Set-Cookie header value

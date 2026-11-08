@@ -1,5 +1,6 @@
 // src/hooks/usePersist.js
 // Persiste o estado no localStorage e envia sincronização assíncrona para a API.
+// A autenticação usa somente o cookie HttpOnly — nenhum token é lido ou enviado pelo JS.
 
 import { useCallback, useEffect, useRef } from "react";
 import { SK, store } from "../utils/appCore";
@@ -11,17 +12,19 @@ const RETRY_DELAY_BASE = 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const getRetryDelay = (attempt) => RETRY_DELAY_BASE * Math.pow(2, attempt - 1);
 
-async function syncWithRetry(data, authToken, retryCount = 0) {
-  const headers = {
-    "Content-Type": "application/json",
-  };
-  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+function canSync() {
+  const { user, checkingAuth } = useAppStore.getState();
+  return !!user && !checkingAuth;
+}
 
+async function syncWithRetry(data, retryCount = 0) {
   try {
     const response = await fetch("/api/sync", {
       method: "POST",
       credentials: "include",
-      headers,
+      headers: {
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(data),
     });
 
@@ -32,7 +35,7 @@ async function syncWithRetry(data, authToken, retryCount = 0) {
 
       if (retryCount < MAX_RETRIES && response.status >= 500) {
         await sleep(getRetryDelay(retryCount + 1));
-        return syncWithRetry(data, authToken, retryCount + 1);
+        return syncWithRetry(data, retryCount + 1);
       }
       throw error;
     }
@@ -41,13 +44,13 @@ async function syncWithRetry(data, authToken, retryCount = 0) {
   } catch (err) {
     if (retryCount < MAX_RETRIES && err.status !== 401 && err.status !== 403) {
       await sleep(getRetryDelay(retryCount + 1));
-      return syncWithRetry(data, authToken, retryCount + 1);
+      return syncWithRetry(data, retryCount + 1);
     }
     throw err;
   }
 }
 
-export default function usePersist(initialData, authToken) {
+export default function usePersist(initialData) {
   const persistTimerRef = useRef(null);
   const dataRef = useRef(initialData);
 
@@ -57,7 +60,7 @@ export default function usePersist(initialData, authToken) {
   }, []);
 
   const triggerManualSync = useCallback(async () => {
-    if (!authToken) return;
+    if (!canSync()) return;
     const { setSyncStatus, setLastSyncAt } = useAppStore.getState();
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setSyncStatus("offline");
@@ -65,14 +68,14 @@ export default function usePersist(initialData, authToken) {
     }
     setSyncStatus("syncing");
     try {
-      await syncWithRetry(dataRef.current, authToken);
+      await syncWithRetry(dataRef.current);
       setSyncStatus("synced");
       setLastSyncAt(new Date().toISOString());
     } catch (err) {
       console.error("[usePersist] Erro ao sincronizar manualmente:", err);
       setSyncStatus("error");
     }
-  }, [authToken]);
+  }, []);
 
   // Listener para status online/offline do navegador
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function usePersist(initialData, authToken) {
       const { setSyncStatus, setLastSyncAt } = useAppStore.getState();
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setSyncStatus("offline");
-      } else if (authToken) {
+      } else if (canSync()) {
         setSyncStatus("syncing");
       }
 
@@ -107,8 +110,8 @@ export default function usePersist(initialData, authToken) {
           const newData = dataRef.current;
           await store.set(SK, JSON.stringify(newData));
 
-          if (authToken) {
-            syncWithRetry(newData, authToken)
+          if (canSync()) {
+            syncWithRetry(newData)
               .then(() => {
                 setSyncStatus("synced");
                 setLastSyncAt(new Date().toISOString());
@@ -129,7 +132,7 @@ export default function usePersist(initialData, authToken) {
         }
       }, 800);
     },
-    [authToken]
+    []
   );
 
   return { persist, dataRef, triggerManualSync };

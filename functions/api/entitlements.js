@@ -10,13 +10,7 @@ import {
   resolveUserEntitlements,
   setEntitlementOverride,
 } from "../_lib/entitlements.js";
-
-function adminAllowed(context, request) {
-  const secret = context.env.ENTITLEMENTS_ADMIN_SECRET;
-  if (!secret) return false;
-  const provided = request.headers.get("x-admin-secret");
-  return provided === secret;
-}
+import { requireDevAdmin } from "../_lib/security.js";
 
 function validEntitlementKey(key) {
   return /^[a-z0-9_]{3,80}$/i.test(key || "");
@@ -55,8 +49,14 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "Não autorizado" }, 401);
     }
 
-    if (!adminAllowed(context, context.request)) {
-      return trackedJson(context, trace, { error: "Acesso negado." }, 403);
+    // Escrita administrativa exige usuário com chave `dev` + segredo válido.
+    const admin = await requireDevAdmin(context, {
+      envKeys: ["ENTITLEMENTS_ADMIN_SECRET"],
+      userId: actor,
+    });
+
+    if (!admin.ok) {
+      return trackedJson(context, trace, { error: admin.error }, admin.status);
     }
 
     const body = await context.request.json();

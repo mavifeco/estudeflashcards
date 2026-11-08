@@ -33,7 +33,6 @@ export function setupMockAuth() {
             resolve(
               new Response(
                 JSON.stringify({
-                  token: `mock-jwt-${Date.now()}`,
                   user: DEV_USER,
                 }),
                 { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -45,7 +44,6 @@ export function setupMockAuth() {
           resolve(
             new Response(
               JSON.stringify({
-                token: `mock-jwt-${Date.now()}`,
                 user: {
                   id: `user-${Date.now()}`,
                   email: 'test@example.com',

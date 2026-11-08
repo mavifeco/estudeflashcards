@@ -4,6 +4,7 @@
 // - Persiste overrides em `user_feature_flags` via D1/SQLite.
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
+import { requireDevAdmin } from "../_lib/security.js";
 
 const KEY_TYPE_FLAGS = {
   free: {
@@ -132,14 +133,15 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "Não autorizado" }, 401);
     }
 
-    const adminSecret = context.env.FEATURE_FLAGS_ADMIN_SECRET;
-    if (!adminSecret) {
-      return trackedJson(context, trace, { error: "FEATURE_FLAGS_ADMIN_SECRET não configurado." }, 503);
-    }
+    // Escrita administrativa exige simultaneamente usuário com chave `dev`
+    // e segredo administrativo válido (comparação em tempo constante).
+    const admin = await requireDevAdmin(context, {
+      envKeys: ["FEATURE_FLAGS_ADMIN_SECRET"],
+      userId: actorUserId,
+    });
 
-    const providedSecret = context.request.headers.get("x-admin-secret");
-    if (providedSecret !== adminSecret) {
-      return trackedJson(context, trace, { error: "Acesso negado." }, 403);
+    if (!admin.ok) {
+      return trackedJson(context, trace, { error: admin.error }, admin.status);
     }
 
     const body = await context.request.json();
