@@ -67,7 +67,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             display: "flex",
             alignItems: "center",
             gap: "8px",
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontSize: "0.68rem",
             letterSpacing: "0.12em",
             color: C.gold,
@@ -97,7 +97,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
               border: `1px solid ${C.gold}30`,
               fontSize: "0.65rem",
               color: C.gold,
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
               fontWeight: 600,
               maxWidth: "100%",
               whiteSpace: "nowrap",
@@ -142,7 +142,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
           <div style={{
             fontSize: "0.65rem",
             color: C.textDim,
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontWeight: 500,
           }}>
             Fila: <strong style={{ color: C.text, fontWeight: 600 }}>{studyPool.length}</strong> cards disponíveis
@@ -199,7 +199,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                     letterSpacing: "0.08em",
                     textTransform: "uppercase",
                     color: active ? C.gold : C.textDim,
-                    fontFamily: "'Inter', sans-serif",
+                    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                     fontWeight: 700,
                   }}>
                     {m.label}
@@ -213,7 +213,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                       textTransform: "uppercase",
                       padding: "2px 7px",
                       borderRadius: "999px",
-                      fontFamily: "'Inter', sans-serif",
+                      fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       fontWeight: 600,
                       background: m.badgeBg,
                       color: m.badgeColor,
@@ -248,7 +248,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                     textTransform: "uppercase",
                     padding: "1px 5px",
                     borderRadius: "999px",
-                    fontFamily: "'Inter', sans-serif",
+                    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                     fontWeight: 600,
                     background: m.badgeBg,
                     color: m.badgeColor,
@@ -285,7 +285,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: C.textDim,
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
               fontWeight: 600,
             }}>
               Cards na Sessão:
@@ -314,7 +314,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                     aria-checked={active}
                     className={`btn-press ${active ? "active" : ""}`}
                     style={{
-                      fontFamily: "'Inter', sans-serif",
+                      fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       fontSize: "0.72rem",
                       fontWeight: active ? 700 : 500,
                       color: active ? "#ffffff" : C.textDim,
@@ -353,7 +353,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
               borderRadius: "12px",
               padding: isMobile ? "12px 20px" : "11px 24px",
               minHeight: "44px",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
               fontSize: "0.78rem",
               fontWeight: 600,
               letterSpacing: "0.08em",
@@ -381,7 +381,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             border: `1px solid ${C.green}30`,
             borderRadius: "12px",
             textAlign: "center",
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontSize: "0.80rem",
             color: C.green,
             display: "flex",
@@ -401,7 +401,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             border: `1px solid ${C.border}`,
             borderRadius: "12px",
             textAlign: "center",
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontSize: "0.80rem",
             color: C.textDim,
           }}>

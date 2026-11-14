@@ -76,7 +76,7 @@ export default function Header({
               padding: "0.1rem 0.45rem",
               borderRadius: "999px",
               fontSize: isMobile ? "0.44rem" : "0.52rem",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
               fontWeight: 700,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -91,7 +91,7 @@ export default function Header({
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
         {dailyGoal > 0 && typeof todayReviewed === "number" && (
           <div
             title={`Meta diária: ${todayReviewed} de ${dailyGoal} cards revisados hoje`}
@@ -102,7 +102,8 @@ export default function Header({
               padding: isMobile ? "0.22rem 0.45rem" : "0.3rem 0.65rem",
               borderRadius: "999px",
               fontSize: isMobile ? "0.62rem" : "0.72rem",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+              fontVariantNumeric: "tabular-nums",
               fontWeight: 600,
               background: todayReviewed >= dailyGoal ? `${C.green || "#10b981"}20` : `${C.gold}18`,
               color: todayReviewed >= dailyGoal ? (C.green || "#10b981") : C.goldMid,

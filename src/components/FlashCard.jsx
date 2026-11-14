@@ -85,7 +85,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
     color: C.text,
     padding: "0.38rem 0.55rem",
     fontSize: "0.78rem",
-    fontFamily: "'Inter', sans-serif",
+    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
     outline: "none",
     borderRadius: "8px",
     boxSizing: "border-box",
@@ -159,7 +159,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
             letterSpacing: "0.08em",
             textTransform: "uppercase",
             color: C.textFaint,
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontWeight: 500,
             marginBottom: "0.3rem"
           }}>Disciplina</div>
@@ -183,7 +183,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
             letterSpacing: "0.08em",
             textTransform: "uppercase",
             color: C.textFaint,
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontWeight: 500,
             marginTop: "0.5rem",
             marginBottom: "0.3rem"
@@ -210,7 +210,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
               color: "#fff",
               padding: "0.38rem",
               fontSize: "0.74rem",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
               cursor: "pointer",
               borderRadius: "999px",
               fontWeight: 600,
@@ -433,7 +433,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                     borderRadius: "10px",
                     fontSize: `${citationFontRem * 0.88}rem`,
                     color: C.textDim,
-                    fontFamily: "'Inter', sans-serif",
+                    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                     lineHeight: 1.4,
                     textAlign: "left",
                     width: "100%",
@@ -513,7 +513,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                   style={{
                     ...btnSt,
                     fontSize: "0.68rem",
-                    fontFamily: "'Inter', sans-serif",
+                    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                     fontWeight: 600,
                     opacity: fsIdx === 0 ? 0.4 : 1
                   }}
@@ -535,7 +535,7 @@ export const FlashCard = memo(({ card, onArchive, onChangeMateria, onEdit, onFla
                   style={{
                     ...btnSt,
                     fontSize: "0.68rem",
-                    fontFamily: "'Inter', sans-serif",
+                    fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                     fontWeight: 600,
                     opacity: fsIdx === FONT_SIZES.length - 1 ? 0.4 : 1
                   }}

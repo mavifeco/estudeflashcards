@@ -216,17 +216,17 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
       <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.93)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "1rem" }}>
         <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "24px", padding: "2.5rem 2rem", maxWidth: "400px", width: "100%", textAlign: "center", boxShadow: "0 26px 54px rgba(0,0,0,0.32)" }}>
           <div style={{ fontSize: "1.6rem", marginBottom: "0.5rem" }}>✦</div>
-          <h2 style={{ margin: "0 0 0.3rem", color: C.text, fontWeight: 600, fontSize: "1.15rem", fontFamily: "'Inter', sans-serif" }}>Sessão Concluída!</h2>
-          <p style={{ color: C.textFaint, fontFamily: "'Inter', sans-serif", fontSize: "0.76rem", marginBottom: "1.3rem" }}>{queue.length} card{queue.length !== 1 ? "s" : ""} revisado{queue.length !== 1 ? "s" : ""}</p>
+          <h2 style={{ margin: "0 0 0.3rem", color: C.text, fontWeight: 600, fontSize: "1.15rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)" }}>Sessão Concluída!</h2>
+          <p style={{ color: C.textFaint, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontSize: "0.76rem", marginBottom: "1.3rem" }}>{queue.length} card{queue.length !== 1 ? "s" : ""} revisado{queue.length !== 1 ? "s" : ""}</p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", marginBottom: "1.4rem" }}>
             {RATINGS.map((r) => (
               <div key={r.key} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", padding: "0.7rem 0.5rem", borderLeft: `3px solid ${r.color}` }}>
-                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: C.text, fontFamily: "'Inter', sans-serif", lineHeight: 1 }}>{cnts[r.key]}</div>
-                <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: 500, marginTop: "0.18rem" }}>{r.label}</div>
+                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: C.text, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", lineHeight: 1 }}>{cnts[r.key]}</div>
+                <div style={{ fontSize: "0.62rem", color: C.textFaint, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 500, marginTop: "0.18rem" }}>{r.label}</div>
               </div>
             ))}
           </div>
-          <button onClick={onClose} style={{ background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, color: "#fff", border: "none", padding: "0.7rem 2.5rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "999px", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", transition: "all 0.15s" }}>Fechar</button>
+          <button onClick={onClose} style={{ background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, color: "#fff", border: "none", padding: "0.7rem 2.5rem", fontSize: "0.78rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", cursor: "pointer", borderRadius: "999px", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", transition: "all 0.15s" }}>Fechar</button>
         </div>
       </div>
     );
@@ -355,7 +355,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
           </button>
         </div>
 
-        <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.82rem", fontWeight: 600, color: C.textDim, order: isMobile ? 0 : undefined }}>{idx + 1}<span style={{ color: C.textFaint, fontWeight: 400 }}> / {queue.length}</span></span>
+        <span style={{ fontFamily: "var(--font-ui)", fontVariantNumeric: "tabular-nums", fontSize: "0.82rem", fontWeight: 600, color: C.textDim, order: isMobile ? 0 : undefined }}>{idx + 1}<span style={{ color: C.textFaint, fontWeight: 400 }}> / {queue.length}</span></span>
 
         <span style={{ fontFamily: "var(--font-ui)", fontSize: "0.68rem", color: C.goldLight, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: isMobile ? "90%" : "45%", textAlign: "center", order: isMobile ? 1 : undefined }}>
           {card.submateria ? `${card.materia} · ${card.submateria}` : card.materia}
@@ -425,11 +425,11 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                     overflow: "hidden",
                   }}>
                   <div style={{ height: HDR, flexShrink: 0, background: C.surface, borderBottom: `1px solid ${C.divider}`, borderRadius: "22px 22px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 1.1rem" }}>
-                    <span style={{ fontSize: "0.68rem", fontFamily: "'Inter', sans-serif", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 700 }}>
+                    <span style={{ fontSize: "0.68rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase", color: C.goldMid, fontWeight: 700 }}>
                       {isFront ? "FRENTE" : "VERSO"}
                     </span>
                     {timedMode > 0 && !flipped && (
-                      <span style={{ fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: 700, color: timeLeft <= 5 ? "#ef4444" : C.goldMid }}>
+                      <span style={{ fontSize: "0.72rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 700, color: timeLeft <= 5 ? "#ef4444" : C.goldMid }}>
                         ⏱️ {timeLeft}s
                       </span>
                     )}
@@ -441,7 +441,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                   >
                     <div
                       ref={isFront ? frontFocusTextRef : backFocusTextRef}
-                      style={{ fontSize: `${FOCUS_FONT_STEPS[focusFsIdx]}rem`, color: isFront ? C.text : C.textMid, lineHeight: 1.75, fontFamily: "'Lora', Georgia, serif", textAlign: "center", wordBreak: "break-word", width: "100%" }}
+                      style={{ fontSize: `${FOCUS_FONT_STEPS[focusFsIdx]}rem`, color: isFront ? C.text : C.textMid, lineHeight: 1.75, fontFamily: "'Lora', Georgia, serif", textAlign: "center", wordBreak: "break-word", width: "100%", maxWidth: "65ch", margin: "0 auto" }}
                       dangerouslySetInnerHTML={{ __html: isFront ? frontHtml : backHtml }}
                     />
                     {/* Bandeira + lupa no verso — canto inferior direito, igual aos cards avulsos */}
@@ -477,7 +477,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                     )}
                   </button>
                   {!isFront && focusCitation && card.citation && (
-                    <div style={{ margin: "0 0.8rem 0.5rem", padding: "0.4rem 0.85rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", fontSize: "0.72rem", color: C.textDim, fontFamily: "'Inter', sans-serif", lineHeight: 1.45, boxShadow: C.shadowSm }}>
+                    <div style={{ margin: "0 0.8rem 0.5rem", padding: "0.4rem 0.85rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", fontSize: "0.72rem", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", lineHeight: 1.45, boxShadow: C.shadowSm }}>
                       {card.citation}
                     </div>
                   )}
@@ -516,7 +516,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
         {/* Botões de Avaliação (StageShow Tactile Cards) */}
         {hasFlipped && (
           <div style={{ maxWidth: "520px", width: "100%", opacity: animating ? 0 : 1, transition: "opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1)" }}>
-            <div style={{ fontSize: "0.65rem", fontFamily: "'Inter', sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, marginBottom: "0.65rem", textAlign: "center" }}>
+            <div style={{ fontSize: "0.65rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: C.textFaint, marginBottom: "0.65rem", textAlign: "center" }}>
               Como foi? {isMobile && <span style={{ opacity: 0.7 }}>(ou arraste: ⬅ Errei | Fácil ➡)</span>}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "0.45rem" }}>
@@ -536,7 +536,7 @@ const FocusMode = memo(({ queue, onClose, onRate, onUndoRating, onSessionEnd, on
                       padding: isMobile ? "0.6rem 0.25rem" : "0.75rem 0.35rem",
                       borderRadius: "14px",
                       cursor: "pointer",
-                      fontFamily: "'Inter', sans-serif",
+                      fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       textAlign: "center",
                       minWidth: 0,
                     }}

@@ -71,7 +71,8 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
               </div>
               <span style={{
                 fontSize: "0.68rem",
-                fontFamily: "'Inter', sans-serif",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+                fontVariantNumeric: "tabular-nums",
                 fontWeight: act ? 700 : 500,
                 letterSpacing: "0.02em",
                 whiteSpace: "nowrap",
@@ -115,7 +116,8 @@ export default function NavTabs({ activeTab, setActiveTab, cardsLength, isMobile
               fontSize: "0.72rem",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+              fontVariantNumeric: "tabular-nums",
               cursor: "pointer",
               color: act ? C.gold : C.textDim,
               borderBottom: act ? `2.5px solid ${C.goldMid}` : "2.5px solid transparent",

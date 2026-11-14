@@ -150,7 +150,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                       fontSize: "0.82rem",
                       fontWeight: 600,
                       color: C.text,
-                      fontFamily: "'Inter', sans-serif",
+                      fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       marginBottom: "0.4rem",
                       display: "block",
                       letterSpacing: "normal",
@@ -192,7 +192,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         bottom: "7px",
                         right: "10px",
                         fontSize: "0.64rem",
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                         color: C.textDim,
                         pointerEvents: "none",
                         userSelect: "none",
@@ -221,7 +221,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                           fontSize: "0.82rem",
                           fontWeight: 600,
                           color: C.text,
-                          fontFamily: "'Inter', sans-serif",
+                          fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                           marginBottom: "0.35rem",
                           display: "block",
                           letterSpacing: "normal",
@@ -254,7 +254,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                           fontSize: "0.82rem",
                           fontWeight: 600,
                           color: C.text,
-                          fontFamily: "'Inter', sans-serif",
+                          fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                           marginBottom: "0.35rem",
                           display: "block",
                           letterSpacing: "normal",
@@ -307,7 +307,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                                 color: canGenerate ? "#ffffff" : "rgba(255, 255, 255, 0.75)",
                                 border: "none",
                                 cursor: canGenerate ? "pointer" : "not-allowed",
-                                fontFamily: "'Inter', sans-serif",
+                                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                                 fontWeight: 600,
                                 borderRadius: "12px",
                                 display: "flex",
@@ -346,7 +346,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                               <div style={{
                                 fontSize: "0.68rem",
                                 color: C.textDim,
-                                fontFamily: "'Inter', sans-serif",
+                                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                                 textAlign: "center",
                                 marginTop: "6px",
                                 lineHeight: 1.3,
@@ -356,7 +356,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                             )}
 
                             {generateEstimate && (
-                              <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "'Inter', sans-serif", textAlign: "center", marginTop: "4px" }}>
+                              <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", textAlign: "center", marginTop: "4px" }}>
                                 tempo estimado: {generateEstimate}
                               </div>
                             )}
@@ -372,7 +372,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                                 border: `1px solid ${C.border}`,
                                 padding: "0 0.9rem",
                                 fontSize: "0.78rem",
-                                fontFamily: "'Inter', sans-serif",
+                                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                                 fontWeight: 500,
                                 cursor: "pointer",
                                 borderRadius: "12px",
@@ -394,12 +394,12 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                               const lim = genLimit ?? planLimits?.[keyType] ?? (keyType === "paid" ? 30 : keyType === "test" ? 50 : 3);
                               const remaining = Math.max(0, lim - (genUsedToday ?? 0));
                               if (remaining === 0) return (
-                                <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "'Inter', sans-serif", textAlign: "center", lineHeight: 1.5, marginTop: "6px" }}>
+                                <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", textAlign: "center", lineHeight: 1.5, marginTop: "6px" }}>
                                   Limite atingido · <span style={{ color: C.goldMid }}>crie manualmente à vontade</span>
                                 </div>
                               );
                               return (
-                                <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "'Inter', sans-serif", textAlign: "center", marginTop: "6px" }}>
+                                <div style={{ fontSize: "0.64rem", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", textAlign: "center", marginTop: "6px" }}>
                                   {remaining} {remaining === 1 ? "geração disponível" : "gerações disponíveis"} hoje
                                 </div>
                               );
@@ -435,7 +435,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                       animation: "spin 0.8s linear infinite",
                       flexShrink: 0,
                     }} />
-                    <span style={{ fontSize: "0.85rem", color: C.text, fontFamily: "'Inter', sans-serif", lineHeight: 1.5 }}>
+                    <span style={{ fontSize: "0.85rem", color: C.text, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", lineHeight: 1.5 }}>
                       {streamingCards && streamingCards.length > 0
                         ? `Sintetizando cards em tempo real (${streamingCards.length} gerados)...`
                         : "Seus flashcards estão sendo sintetizados pela IA, por favor aguarde..."}
@@ -461,7 +461,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                               animation: "fadeIn 0.3s ease",
                             }}
                           >
-                            <div style={{ fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.08em", color: C.goldMid, fontWeight: 700, fontFamily: "'Inter', sans-serif" }}>
+                            <div style={{ fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.08em", color: C.goldMid, fontWeight: 700, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)" }}>
                               Novo Card #{i + 1}
                             </div>
                             <div
@@ -514,11 +514,11 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                 }}>
                   <Icons.CheckCircle color={C.green} size={22} />
                   <div>
-                    <div style={{ fontSize: "0.88rem", color: C.green, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>
+                    <div style={{ fontSize: "0.88rem", color: C.green, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 600 }}>
                       {status.count} card{status.count > 1 ? "s" : ""} adicionado{status.count > 1 ? "s" : ""} à sua coleção
                     </div>
                     {(status.mat || status.sub) && (
-                      <div style={{ fontSize: "0.72rem", color: C.textDim, fontFamily: "'Inter', sans-serif", marginTop: "0.2rem" }}>
+                      <div style={{ fontSize: "0.72rem", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", marginTop: "0.2rem" }}>
                         {status.mat}{status.sub ? ` · ${status.sub}` : ""}
                       </div>
                     )}
@@ -534,7 +534,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                   border: `1px solid ${C.red}`,
                   borderRadius: "14px",
                   fontSize: "0.82rem",
-                  fontFamily: "'Inter', sans-serif",
+                  fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                   color: C.red,
                   display: "flex",
                   alignItems: "center",
@@ -559,7 +559,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
             <div style={{ marginTop: isMobile ? "1.5rem" : "0" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", gap: "0.6rem", flexWrap: "wrap" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>
+                  <span style={{ fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 600 }}>
                     {filteredCards.length} {filteredCards.length === 1 ? "flashcard" : "flashcards"}
                   </span>
                   {cards.length > 0 && (
@@ -577,7 +577,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         padding: "0.2rem 0.55rem",
                         borderRadius: "8px",
                         fontSize: "0.68rem",
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                         fontWeight: 600,
                         cursor: "pointer",
                         display: "inline-flex",
@@ -607,7 +607,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         padding: "0.2rem 0.55rem",
                         borderRadius: "8px",
                         fontSize: "0.68rem",
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                         cursor: "pointer",
                       }}
                     >
@@ -622,10 +622,10 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
 
               {filterMateria !== "Todas" && (derivedSubcatMap[filterMateria] || []).length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "1rem", paddingBottom: "0.75rem", borderBottom: `1px solid ${C.divider}` }}>
-                  <span style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", alignSelf: "center", marginRight: "0.2rem", fontWeight: 600 }}>Sub:</span>
+                  <span style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", alignSelf: "center", marginRight: "0.2rem", fontWeight: 600 }}>Sub:</span>
                   {["Todas", ...(derivedSubcatMap[filterMateria] || [])].map((s) => (
                     <button key={s} onClick={() => setFilterSub(s)} aria-pressed={filterSub === s}
-                      style={{ background: filterSub === s ? C.goldMid : C.surface, border: `1px solid ${filterSub === s ? C.goldMid : C.border}`, color: filterSub === s ? "#fff" : C.textDim, padding: "0.28rem 0.65rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: filterSub === s ? 600 : 400, cursor: "pointer", borderRadius: "20px" }}>
+                      style={{ background: filterSub === s ? C.goldMid : C.surface, border: `1px solid ${filterSub === s ? C.goldMid : C.border}`, color: filterSub === s ? "#fff" : C.textDim, padding: "0.28rem 0.65rem", fontSize: "0.72rem", fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: filterSub === s ? 600 : 400, cursor: "pointer", borderRadius: "20px" }}>
                       {s}
                     </button>
                   ))}
@@ -634,7 +634,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
 
               {allTags.length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginBottom: "0.85rem", alignItems: "center" }}>
-                  <span style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "'Inter', sans-serif", fontWeight: 600, marginRight: "0.2rem" }}>Tags:</span>
+                  <span style={{ fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", color: C.textDim, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)", fontWeight: 600, marginRight: "0.2rem" }}>Tags:</span>
                   {["Todas", ...allTags].map((t) => (
                     <button
                       key={t}
@@ -646,7 +646,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         color: filterTag === t ? C.gold : C.textDim,
                         padding: "0.2rem 0.55rem",
                         fontSize: "0.68rem",
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                         fontWeight: filterTag === t ? 600 : 400,
                         cursor: "pointer",
                         borderRadius: "14px",
@@ -703,7 +703,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         color: C.textDim,
                         maxWidth: "420px",
                         lineHeight: 1.6,
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       }}>
                         Cole um artigo de lei, questão comentada ou resumo doutrinário na área acima para começar a estudar com repetição espaçada.
                       </p>
@@ -728,7 +728,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                             padding: "0.65rem 1.25rem",
                             fontSize: "0.82rem",
                             fontWeight: 600,
-                            fontFamily: "'Inter', sans-serif",
+                            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                             cursor: "pointer",
                             boxShadow: "0 2px 8px rgba(184, 134, 11, 0.25)",
                             transition: "transform 0.18s, background 0.18s",
@@ -760,7 +760,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                             padding: "0.65rem 1.1rem",
                             fontSize: "0.82rem",
                             fontWeight: 500,
-                            fontFamily: "'Inter', sans-serif",
+                            fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                             cursor: "pointer",
                             transition: "border-color 0.18s, color 0.18s",
                           }}
@@ -797,7 +797,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                         margin: "0 0 1.25rem",
                         fontSize: "0.82rem",
                         color: C.textDim,
-                        fontFamily: "'Inter', sans-serif",
+                        fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                       }}>
                         Nenhum flashcard corresponde aos filtros selecionados.
                       </p>
@@ -816,7 +816,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                           padding: "0.5rem 1rem",
                           fontSize: "0.78rem",
                           fontWeight: 600,
-                          fontFamily: "'Inter', sans-serif",
+                          fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                           cursor: "pointer",
                         }}
                       >
@@ -854,7 +854,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                           color: C.text,
                           padding: "0.6rem 1.6rem",
                           fontSize: "0.78rem",
-                          fontFamily: "'Inter', sans-serif",
+                          fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                           fontWeight: 500,
                           cursor: "pointer",
                           borderRadius: "12px",
@@ -898,7 +898,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                 fontSize: "0.78rem",
                 fontWeight: 700,
                 color: C.goldMid,
-                fontFamily: "'Inter', sans-serif",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                 marginRight: "0.2rem",
               }}
             >
@@ -919,7 +919,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                 borderRadius: "10px",
                 padding: "0.45rem 0.75rem",
                 fontSize: "0.74rem",
-                fontFamily: "'Inter', sans-serif",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
@@ -941,7 +941,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                 borderRadius: "10px",
                 padding: "0.45rem 0.75rem",
                 fontSize: "0.74rem",
-                fontFamily: "'Inter', sans-serif",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
@@ -963,7 +963,7 @@ const CardsTab = memo(({ archiveCard, archiveCards, deleteCards, changeMateriaBa
                 borderRadius: "10px",
                 padding: "0.45rem 0.75rem",
                 fontSize: "0.74rem",
-                fontFamily: "'Inter', sans-serif",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
