@@ -27,6 +27,7 @@ const StatsView = memo(({
   statsActivityByDay,
   canEditDailyGoal,
   onDailyGoalChange,
+  onResetStats,
   revisoes,
   onRevisoesChange,
 }) => {
@@ -36,7 +37,7 @@ const StatsView = memo(({
   const [revisaoSRSModal, setRevisaoSRSModal] = useState(null);
   const [srsQtd, setSrsQtd] = useState(10);
 
-  const { dueAll, todayReviewed, newCards, learning, mastered, mature, mStats, last7Detailed, retentionRate } = useStatsHook(cards, materias, subcatMap);
+  const { dueAll, todayReviewed, newCards, learning, mastered, mature, leeches = 0, mStats, last7Detailed, retentionRate } = useStatsHook(cards, materias, subcatMap);
   const goalPct = Math.min(100, Math.round((todayReviewed / dailyGoal) * 100));
   const secLbl = useMemo(() => ({ ...ST.secLblBase, color: C.textFaint }), [C]);
 
@@ -134,8 +135,13 @@ const StatsView = memo(({
 
         return (
           <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "14px", overflow: "hidden", boxShadow: C.shadowCard }}>
-            <div style={{ padding: "0.55rem 0.9rem", borderBottom: `1px solid ${C.divider}`, background: C.surface }}>
+            <div style={{ padding: "0.55rem 0.9rem", borderBottom: `1px solid ${C.divider}`, background: C.surface, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
               <label style={{ ...secLbl, marginBottom: 0 }}>Por disciplina</label>
+              {leeches > 0 && (
+                <span className="badge badge-flag" title="Cards com 6 ou mais erros acumulados que merecem revisão ou divisão">
+                  {leeches} sanguessuga{leeches > 1 ? "s" : ""}
+                </span>
+              )}
             </div>
             <div style={{ display: isMobile ? "flex" : "grid", flexDirection: isMobile ? "column" : undefined, gridTemplateColumns: isMobile ? undefined : "70% 30%", gap: "0" }}>
               <div style={{ overflowX: "auto" }}>
@@ -191,6 +197,9 @@ const StatsView = memo(({
                 </div>
               )}
             </div>
+            <div style={{ padding: "0.45rem 0.9rem", borderTop: `1px solid ${C.divider}`, fontSize: "0.62rem", color: C.textFaint, fontFamily: "var(--font-ui, 'Inter', sans-serif)" }}>
+              * Acerto: percentual de avaliações &quot;Média&quot; ou &quot;Fácil&quot; entre os cards já respondidos na disciplina.
+            </div>
           </div>
         );
       })()}
@@ -220,6 +229,31 @@ const StatsView = memo(({
           setNovaRevisao={setNovaRevisao}
         />
       </div>
+
+      {/* 5. Ação de Reset de Estatísticas */}
+      {typeof onResetStats === "function" && (
+        <div style={{ display: "flex", justifyContent: isMobile ? "stretch" : "flex-end", marginTop: "0.35rem" }}>
+          <button
+            type="button"
+            onClick={onResetStats}
+            className="btn-press"
+            style={{
+              background: "transparent",
+              border: `1px solid ${C.red}55`,
+              color: C.red,
+              borderRadius: "12px",
+              padding: "0.55rem 1.1rem",
+              minHeight: "44px",
+              fontSize: "0.76rem",
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Zerar estatísticas
+          </button>
+        </div>
+      )}
     </div>
   );
 });

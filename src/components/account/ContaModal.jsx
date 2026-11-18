@@ -26,11 +26,34 @@ const ST = {
   },
 };
 
-const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, genExpiresAt, activatedKey, onActivated, cards, archived, dataRef, onImport, onClose, onLogout, C }) => {
+const ContaModal = memo(({
+  user,
+  keyType,
+  genUsedToday,
+  genLimit,
+  planLimits,
+  genExpiresAt,
+  activatedKey,
+  onActivated,
+  cards,
+  archived,
+  dataRef,
+  onImport,
+  onClose,
+  onLogout,
+  persist,
+  onOpenAdmin,
+  onAccountDeleted,
+  C,
+}) => {
   const [syncStatus, setSyncStatus] = useState(null);
-  const [keyInput, setKeyInput]     = useState("");
-  const [keyStatus, setKeyStatus]   = useState(null); // { type: "ok"|"err"|"loading", msg }
+  const [keyInput, setKeyInput] = useState("");
+  const [keyStatus, setKeyStatus] = useState(null); // { type: "ok"|"err"|"loading", msg }
   const [selectedDeckMateria, setSelectedDeckMateria] = useState("");
+  const [showDeletePanel, setShowDeletePanel] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
   const fileRef = useRef(null);
   const isMountedRef = useRef(true);
 
@@ -53,10 +76,14 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
   }, []);
 
   const updateDailyGoal = (val) => {
-    const nextVal = Math.max(5, Math.min(200, val));
+    const parsed = Number.isFinite(Number(val)) ? Math.round(Number(val)) : 20;
+    const nextVal = Math.max(1, Math.min(300, parsed));
     setDailyGoal(nextVal);
     if (dataRef?.current) {
       dataRef.current.dailyGoal = nextVal;
+    }
+    if (typeof persist === "function") {
+      persist({ dailyGoal: nextVal }, { settingsChanged: true });
     }
   };
 
@@ -71,7 +98,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       if (perm === "granted") {
         new Notification("EstudeFlashcards", {
           body: "Lembretes de estudo ativados! Vamos manter o foco nos estudos!",
-          icon: "/pwa-192x192.png",
+          icon: "/icons/icon-192.png",
         });
       }
     } catch {
@@ -94,10 +121,11 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       const data = await apiClient.activateKey(clean);
       localStorage.setItem("keyType", data.type);
       if (data.expiresAt) localStorage.setItem("genExpiresAt", data.expiresAt);
+      else localStorage.removeItem("genExpiresAt");
       localStorage.removeItem("activatedKey"); // limpeza legada: a chave fica só em memória
       setKeyStatus({ type: "ok", msg: "✓ Chave ativada com sucesso!" });
       setKeyInput("");
-      if (onActivated) onActivated(data.type, data.limit, data.expiresAt, clean);
+      if (onActivated) onActivated(data.type, data.limit, data.expiresAt ?? null, clean);
     } catch (err) { setKeyStatus({ type: "err", msg: err.data?.error || "Erro de conexão. Tente novamente." }); }
   }
 
@@ -113,8 +141,56 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       localStorage.removeItem("genExpiresAt");
       localStorage.removeItem("activatedKey");
       setKeyStatus({ type: "ok", msg: "Chave removida." });
-      if (onActivated) onActivated("free", 3, null, null);
+      const freeLimit = planLimits?.free ?? 3;
+      if (onActivated) onActivated("free", freeLimit, null, null);
     } catch (err) { setKeyStatus({ type: "err", msg: err.data?.error || "Erro de conexão." }); }
+  }
+
+  async function handleDeleteAccount() {
+    if (deleteConfirmText.trim() !== "EXCLUIR") {
+      setDeleteError("Digite exatamente EXCLUIR para confirmar.");
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch("/api/account", {
+        method: "DELETE",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: "EXCLUIR" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erro HTTP ${res.status}`);
+      }
+
+      try {
+        localStorage.removeItem("user_profile");
+        localStorage.removeItem("keyType");
+        localStorage.removeItem("genExpiresAt");
+        localStorage.removeItem("activatedKey");
+        localStorage.removeItem("activation_skipped");
+        localStorage.removeItem("flashcards-v1");
+      } catch {
+        // ignore storage errors
+      }
+
+      if (typeof onAccountDeleted === "function") {
+        await onAccountDeleted();
+      } else if (typeof onLogout === "function") {
+        await onLogout();
+      }
+      onClose?.();
+    } catch (err) {
+      if (isMountedRef.current) {
+        setDeleteError(err?.message || "Não foi possível excluir a conta. Tente novamente.");
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setDeletingAccount(false);
+      }
+    }
   }
 
   async function handleForceSync() {
@@ -208,10 +284,13 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
   const rowBtn = useMemo(() => ({
     width: "100%", display: "flex", alignItems: "center", gap: "0.55rem",
     background: C.surface, border: `1px solid ${C.border}`, color: C.textDim,
-    padding: "0.6rem 0.9rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif",
+    padding: "0.6rem 0.9rem", fontSize: "0.76rem", fontFamily: "var(--font-ui, 'Inter', sans-serif)",
     cursor: "pointer", borderRadius: "12px", textAlign: "left",
+    minHeight: "44px",
     transition: "border-color 0.2s, background 0.2s",
   }), [C]);
+
+  const safeDailyGoal = Number.isFinite(Number(dailyGoal)) ? Number(dailyGoal) : 20;
 
   return (
     <ModalBase title="Minha Conta" labelId="conta-title" onClose={onClose} C={C} maxWidth="480px">
@@ -225,24 +304,54 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
         </div>
       </div>
 
+      {/* Painel Administrativo (exclusivo dev) */}
+      {keyType === "dev" && typeof onOpenAdmin === "function" && (
+        <div>
+          <label style={secLbl}>Administração</label>
+          <button
+            type="button"
+            onClick={() => {
+              onClose?.();
+              onOpenAdmin();
+            }}
+            style={{
+              ...rowBtn,
+              borderColor: C.goldMid,
+              color: C.gold,
+              fontWeight: 600,
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem" }}>
+              <Icons.Layers color={C.gold} size={14} /> Painel Admin (Dev)
+            </span>
+            <span style={{ fontSize: "0.68rem", color: C.textFaint }}>Usuários, chaves & manutenção →</span>
+          </button>
+        </div>
+      )}
+
       {/* Meta de Estudo Diária */}
       <div>
         <label style={secLbl}>Meta de Estudo Diária</label>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: C.surface, border: `1px solid ${C.border}`, borderRadius: "12px", padding: "0.6rem 0.9rem" }}>
           <div>
             <div style={{ fontSize: "0.78rem", color: C.text, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>Cards por dia</div>
-            <div style={{ fontSize: "0.65rem", color: C.textFaint, fontFamily: "'Inter', sans-serif" }}>Consistência de retenção de longo prazo</div>
+            <div style={{ fontSize: "0.65rem", color: C.textFaint, fontFamily: "'Inter', sans-serif" }}>Consistência de retenção de longo prazo (1–300)</div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
             <button
-              onClick={() => updateDailyGoal(dailyGoal - 5)}
-              style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, borderRadius: "6px", width: "26px", height: "26px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}
+              type="button"
+              onClick={() => updateDailyGoal(safeDailyGoal - 5)}
+              aria-label="Diminuir meta diária"
+              style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, borderRadius: "8px", width: "36px", height: "36px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}
               title="Diminuir meta"
             >-</button>
-            <span style={{ fontSize: "0.95rem", color: C.goldMid, fontWeight: 700, fontFamily: "'Inter', sans-serif", minWidth: "30px", textAlign: "center" }}>{dailyGoal}</span>
+            <span style={{ fontSize: "0.95rem", color: C.goldMid, fontWeight: 700, fontFamily: "monospace", fontVariantNumeric: "tabular-nums", minWidth: "34px", textAlign: "center" }}>{safeDailyGoal}</span>
             <button
-              onClick={() => updateDailyGoal(dailyGoal + 5)}
-              style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, borderRadius: "6px", width: "26px", height: "26px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}
+              type="button"
+              onClick={() => updateDailyGoal(safeDailyGoal + 5)}
+              aria-label="Aumentar meta diária"
+              style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textDim, borderRadius: "8px", width: "36px", height: "36px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}
               title="Aumentar meta"
             >+</button>
           </div>
@@ -252,7 +361,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       {/* Lembrete de Estudo (PWA) */}
       <div>
         <label style={secLbl}>Lembrete de Estudo</label>
-        <button onClick={handleRequestNotif} style={rowBtn}>
+        <button type="button" onClick={handleRequestNotif} style={rowBtn}>
           <Icons.Zap color={notifStatus === "granted" ? C.green : C.textDim} size={14} />
           {notifStatus === "granted"
             ? "✓ Notificações de lembrete diário ativadas"
@@ -264,13 +373,20 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
 
       {/* Plano atual + chave + validade */}
       {(() => {
-        const planNames  = { dev: "Desenvolvedor Premium", test: "Plano Parceiro", paid: "Plano Premium", free: "Plano Gratuito" };
+        const planNames = { dev: "Desenvolvedor Premium", test: "Plano Parceiro", paid: "Plano Premium", free: "Plano Gratuito" };
         const planColors = { dev: C.green, test: C.gold, paid: C.gold, free: C.textFaint };
         const effectivePlanLimits = planLimits || { dev: null, test: 50, paid: 30, free: 3 };
-        const maxLimit = genLimit !== null && genLimit !== undefined ? genLimit : effectivePlanLimits[keyType] ?? 3;
-        const limitStr   = maxLimit === null ? "Ilimitado" : `${genUsedToday}/${maxLimit} gerações hoje`;
+        const hasKnownKeyLimit = genLimit !== undefined;
+        const maxLimit = keyType === "dev" && genLimit == null
+          ? null
+          : hasKnownKeyLimit
+            ? genLimit
+            : (keyType && Object.prototype.hasOwnProperty.call(effectivePlanLimits, keyType)
+                ? effectivePlanLimits[keyType]
+                : 3);
+        const limitStr = maxLimit === null ? "Ilimitado" : `${genUsedToday ?? 0}/${maxLimit} gerações hoje`;
         const hasRealKey = keyType && keyType !== "free";
-        const expStr     = genExpiresAt ? new Date(genExpiresAt).toLocaleDateString("pt-BR") : null;
+        const expStr = genExpiresAt ? new Date(genExpiresAt).toLocaleDateString("pt-BR") : null;
 
         return (
           <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: "14px", padding: "0.8rem 1rem", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
@@ -285,7 +401,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
                   </span>
                 )}
               </div>
-              <span style={{ fontSize: "0.68rem", color: C.textDim, fontFamily: "'Inter', sans-serif" }}>{limitStr}</span>
+              <span style={{ fontSize: "0.68rem", color: C.textDim, fontFamily: "monospace", fontVariantNumeric: "tabular-nums" }}>{limitStr}</span>
             </div>
 
             {hasRealKey && (
@@ -309,12 +425,13 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
                   value={keyInput}
                   onChange={handleKeyInput}
                   placeholder="CHAVE-DE-ATIVACAO-AQUI"
-                  style={{ flex: 1, background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.45rem 0.65rem", fontSize: "0.72rem", fontFamily: "monospace", outline: "none", borderRadius: "10px", boxSizing: "border-box" }}
+                  style={{ flex: 1, minHeight: "40px", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.45rem 0.65rem", fontSize: "0.72rem", fontFamily: "monospace", outline: "none", borderRadius: "10px", boxSizing: "border-box" }}
                 />
                 <button
+                  type="button"
                   onClick={handleActivateKey}
                   disabled={keyInput.length < 35 || keyStatus?.type === "loading"}
-                  style={{ padding: "0.5rem 0.8rem", borderRadius: "10px", background: keyInput.length >= 35 ? `linear-gradient(135deg,${C.gold},${C.goldMid})` : C.surface, border: `1px solid ${C.border}`, color: keyInput.length >= 35 ? "#fff" : C.textFaint, fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: keyInput.length >= 35 ? "pointer" : "not-allowed", whiteSpace: "nowrap", flexShrink: 0, transition: "background 0.2s" }}
+                  style={{ minHeight: "40px", padding: "0.5rem 0.8rem", borderRadius: "10px", background: keyInput.length >= 35 ? `linear-gradient(135deg,${C.gold},${C.goldMid})` : C.surface, border: `1px solid ${C.border}`, color: keyInput.length >= 35 ? "#fff" : C.textFaint, fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: keyInput.length >= 35 ? "pointer" : "not-allowed", whiteSpace: "nowrap", flexShrink: 0, transition: "background 0.2s" }}
                 >
                   {keyStatus?.type === "loading" ? "..." : "Ativar"}
                 </button>
@@ -327,8 +444,9 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
 
             {hasRealKey && (
               <button
+                type="button"
                 onClick={handleDeleteKey}
-                style={{ background: "none", border: "none", color: C.red, fontSize: "0.62rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", padding: "0.1rem 0", opacity: 0.7, textAlign: "center", width: "100%" }}
+                style={{ background: "none", border: "none", color: C.red, fontSize: "0.62rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", padding: "0.25rem 0", opacity: 0.75, textAlign: "center", width: "100%" }}
               >
                 Deletar chave permanentemente
               </button>
@@ -339,7 +457,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
 
       <div>
         <label style={secLbl}>Sincronização</label>
-        <button onClick={handleForceSync} style={rowBtn}>
+        <button type="button" onClick={handleForceSync} style={rowBtn}>
           <Icons.Sync color={C.textDim} size={14} /> Forçar sincronização com a nuvem
         </button>
         {syncStatus && <div style={{ marginTop: "0.35rem", fontSize: "0.72rem", fontFamily: "'Inter', sans-serif", color: syncStatus.type === "ok" ? C.green : syncStatus.type === "err" ? C.red : C.textDim }}>{syncStatus.msg}</div>}
@@ -355,6 +473,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
               onChange={(e) => setSelectedDeckMateria(e.target.value)}
               style={{
                 flex: 1,
+                minHeight: "44px",
                 background: C.surface,
                 border: `1px solid ${C.border}`,
                 color: C.text,
@@ -373,6 +492,7 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
               ))}
             </select>
             <button
+              type="button"
               onClick={handleExportDeck}
               disabled={!selectedDeckMateria}
               style={{
@@ -393,23 +513,155 @@ const ContaModal = memo(({ user, keyType, genUsedToday, genLimit, planLimits, ge
       <div>
         <label style={secLbl}>Backup e Exportação / Importação</label>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-          <button onClick={exportBackup} style={rowBtn}>
+          <button type="button" onClick={exportBackup} style={rowBtn}>
             <Icons.Download color={C.textDim} size={14} /> Exportar backup completo (JSON)
           </button>
-          <button onClick={handleExportCsv} style={rowBtn}>
+          <button type="button" onClick={handleExportCsv} style={rowBtn}>
             <Icons.Download color={C.textDim} size={14} /> Exportar flashcards em CSV (Excel)
           </button>
-          <button onClick={handleExportAnki} style={rowBtn}>
+          <button type="button" onClick={handleExportAnki} style={rowBtn}>
             <Icons.Download color={C.textDim} size={14} /> Exportar flashcards para Anki (TSV)
           </button>
-          <button onClick={() => fileRef.current?.click()} style={rowBtn}>
+          <button type="button" onClick={() => fileRef.current?.click()} style={rowBtn}>
             <Icons.Upload color={C.textDim} size={14} /> Importar flashcards ou backup (JSON, CSV, Anki)
           </button>
+          <div style={{ fontSize: "0.66rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", lineHeight: 1.45, paddingLeft: "0.2rem" }}>
+            Dica Anki: no Anki Desktop, use Arquivo → Exportar → &ldquo;Notas em Texto Simples (.txt)&rdquo; (UTF-8) para importar seus cards aqui.
+          </div>
           <input ref={fileRef} type="file" accept=".json,.csv,.tsv,.txt" onChange={handleImportFile} style={{ display: "none" }} />
         </div>
       </div>
 
-      <button onClick={onLogout} style={{ width: "100%", background: "transparent", border: "1px solid rgba(200,80,80,0.4)", color: C.red, padding: "0.65rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "12px", fontWeight: "bold", transition: "background 0.2s" }}>
+      {/* Privacidade e Conta (LGPD) */}
+      <div style={{ borderTop: `1px solid ${C.divider}`, paddingTop: "0.85rem", display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
+          <label style={{ ...secLbl, marginBottom: 0 }}>Privacidade e Conta (LGPD)</label>
+          <div style={{ display: "flex", gap: "0.65rem", fontSize: "0.66rem", fontFamily: "'Inter', sans-serif" }}>
+            <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.goldMid }}>Privacidade</a>
+            <a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.goldMid }}>Termos</a>
+          </div>
+        </div>
+
+        {!showDeletePanel ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowDeletePanel(true);
+              setDeleteError(null);
+            }}
+            style={{
+              ...rowBtn,
+              borderColor: "rgba(200,80,80,0.4)",
+              color: C.red,
+            }}
+          >
+            <Icons.Trash color={C.red} size={14} /> Excluir minha conta e todos os dados
+          </button>
+        ) : (
+          <div
+            style={{
+              background: C.surface,
+              border: `1px solid ${C.red}`,
+              borderRadius: "12px",
+              padding: "0.85rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.6rem",
+            }}
+          >
+            <div style={{ fontSize: "0.74rem", color: C.text, fontWeight: 600, fontFamily: "'Inter', sans-serif" }}>
+              Exclusão definitiva de conta (LGPD)
+            </div>
+            <div style={{ fontSize: "0.68rem", color: C.textDim, lineHeight: 1.45, fontFamily: "'Inter', sans-serif" }}>
+              Esta ação apaga permanentemente seu perfil, todos os flashcards, histórico de revisões, logs de geração, telemetria e chave vinculada. Não pode ser desfeita.
+            </div>
+            <div>
+              <label
+                htmlFor="delete-account-confirm"
+                style={{ display: "block", fontSize: "0.66rem", color: C.textDim, fontFamily: "'Inter', sans-serif", marginBottom: "0.3rem" }}
+              >
+                Digite <strong>EXCLUIR</strong> para confirmar:
+              </label>
+              <input
+                id="delete-account-confirm"
+                value={deleteConfirmText}
+                onChange={(e) => {
+                  setDeleteConfirmText(e.target.value);
+                  setDeleteError(null);
+                }}
+                placeholder="EXCLUIR"
+                autoComplete="off"
+                style={{
+                  width: "100%",
+                  minHeight: "40px",
+                  boxSizing: "border-box",
+                  background: C.inputBg,
+                  border: `1px solid ${deleteError ? C.red : C.border}`,
+                  borderRadius: "8px",
+                  color: C.text,
+                  padding: "0.45rem 0.65rem",
+                  fontSize: "0.78rem",
+                  fontFamily: "monospace",
+                  outline: "none",
+                }}
+              />
+            </div>
+
+            {deleteError && (
+              <div style={{ fontSize: "0.68rem", color: C.red, fontFamily: "'Inter', sans-serif" }}>
+                {deleteError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => {
+                  setShowDeletePanel(false);
+                  setDeleteConfirmText("");
+                  setDeleteError(null);
+                }}
+                style={{
+                  minHeight: "40px",
+                  padding: "0 0.85rem",
+                  borderRadius: "8px",
+                  border: `1px solid ${C.border}`,
+                  background: "transparent",
+                  color: C.textDim,
+                  fontSize: "0.74rem",
+                  fontFamily: "'Inter', sans-serif",
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingAccount || deleteConfirmText.trim() !== "EXCLUIR"}
+                onClick={handleDeleteAccount}
+                style={{
+                  minHeight: "40px",
+                  padding: "0 0.9rem",
+                  borderRadius: "8px",
+                  border: `1px solid ${C.red}`,
+                  background: deleteConfirmText.trim() === "EXCLUIR" ? C.red : "transparent",
+                  color: deleteConfirmText.trim() === "EXCLUIR" ? "#fff" : C.textFaint,
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  fontFamily: "'Inter', sans-serif",
+                  cursor: deletingAccount || deleteConfirmText.trim() !== "EXCLUIR" ? "not-allowed" : "pointer",
+                  opacity: deletingAccount ? 0.7 : 1,
+                }}
+              >
+                {deletingAccount ? "Excluindo..." : "Confirmar exclusão permanente"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <button type="button" onClick={onLogout} style={{ width: "100%", minHeight: "44px", background: "transparent", border: "1px solid rgba(200,80,80,0.4)", color: C.red, padding: "0.65rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "12px", fontWeight: "bold", transition: "background 0.2s" }}>
         Sair da conta
       </button>
     </ModalBase>

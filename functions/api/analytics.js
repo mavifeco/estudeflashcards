@@ -1,7 +1,7 @@
-// Analytics utilities:
-// - Persiste eventos analíticos em `analytics_events` (id, user_id, event_name, event_ts, once_key, metadata).
-// - Exporta: `trackEvent(context, {userId, eventName, metadata})` e `trackEventOnce(...)`.
-// - Respeita consentimento via cookie `analytics_consent=granted` e offloads gravações com `context.waitUntil` quando disponível.
+// functions/api/analytics.js
+// Persiste eventos analíticos em `analytics_events` (id, user_id, event_name, event_ts, once_key, metadata).
+// Respeita consentimento via cookie `analytics_consent=granted` e evita DDL em cold start quando migrations já existem.
+
 let analyticsSchemaReadyPromise = null;
 
 function getCookieValue(request, name) {
@@ -65,12 +65,8 @@ async function ensureAnalyticsSchema(context) {
   return analyticsSchemaReadyPromise;
 }
 
-async function persistEvent(context, userId, eventName, metadata, onceKey = null) {
-  if (!userId || !eventName) return;
-
-  await ensureAnalyticsSchema(context);
-
-  await context.env.DB.prepare(
+async function insertAnalyticsRow(context, userId, eventName, metadata, onceKey) {
+  return context.env.DB.prepare(
     `INSERT OR IGNORE INTO analytics_events (id, user_id, event_name, event_ts, once_key, metadata)
      VALUES (?, ?, ?, ?, ?, ?)`
   )
@@ -83,6 +79,17 @@ async function persistEvent(context, userId, eventName, metadata, onceKey = null
       safeJson(metadata)
     )
     .run();
+}
+
+async function persistEvent(context, userId, eventName, metadata, onceKey = null) {
+  if (!userId || !eventName || !context?.env?.DB) return;
+
+  try {
+    await insertAnalyticsRow(context, userId, eventName, metadata, onceKey);
+  } catch {
+    await ensureAnalyticsSchema(context);
+    await insertAnalyticsRow(context, userId, eventName, metadata, onceKey);
+  }
 }
 
 export function trackEvent(context, { userId, eventName, metadata = {} }) {

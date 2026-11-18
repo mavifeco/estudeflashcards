@@ -1,6 +1,45 @@
+// src/hooks/useCloudSync.js
+// Hidrata instantaneamente do IndexedDB (localDb), sincroniza incrementalmente com /api/sync
+// e sinaliza `initialSyncDone` no Zustand store antes de liberar POSTs em usePersist.
+
 import { useEffect } from "react";
-import { mergeAppState } from "../utils/syncMerge.js";
-import { SK } from "../utils/appCore.js";
+import { applyServerDelta, mergeAppState } from "../utils/syncMerge.js";
+import {
+  getLocalMeta,
+  getOutboxMutations,
+  loadLocalState,
+  saveLocalStateSnapshot,
+  setLocalMeta,
+} from "../utils/localDb.js";
+import { useAppStore } from "../store/useAppStore.js";
+
+function applyStateToReact(state, setters) {
+  const {
+    setCards,
+    setArchived,
+    setStreak,
+    setDark,
+    setDailyGoal,
+    setLastFails,
+    setStatsActivityByDay,
+    setStatsLastGoalEdit,
+    setRevisoes,
+    setCaderno,
+  } = setters;
+
+  setCards(state.cards || []);
+  setArchived(state.archived || []);
+  setStreak(state.streak || { count: 0, lastDate: null });
+  const savedDark = state.dark;
+  const darkMode = savedDark === true ? "dark" : savedDark === false ? "light" : (savedDark || "light");
+  setDark(darkMode);
+  setDailyGoal(state.dailyGoal ?? 20);
+  setLastFails(state.lastFails || []);
+  setStatsActivityByDay(state.statsActivityByDay ?? null);
+  setStatsLastGoalEdit(state.statsLastGoalEdit || null);
+  setRevisoes(state.revisoes || []);
+  setCaderno(state.caderno || []);
+}
 
 export function useCloudSync({
   user,
@@ -26,17 +65,48 @@ export function useCloudSync({
   setAiOpsSummary,
   canAccessBeta,
 }) {
-  // 1. Carrega dados da nuvem e status da chave ao autenticar
+  // 1. Hidrata do IndexedDB local primeiro, depois sincroniza com a nuvem e libera `initialSyncDone`.
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      useAppStore.getState().setInitialSyncDone(false);
+      return;
+    }
 
     let active = true;
+    useAppStore.getState().setInitialSyncDone(false);
+
+    const setters = {
+      setCards,
+      setArchived,
+      setStreak,
+      setDark,
+      setDailyGoal,
+      setLastFails,
+      setStatsActivityByDay,
+      setStatsLastGoalEdit,
+      setRevisoes,
+      setCaderno,
+    };
 
     const loadData = async () => {
       try {
+        // 1a. Hidratação imediata do cache IndexedDB (boot offline instantâneo)
+        const localState = await loadLocalState();
+        if (active && (localState.cards.length > 0 || localState.archived.length > 0 || localState._updatedAt)) {
+          dataRef.current = { ...(dataRef.current || {}), ...localState };
+          applyStateToReact(localState, setters);
+        }
+
+        // 1b. Busca incremental (?since=) se já existe cursor local, senão full sync
         let cloudData = null;
+        const syncCursor = (await getLocalMeta("sync_cursor")) || localState._updatedAt || null;
+        const hasLocalCards = localState.cards.length > 0 || localState.archived.length > 0;
+        const syncUrl = syncCursor && hasLocalCards
+          ? `/api/sync?since=${encodeURIComponent(syncCursor)}`
+          : "/api/sync";
+
         try {
-          const res = await fetch("/api/sync", {
+          const res = await fetch(syncUrl, {
             method: "GET",
             credentials: "include",
           });
@@ -48,27 +118,41 @@ export function useCloudSync({
         }
 
         if (active && cloudData) {
-          const merged = mergeAppState(dataRef.current || {}, cloudData);
-          setCards(merged.cards || []);
-          setArchived(merged.archived || []);
-          setStreak(merged.streak || { count: 0, lastDate: null });
-          const savedDark = merged.dark;
-          const darkMode = savedDark === true ? "dark" : savedDark === false ? "light" : (savedDark || "light");
-          setDark(darkMode);
-          setDailyGoal(merged.dailyGoal || 20);
-          setLastFails(merged.lastFails || []);
-          setStatsActivityByDay(merged.statsActivityByDay ?? null);
-          setStatsLastGoalEdit(merged.statsLastGoalEdit || null);
-          setRevisoes(merged.revisoes || []);
-          setCaderno(merged.caderno || []);
-          try {
-            localStorage.setItem(SK, JSON.stringify(merged));
-          } catch {
-            // ignore localStorage errors
+          const currentLocal = { ...localState, ...(dataRef.current || {}) };
+          const merged = cloudData.version === 2 && cloudData.fullSync === false
+            ? applyServerDelta(currentLocal, cloudData)
+            : mergeAppState(currentLocal, cloudData);
+
+          dataRef.current = merged;
+          applyStateToReact(merged, setters);
+
+          await saveLocalStateSnapshot(merged);
+          const nextCursor = cloudData.updatedAt || cloudData._updatedAt || merged._updatedAt;
+          if (nextCursor) {
+            await setLocalMeta("sync_cursor", nextCursor);
+          }
+
+          // Se há dados locais que não vieram no full sync (ou pendências na outbox), sobe em seguida
+          const pendingOutbox = await getOutboxMutations();
+          if (pendingOutbox.length === 0 && cloudData.fullSync === true && localState.cards.length > 0) {
+            const remoteIds = new Set([
+              ...(cloudData.cards || []).map((c) => c.id),
+              ...(cloudData.archived || []).map((c) => c.id),
+              ...(cloudData.deletedCardIds || []),
+            ]);
+            const localOnly = localState.cards.filter((c) => c?.id && !remoteIds.has(c.id));
+            if (localOnly.length > 0) {
+              fetch("/api/sync", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "delta", upserts: localOnly, deletedIds: [] }),
+              }).catch(() => {});
+            }
           }
         }
 
-        // Busca o status e limites da chave de ativação
+        // 1c. Busca status e limites da chave de ativação
         try {
           const keyRes = await fetch("/api/activate", {
             credentials: "include",
@@ -81,12 +165,18 @@ export function useCloudSync({
               setPlanLimits(kd.planLimits);
             }
             setGenUsedToday(kd.usedToday ?? 0);
-            if (!kd.hasKey || kd.type === "free") {
+
+            const skipped = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("activation_skipped"));
+            if ((!kd.hasKey || kd.type === "free") && !skipped) {
               setShowActivation(true);
             }
             if (kd.expiresAt) {
               setGenExpiresAt(kd.expiresAt);
-              localStorage.setItem("genExpiresAt", kd.expiresAt);
+              try {
+                localStorage.setItem("genExpiresAt", kd.expiresAt);
+              } catch {
+                // ignore
+              }
             }
           }
         } catch {
@@ -94,6 +184,10 @@ export function useCloudSync({
         }
       } catch (err) {
         console.error("[useCloudSync loadData]", err);
+      } finally {
+        if (active) {
+          useAppStore.getState().setInitialSyncDone(true);
+        }
       }
     };
 
@@ -142,7 +236,7 @@ export function useCloudSync({
     loadFlags();
   }, [user, setFeatureFlags]);
 
-  // 3. Estimativa de tempo e telemetria operacional de IA
+  // 3. Estimativa de tempo de IA
   useEffect(() => {
     if (!user) return;
 

@@ -2,7 +2,7 @@
 // Utilitários de segurança compartilhados pelos endpoints do Worker.
 // - Comparação de segredos em tempo constante (SHA-256 + XOR).
 // - Verificação de segredo administrativo por variáveis de ambiente.
-// - Verificação de usuário com chave do tipo `dev`.
+// - Verificação de usuário com chave do tipo `dev` e checagem de same-origin (CSRF).
 
 import { getUserIdFromRequest } from "../api/auth/jwt-utils.js";
 
@@ -74,11 +74,48 @@ export async function verifyAdminSecret(context, {
 
 /** Retorna true quando o usuário possui uma chave de ativação do tipo `dev`. */
 export async function isDevUser(context, userId) {
-  if (!userId) return false;
+  if (!userId || !context?.env?.DB) return false;
   const row = await context.env.DB.prepare(
-    "SELECT type FROM activation_keys WHERE used_by = ? LIMIT 1"
+    "SELECT type FROM activation_keys WHERE used_by = ? AND type = 'dev' LIMIT 1"
   ).bind(userId).first();
   return row?.type === "dev";
+}
+
+/**
+ * Garante proteção contra CSRF em mutações administrativas usando cookie HttpOnly.
+ * Exige que `Origin` (ou `Referer`) corresponda à própria origem da requisição e
+ * rejeita cabeçalhos `Sec-Fetch-Site` cross-site.
+ */
+export function verifySameOrigin(request) {
+  if (!request?.url) return false;
+
+  let expectedOrigin;
+  try {
+    expectedOrigin = new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+
+  const secFetchSite = request.headers.get("Sec-Fetch-Site");
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    return false;
+  }
+
+  const origin = request.headers.get("Origin");
+  if (origin !== null) {
+    return origin === expectedOrigin;
+  }
+
+  const referer = request.headers.get("Referer");
+  if (referer) {
+    try {
+      return new URL(referer).origin === expectedOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 /**

@@ -1,15 +1,6 @@
-// Rate limit utilities:
-// - Implementa contadores de taxa (rate limiting) por escopo (`user`/`ip`) e `endpoint` usando D1/SQLite.
-// - Fornece `evaluateRateLimit(context, {...})` que calcula a janela, incrementa contadores
-//   (via `INSERT ... ON CONFLICT`), e retorna um objeto com `mode`, `exceeded`, `shouldBlock`,
-//   `bypass`, `keyType`, `headers` e `telemetry` úteis para os endpoints server-side.
-// - Tabela usada: `rate_limit_counters` com PRIMARY KEY(scope, scope_id, endpoint, window_start).
-// - Configuração: `RATE_LIMIT_MODE` define `monitor` (não bloqueia) ou `enforce` (bloqueia quando excedido).
-// - `evaluateRateLimit` aceita chaves para obter limites via ambiente (`envWindowKey`, `envIpLimitKey`).
-// - Nota: `dev` também passa pelo rate limit (com limite maior); `getClientIp` confia apenas em CF-Connecting-IP/Real-IP.
-// - Uso recomendado: chamar `evaluateRateLimit` no início do handler e, se `shouldBlock` for true,
-//   retornar 429/403 conforme política.
-// - Sugestão: considerar índices adicionais ou compactação/rollup se o tráfego gerar muitos contadores antigos.
+// functions/_lib/rate-limit.js
+// Implementa contadores de taxa (rate limiting) por escopo (`user`/`ip`) e `endpoint` usando D1/SQLite.
+// Configuração: `RATE_LIMIT_MODE` (padrão `enforce`; só `monitor` desativa o bloqueio duro).
 
 let rateLimitSchemaReadyPromise = null;
 
@@ -51,6 +42,10 @@ async function ensureRateLimitSchema(context) {
           PRIMARY KEY (scope, scope_id, endpoint, window_start)
         )`
       ).run();
+
+      await context.env.DB.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_rate_limit_window_start ON rate_limit_counters(window_start)"
+      ).run();
     })().catch((err) => {
       rateLimitSchemaReadyPromise = null;
       throw err;
@@ -62,14 +57,19 @@ async function ensureRateLimitSchema(context) {
 
 async function bumpCounter(context, { scope, scopeId, endpoint, windowStart }) {
   const nowIso = new Date().toISOString();
-  await context.env.DB.prepare(
+  const returned = await context.env.DB.prepare(
     `INSERT INTO rate_limit_counters (scope, scope_id, endpoint, window_start, request_count, updated_at)
      VALUES (?, ?, ?, ?, 1, ?)
      ON CONFLICT(scope, scope_id, endpoint, window_start)
-     DO UPDATE SET request_count = request_count + 1, updated_at = excluded.updated_at`
+     DO UPDATE SET request_count = request_count + 1, updated_at = excluded.updated_at
+     RETURNING request_count`
   )
     .bind(scope, scopeId, endpoint, windowStart, nowIso)
-    .run();
+    .first();
+
+  if (typeof returned?.request_count === "number") {
+    return returned.request_count;
+  }
 
   const row = await context.env.DB.prepare(
     `SELECT request_count
@@ -83,8 +83,8 @@ async function bumpCounter(context, { scope, scopeId, endpoint, windowStart }) {
 }
 
 export function getRateLimitMode(context) {
-  const raw = String(context.env.RATE_LIMIT_MODE || "monitor").toLowerCase();
-  return raw === "enforce" ? "enforce" : "monitor";
+  const raw = String(context?.env?.RATE_LIMIT_MODE || "").trim().toLowerCase();
+  return raw === "monitor" ? "monitor" : "enforce";
 }
 
 export async function evaluateRateLimit(context, {

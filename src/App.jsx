@@ -14,10 +14,13 @@ import { useCloudSync } from "./hooks/useCloudSync.js";
 import {
   todayLocal,
   yesterdayLocal,
+  isDue,
   buildQueue,
   mkC,
+  STARTER_DECK,
 } from "./utils/appCore";
 import { readAnalyticsConsent, persistAnalyticsConsent } from "./utils/analytics.js";
+import { clearAllLocalDb } from "./utils/localDb.js";
 
 import CardFormModal from "./components/CardFormModal.jsx";
 import FocusMode from "./components/study/FocusMode.jsx";
@@ -29,6 +32,7 @@ import NavTabs from "./components/layout/NavTabs.jsx";
 import CardsTab from "./components/tabs/CardsTab.jsx";
 import StudyTab from "./components/tabs/StudyTab.jsx";
 import ArchiveModal from "./components/ui/ArchiveModal.jsx";
+import AdminModal from "./components/ui/AdminModal.jsx";
 import DevLogPanel from "./components/ui/DevLogPanel.jsx";
 import PwaUpdateToast from "./components/ui/PwaUpdateToast.jsx";
 
@@ -45,6 +49,7 @@ export default function App() {
     featureFlags, setFeatureFlags, aiEstimate, setAiEstimate, setAiOpsSummary,
     analyticsConsent, setAnalyticsConsent, dark, setDark, streak, setStreak, dailyGoal, setDailyGoal,
     lastFails, setLastFails, activeTab, setActiveTab, setShowArchive, showConta, setShowConta,
+    showAdmin, setShowAdmin, setInitialSyncDone,
     editingCard, setEditingCard, showManualCreate, setShowManualCreate,
     devLogs, setDevLogs,
     statsActivityByDay, setStatsActivityByDay, statsLastGoalEdit, setStatsLastGoalEdit,
@@ -52,7 +57,6 @@ export default function App() {
     syncStatus,
   } = useAppStore();
   const [scrolled, setScrolled] = useState(false);
-
 
   const { persist, dataRef, triggerManualSync } = usePersistHook({});
   const cardsHook = useCardsHook([], [], persist);
@@ -83,7 +87,6 @@ export default function App() {
 
   const studyHook = useStudyHook(cards, persist);
   const { studyMateria, setStudyMateria, studySub, setStudySub, studyFilter, setStudyFilter, focusQueue, setFocusQueue, studyPool, studyDue, handleSessionEnd } = studyHook;
-
 
   // Cards sinalizados dentro do pool atual de estudo
   const flaggedCnt = useMemo(() => studyPool.filter(c => c.flagged).length, [studyPool]);
@@ -123,11 +126,10 @@ export default function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Mantém o dataRef atualizado — inclui TODOS os campos persistidos.
-  // `caderno` não tem mais UI, mas segue sendo reenviado intacto: /api/sync substitui o
-  // estado inteiro, então omitir o campo apagaria os cadernos legados do usuário na nuvem.
+  // Mantém o dataRef atualizado preservando metadados de sync (_updatedAt, statsResetAt)
   useEffect(() => {
     dataRef.current = {
+      ...(dataRef.current || {}),
       cards,
       archived,
       streak,
@@ -174,29 +176,31 @@ export default function App() {
     return () => { active = false; };
   }, [setCheckingAuth, setUser]);
 
-  // ── Notificações do navegador (lembrete de revisão) ──
+  // ── Notificações do navegador (apenas se já concedidas, com aba oculta e data local) ──
   useEffect(() => {
-    if (!user || !cards.length) return;
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
+    if (!user) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+
     const check = () => {
       if (Notification.permission !== "granted") return;
-      const due = cards.filter(c => !c.nextReview || c.nextReview <= new Date().toISOString().slice(0, 10)).length;
+      if (typeof document !== "undefined" && document.visibilityState !== "hidden") return;
+      const currentCards = dataRef.current?.cards || [];
+      if (!currentCards.length) return;
+      const due = currentCards.filter(isDue).length;
       if (due > 0) {
         new Notification("📚 Hora de revisar!", {
           body: `Você tem ${due} card${due > 1 ? "s" : ""} pendente${due > 1 ? "s" : ""} para estudo.`,
-          icon: "/favicon.svg",
+          icon: "/icons/icon-192.png",
           tag: "study-reminder",
         });
       }
     };
-    const id = setInterval(check, 30 * 60 * 1000);
-    const initial = setTimeout(check, 5000);
-    return () => { clearInterval(id); clearTimeout(initial); };
-  }, [user, cards]);
 
-  // ── Sincronização em nuvem e telemetria (Hook desacoplado - Item 6.2) ──
+    const id = setInterval(check, 30 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [user, dataRef]);
+
+  // ── Sincronização em nuvem e telemetria ──
   useCloudSync({
     user,
     dataRef,
@@ -233,14 +237,21 @@ export default function App() {
   const generateEstimate = formatEstimate("generate");
 
   const toggleDark = useCallback(() => {
-    const next = dark === 'light' ? 'dark' : dark === 'dark' ? 'amoled' : 'light';
+    const next = dark === "light" ? "dark" : dark === "dark" ? "amoled" : "light";
     setDark(next);
-    persist({ dark: next });
+    persist({ dark: next }, { settingsChanged: true });
   }, [dark, persist, setDark]);
 
   const handleImport = useCallback((data) => {
-    const newCards = Array.isArray(data?.cards) ? data.cards : [];
-    const newArchived = Array.isArray(data?.archived) ? data.archived : [];
+    const nowIso = new Date().toISOString();
+    const newCards = (Array.isArray(data?.cards) ? data.cards : []).map((c) => ({
+      ...c,
+      updatedAt: c?.updatedAt || nowIso,
+    }));
+    const newArchived = (Array.isArray(data?.archived) ? data.archived : []).map((c) => ({
+      ...c,
+      updatedAt: c?.updatedAt || nowIso,
+    }));
     const existingCards = Array.isArray(cards) ? cards : [];
     const existingArchived = Array.isArray(archived) ? archived : [];
 
@@ -275,6 +286,7 @@ export default function App() {
     const sabRaw = data?.statsActivityByDay || data?.stats?.statsActivityByDay || data?.stats?.activityByDay || null;
     const sab = sabRaw && typeof sabRaw === "object" && Object.keys(sabRaw).length ? sabRaw : null;
     const slge = data?.statsLastGoalEdit || data?.stats?.statsLastGoalEdit || data?.stats?.lastGoalEdit || null;
+    const revisoesData = Array.isArray(data?.revisoes) ? data.revisoes : [];
 
     setCards(mergedCards);
     setArchived(mergedArchived);
@@ -283,19 +295,26 @@ export default function App() {
     setLastFails(lf);
     setStatsActivityByDay(sab);
     setStatsLastGoalEdit(slge);
-    setRevisoes(Array.isArray(data?.revisoes) ? data.revisoes : []);
+    setRevisoes(revisoesData);
 
-    const revisoesData = Array.isArray(data?.revisoes) ? data.revisoes : [];
-    persist({
-      cards: mergedCards,
-      archived: mergedArchived,
-      streak: sk,
-      dailyGoal: dg,
-      lastFails: lf,
-      statsActivityByDay: sab,
-      statsLastGoalEdit: slge,
-      revisoes: revisoesData,
-    });
+    const deltaUpserts = [
+      ...newCards.map((c) => ({ ...c, status: "active" })),
+      ...newArchived.map((c) => ({ ...c, status: "archived" })),
+    ];
+
+    persist(
+      {
+        cards: mergedCards,
+        archived: mergedArchived,
+        streak: sk,
+        dailyGoal: dg,
+        lastFails: lf,
+        statsActivityByDay: sab,
+        statsLastGoalEdit: slge,
+        revisoes: revisoesData,
+      },
+      { upserts: deltaUpserts, settingsChanged: true }
+    );
   }, [cards, archived, setCards, setArchived, setStreak, setDailyGoal, setLastFails, setStatsActivityByDay, setStatsLastGoalEdit, setRevisoes, persist]);
 
   // ── Geração de flashcards por IA ──
@@ -303,17 +322,49 @@ export default function App() {
     input, setInput,
     genMateria, setGenMateria,
     genSubmateria, setGenSubmateria,
+    studyMode, setStudyMode,
     loading, status, setStatus,
     streamingCards,
     handleGenerate,
+    cancelGeneration,
   } = useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs);
 
+  const handleLoadStarterDeck = useCallback(() => {
+    const existingIds = new Set([...cards, ...archived].map((c) => c.id).filter(Boolean));
+    const nowIso = new Date().toISOString();
+    const toAdd = STARTER_DECK
+      .filter((c) => !existingIds.has(c.id))
+      .map((c) => ({
+        ...c,
+        createdAt: c.createdAt || nowIso,
+        updatedAt: nowIso,
+      }));
+
+    if (toAdd.length === 0) {
+      setStatus({ type: "ok", count: 0, msg: "Todos os cards do baralho inicial já estão na sua coleção." });
+      setTimeout(() => setStatus(null), 4000);
+      return;
+    }
+
+    const updated = [...cards, ...toAdd];
+    setCards(updated);
+    persist({ cards: updated }, { upserts: toAdd.map((c) => ({ ...c, status: "active" })) });
+    setStatus({
+      type: "ok",
+      count: toAdd.length,
+      msg: `${toAdd.length} cards iniciais carregados gratuitamente!`,
+      mat: "Baralho Inicial",
+    });
+    setTimeout(() => setStatus(null), 6000);
+  }, [cards, archived, setCards, persist, setStatus]);
+
   const handleSaveCard = useCallback((updated) => {
+    const isNew = !cards.find((c) => c.id === updated.id);
     updateCard(updated);
     setEditingCard(null);
     setShowManualCreate(false);
 
-    if (!cards.find((c) => c.id === updated.id)) {
+    if (isNew) {
       setStatus({ type: "ok", count: 1, msg: "1 card adicionado à sua coleção" });
       setTimeout(() => setStatus(null), 3000);
     }
@@ -335,7 +386,6 @@ export default function App() {
     let newStreak = { ...streak };
 
     // Zera streak se o último dia registrado não é hoje nem ontem
-    // (significa que passou pelo menos 1 dia sem bater a meta)
     if (newStreak.lastDate && newStreak.lastDate !== t && newStreak.lastDate !== y) {
       newStreak = { count: 0, lastDate: newStreak.lastDate };
     }
@@ -349,7 +399,10 @@ export default function App() {
 
     setStatsActivityByDay((prev) => {
       const nextActivity = { ...(prev || {}), [t]: (prev?.[t] || 0) + 1 };
-      persist({ cards: newCards, streak: newStreak, statsActivityByDay: nextActivity });
+      persist(
+        { cards: newCards, streak: newStreak, statsActivityByDay: nextActivity },
+        { settingsChanged: true }
+      );
       return nextActivity;
     });
   }, [handleRate, streak, dailyGoal, setStreak, setStatsActivityByDay, persist]);
@@ -362,7 +415,10 @@ export default function App() {
       setStatsActivityByDay((prev) => {
         const currentVal = prev?.[t] || 0;
         const nextActivity = { ...(prev || {}), [t]: Math.max(0, currentVal - 1) };
-        persist({ cards: newCards, statsActivityByDay: nextActivity });
+        persist(
+          { cards: newCards, statsActivityByDay: nextActivity },
+          { settingsChanged: true }
+        );
         return nextActivity;
       });
     },
@@ -378,17 +434,64 @@ export default function App() {
     } catch {
       // Silencia erro de rede durante logout
     }
-    localStorage.removeItem("user_profile");
-    localStorage.removeItem("keyType");
-    localStorage.removeItem("genExpiresAt");
-    localStorage.removeItem("activatedKey"); // limpeza legada: a chave não é mais persistida
-    localStorage.removeItem("activation_skipped");
+
+    await clearAllLocalDb().catch(() => {});
+
+    try {
+      localStorage.removeItem("user_profile");
+      localStorage.removeItem("keyType");
+      localStorage.removeItem("genExpiresAt");
+      localStorage.removeItem("activatedKey");
+      localStorage.removeItem("activation_skipped");
+      localStorage.removeItem("flashcards-v1");
+    } catch {
+      // ignore
+    }
+
+    dataRef.current = {};
+    setCards([]);
+    setArchived([]);
+    setStreak({ count: 0, lastDate: null });
+    setDailyGoal(20);
+    setLastFails([]);
+    setStatsActivityByDay(null);
+    setStatsLastGoalEdit(null);
+    setRevisoes([]);
+    setCaderno([]);
+    setFocusQueue(null);
+    setInitialSyncDone(false);
     setUser(null);
+    setKeyType(null);
+    setGenLimit(null);
     setActivatedKey(null);
     setGenExpiresAt(null);
     setFeatureFlags({});
+    setShowActivation(false);
+    setShowAdmin(false);
     setShowConta(false);
-  }, [setActivatedKey, setFeatureFlags, setGenExpiresAt, setShowConta, setUser]);
+  }, [
+    dataRef,
+    setCards,
+    setArchived,
+    setStreak,
+    setDailyGoal,
+    setLastFails,
+    setStatsActivityByDay,
+    setStatsLastGoalEdit,
+    setRevisoes,
+    setCaderno,
+    setFocusQueue,
+    setInitialSyncDone,
+    setUser,
+    setKeyType,
+    setGenLimit,
+    setActivatedKey,
+    setGenExpiresAt,
+    setFeatureFlags,
+    setShowActivation,
+    setShowAdmin,
+    setShowConta,
+  ]);
 
   // ==================== ESTATÍSTICAS (controle de meta + reset) ====================
   const canEditDailyGoalToday = statsLastGoalEdit !== todayLocal();
@@ -405,7 +508,7 @@ export default function App() {
       const next = Math.max(1, Math.min(300, parseInt(value, 10) || 20));
       setDailyGoal(next);
       setStatsLastGoalEdit(t);
-      persist({ dailyGoal: next, statsLastGoalEdit: t });
+      persist({ dailyGoal: next, statsLastGoalEdit: t }, { settingsChanged: true });
     },
     [statsLastGoalEdit, setDailyGoal, setStatsLastGoalEdit, persist]
   );
@@ -414,14 +517,17 @@ export default function App() {
     if (!window.confirm("Atenção: isso vai zerar o heatmap, streak, histórico de revisões e taxa de acerto de todos os cards. Os cards em si não serão apagados. Continuar?")) return;
     if (!window.confirm("Confirmar? Esta ação é irreversível.")) return;
 
+    const resetAt = new Date().toISOString();
     // Zera histórico SRS de cada card (mantém frente/verso/matéria)
     const resetCards = cards.map(c => ({
       ...c,
       reviewHistory: [],
       interval: 0,
       repetitions: 0,
+      lapses: 0,
       nextReview: null,
       easeFactor: 2.5,
+      updatedAt: resetAt,
     }));
 
     setCards(resetCards);
@@ -429,19 +535,36 @@ export default function App() {
     setStatsLastGoalEdit(null);
     setStreak({ count: 0, lastDate: null });
 
-    persist({
-      cards: resetCards,
-      statsActivityByDay: {},
-      statsLastGoalEdit: null,
-      streak: { count: 0, lastDate: null },
-    });
+    persist(
+      {
+        cards: resetCards,
+        statsActivityByDay: {},
+        statsLastGoalEdit: null,
+        streak: { count: 0, lastDate: null },
+        statsResetAt: resetAt,
+      },
+      {
+        upserts: resetCards.map((c) => ({ ...c, status: "active" })),
+        settingsChanged: true,
+        statsResetAt: resetAt,
+      }
+    );
   }, [cards, setCards, setStatsActivityByDay, setStatsLastGoalEdit, setStreak, persist]);
 
-  // Toggle de sinalização — persiste flag: true/false no card
+  // Toggle de sinalização — persiste flag e updatedAt com delta
   const handleFlag = useCallback((cardId) => {
-    const newCards = cards.map(c => c.id === cardId ? { ...c, flagged: !c.flagged } : c);
+    const nowIso = new Date().toISOString();
+    let updatedCard = null;
+    const newCards = cards.map(c => {
+      if (c.id !== cardId) return c;
+      updatedCard = { ...c, flagged: !c.flagged, updatedAt: nowIso };
+      return updatedCard;
+    });
     setCards(newCards);
-    persist({ cards: newCards });
+    persist(
+      { cards: newCards },
+      updatedCard ? { upserts: [{ ...updatedCard, status: "active" }] } : null
+    );
   }, [cards, persist, setCards]);
 
   const handleRevisoesChange = useCallback((nova_lista) => {
@@ -449,12 +572,10 @@ export default function App() {
     const srsSignal = nova_lista.find(r => r._srsSession);
 
     if (srsSignal) {
-      // Remove o sinal temporário e inicia o FocusMode com os cards selecionados
       const listaLimpa = nova_lista.filter(r => !r._srsSession);
       setRevisoes(listaLimpa);
-      persist({ revisoes: listaLimpa });
+      persist({ revisoes: listaLimpa }, { settingsChanged: true });
 
-      // Monta a fila de foco com os cards do sinal
       const pool = cards.filter(c => srsSignal.cardIds.includes(c.id));
       if (pool.length > 0) {
         setFocusQueue(buildQueue(pool));
@@ -463,10 +584,8 @@ export default function App() {
     }
 
     setRevisoes(nova_lista);
-    persist({ revisoes: nova_lista });
+    persist({ revisoes: nova_lista }, { settingsChanged: true });
   }, [setRevisoes, persist, cards, setFocusQueue]);
-
-
 
   const textInpSt = useMemo(() => ({
     background: C.inputBg,
@@ -491,7 +610,7 @@ export default function App() {
       position: "fixed",
       left: isMobile ? "0.7rem" : "1rem",
       right: isMobile ? "0.7rem" : "1rem",
-      bottom: "1rem",
+      bottom: isMobile ? "calc(74px + env(safe-area-inset-bottom, 12px))" : "1rem",
       zIndex: 1200,
       background: C.card,
       border: `1px solid ${C.border}`,
@@ -507,8 +626,8 @@ export default function App() {
         <div style={{ fontSize: "0.78rem", color: C.text, fontFamily: "'Inter', sans-serif", fontWeight: 600, marginBottom: "0.15rem" }}>
           Privacidade e analytics
         </div>
-        <div style={{ fontSize: "0.7rem", color: C.textDim, lineHeight: 1.45, fontFamily: "'Inter', sans-serif" }}>
-          Usamos analytics para melhorar o produto. Voce pode aceitar ou recusar. Consulte
+        <div style={{ fontSize: "0.72rem", color: C.textDim, lineHeight: 1.45, fontFamily: "'Inter', sans-serif" }}>
+          Usamos analytics para melhorar o produto. Você pode aceitar ou recusar. Consulte
           {" "}<a href="/termos.html" target="_blank" rel="noreferrer" style={{ color: C.goldMid }}>Termos</a>
           {" "}e{" "}
           <a href="/privacidade.html" target="_blank" rel="noreferrer" style={{ color: C.goldMid }}>Privacidade</a>.
@@ -516,13 +635,15 @@ export default function App() {
       </div>
       <div style={{ display: "flex", gap: "0.5rem", justifyContent: isMobile ? "flex-end" : "center" }}>
         <button
+          type="button"
           onClick={() => setConsent("denied")}
           style={{
             background: "transparent",
             border: `1px solid ${C.border}`,
             color: C.textDim,
-            padding: "0.5rem 0.9rem",
-            fontSize: "0.72rem",
+            padding: "0.55rem 1rem",
+            minHeight: "38px",
+            fontSize: "0.74rem",
             borderRadius: "999px",
             cursor: "pointer",
             fontFamily: "'Inter', sans-serif",
@@ -532,13 +653,15 @@ export default function App() {
           Recusar
         </button>
         <button
+          type="button"
           onClick={() => setConsent("granted")}
           style={{
             background: `linear-gradient(135deg,${C.gold},${C.goldMid})`,
             border: "none",
             color: "#fff",
-            padding: "0.5rem 0.95rem",
-            fontSize: "0.72rem",
+            padding: "0.55rem 1.05rem",
+            minHeight: "38px",
+            fontSize: "0.74rem",
             borderRadius: "999px",
             cursor: "pointer",
             fontFamily: "'Inter', sans-serif",
@@ -578,11 +701,22 @@ export default function App() {
           localStorage.setItem("keyType", type);
           setKeyType(type);
           setGenLimit(limit);
-          if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); }
-          if (key) { setActivatedKey(key); }
+          if (expiresAt) {
+            setGenExpiresAt(expiresAt);
+            localStorage.setItem("genExpiresAt", expiresAt);
+          } else {
+            setGenExpiresAt(null);
+            localStorage.removeItem("genExpiresAt");
+          }
+          setActivatedKey(key || null);
           setShowActivation(false);
         }}
         onSkip={() => {
+          try {
+            localStorage.setItem("activation_skipped", "1");
+          } catch {
+            // ignore
+          }
           setKeyType("free");
           setGenLimit(3);
           setShowActivation(false);
@@ -599,13 +733,11 @@ export default function App() {
         ::-webkit-scrollbar-thumb{background:${C.goldLight};border-radius:3px;}
         ::-webkit-scrollbar-track{background:transparent;}
         button{transition:all 0.15s ease;}
-        button:hover:not(:disabled){opacity:0.85;}
-        button:active:not(:disabled){transform:scale(0.97);}
+        button:not(.no-btn-shrink):hover:not(:disabled){opacity:0.85;}
+        button:not(.no-btn-shrink):active:not(:disabled){transform:scale(0.97);}
         details>summary{list-style:none;}details>summary::-webkit-details-marker{display:none;}
-        @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
         @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
         @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-        @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
         .tab-fade{animation:fadeIn 0.2s ease;}
         .card-grid > div { animation: cardEntrance 0.3s ease both; }
         .card-grid > div:nth-child(1) { animation-delay: 0ms; }
@@ -621,7 +753,19 @@ export default function App() {
       `}</style>
 
       {focusQueue && (
-        <FocusMode queue={focusQueue} onClose={() => setFocusQueue(null)} onRate={handleRateWithStreak} onUndoRating={handleUndoRating} onSessionEnd={handleSessionEnd} onFlag={handleFlag} cards={cards} C={C} dark={dark} isMobile={isMobile} />
+        <FocusMode
+          queue={focusQueue}
+          onClose={() => setFocusQueue(null)}
+          onRate={handleRateWithStreak}
+          onUndoRating={handleUndoRating}
+          onSessionEnd={handleSessionEnd}
+          onFlag={handleFlag}
+          onEditCard={setEditingCard}
+          cards={cards}
+          C={C}
+          dark={dark}
+          isMobile={isMobile}
+        />
       )}
       {editingCard && (
         <CardFormModal card={editingCard} onSave={handleSaveCard} onClose={() => setEditingCard(null)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
@@ -630,12 +774,49 @@ export default function App() {
         <CardFormModal onSave={handleSaveCard} onClose={() => setShowManualCreate(false)} C={C} allMaterias={derivedMaterias} allSubcatMap={derivedSubcatMap} />
       )}
       {showConta && (
-        <ContaModal user={user} keyType={keyType} genUsedToday={genUsedToday} genLimit={genLimit} planLimits={planLimits} genExpiresAt={genExpiresAt} activatedKey={activatedKey}
-          onActivated={(type, limit, expiresAt, key) => { localStorage.setItem("keyType", type); setKeyType(type); setGenLimit(limit); if (expiresAt) { setGenExpiresAt(expiresAt); localStorage.setItem("genExpiresAt", expiresAt); } if (key) { setActivatedKey(key); } }}
-          cards={cards} archived={archived} dataRef={dataRef} onImport={handleImport}
+        <ContaModal
+          user={user}
+          keyType={keyType}
+          genUsedToday={genUsedToday}
+          genLimit={genLimit}
+          planLimits={planLimits}
+          genExpiresAt={genExpiresAt}
+          activatedKey={activatedKey}
+          onActivated={(type, limit, expiresAt, key) => {
+            localStorage.setItem("keyType", type);
+            setKeyType(type);
+            setGenLimit(limit);
+            if (expiresAt) {
+              setGenExpiresAt(expiresAt);
+              localStorage.setItem("genExpiresAt", expiresAt);
+            } else {
+              setGenExpiresAt(null);
+              localStorage.removeItem("genExpiresAt");
+            }
+            setActivatedKey(key || null);
+          }}
+          cards={cards}
+          archived={archived}
+          dataRef={dataRef}
+          onImport={handleImport}
           onClose={() => setShowConta(false)}
           onLogout={handleLogout}
-          C={C} />
+          persist={persist}
+          onOpenAdmin={() => {
+            setShowConta(false);
+            setShowAdmin(true);
+          }}
+          onAccountDeleted={handleLogout}
+          C={C}
+        />
+      )}
+      {showAdmin && (
+        <AdminModal
+          isOpen={showAdmin}
+          onClose={() => setShowAdmin(false)}
+          C={C}
+          isMobile={isMobile}
+        />
       )}
 
       <ArchiveModal C={C} isMobile={isMobile} archived={archived} onClear={clearArchive} onRestore={restoreCard} onDelete={deleteArchived} />
@@ -671,13 +852,67 @@ export default function App() {
 
         {activeTab === "cards" && (
           <div className="tab-fade" key="cards">
-            <CardsTab archiveCard={archiveCard} archiveCards={archiveCards} deleteCards={deleteCards} changeMateriaBatch={changeMateriaBatch} genUsedToday={genUsedToday} keyType={keyType} genLimit={genLimit} planLimits={planLimits} generateEstimate={generateEstimate} input={input} setInput={setInput} loading={loading} streamingCards={streamingCards} handleGenerate={handleGenerate} status={status} cards={cards} genMateria={genMateria} setGenMateria={setGenMateria} derivedMaterias={derivedMaterias} genSubmateria={genSubmateria} setGenSubmateria={setGenSubmateria} derivedSubcatMap={derivedSubcatMap} handleInputFocus={handleInputFocus} handleInputBlur={handleInputBlur} isMobile={isMobile} C={C} textInpSt={textInpSt} setEditingCard={setEditingCard} setShowManualCreate={setShowManualCreate} changeMateria={changeMateria} handleFlag={handleFlag} />
+            <CardsTab
+              archiveCard={archiveCard}
+              archiveCards={archiveCards}
+              deleteCards={deleteCards}
+              changeMateriaBatch={changeMateriaBatch}
+              genUsedToday={genUsedToday}
+              keyType={keyType}
+              genLimit={genLimit}
+              planLimits={planLimits}
+              generateEstimate={generateEstimate}
+              input={input}
+              setInput={setInput}
+              loading={loading}
+              streamingCards={streamingCards}
+              handleGenerate={handleGenerate}
+              cancelGeneration={cancelGeneration}
+              studyMode={studyMode}
+              setStudyMode={setStudyMode}
+              status={status}
+              cards={cards}
+              genMateria={genMateria}
+              setGenMateria={setGenMateria}
+              derivedMaterias={derivedMaterias}
+              genSubmateria={genSubmateria}
+              setGenSubmateria={setGenSubmateria}
+              derivedSubcatMap={derivedSubcatMap}
+              handleInputFocus={handleInputFocus}
+              handleInputBlur={handleInputBlur}
+              isMobile={isMobile}
+              C={C}
+              textInpSt={textInpSt}
+              setEditingCard={setEditingCard}
+              setShowManualCreate={setShowManualCreate}
+              changeMateria={changeMateria}
+              handleFlag={handleFlag}
+              onLoadStarterDeck={handleLoadStarterDeck}
+            />
           </div>
         )}
 
         {activeTab === "estudar" && (
           <div className="tab-fade" key="estudar">
-            <StudyTab studyPool={studyPool} studyDue={studyDue} studyFilter={studyFilter} setStudyFilter={setStudyFilter} studyMateria={studyMateria} setStudyMateria={setStudyMateria} derivedMaterias={derivedMaterias} studySub={studySub} setStudySub={setStudySub} derivedSubcatMap={derivedSubcatMap} C={C} isMobile={isMobile} setFocusQueue={setFocusQueue} flaggedCnt={flaggedCnt} />
+            <StudyTab
+              studyPool={studyPool}
+              studyDue={studyDue}
+              studyFilter={studyFilter}
+              setStudyFilter={setStudyFilter}
+              studyMateria={studyMateria}
+              setStudyMateria={setStudyMateria}
+              derivedMaterias={derivedMaterias}
+              studySub={studySub}
+              setStudySub={setStudySub}
+              derivedSubcatMap={derivedSubcatMap}
+              C={C}
+              isMobile={isMobile}
+              setFocusQueue={setFocusQueue}
+              flaggedCnt={flaggedCnt}
+              totalCardsCount={cards.length}
+              onLoadStarterDeck={handleLoadStarterDeck}
+              onGoToCards={() => setActiveTab("cards")}
+            />
           </div>
         )}
 
@@ -703,6 +938,7 @@ export default function App() {
         {/* ── Botão voltar ao topo ── */}
         {scrolled && activeTab === "cards" && (
           <button
+            type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             aria-label="Voltar ao topo da página"
             title="Voltar ao topo"

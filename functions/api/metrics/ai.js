@@ -1,9 +1,8 @@
-// AI metrics admin API:
-// - GET: painel operacional de IA para administradores (p50/p90/avg, providers, erros recentes).
-// - Autenticação: header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
-// - Usa: ../../_lib/ai-metrics.js (getAiOperationsSummary).
+// functions/api/metrics/ai.js
+// GET: painel operacional completo de IA para administradores.
+
 import { createRequestTrace, trackedJson } from "../observability.js";
-import { getAiOperationsSummary } from "../../_lib/ai-metrics.js";
+import { getAiOperationsSummary, sanitizeWindowHours } from "../../_lib/ai-metrics.js";
 import { verifyAdminSecret } from "../../_lib/security.js";
 
 async function isAdminAuthorized(context) {
@@ -25,11 +24,12 @@ export async function onRequestGet(context) {
     }
 
     const url = new URL(context.request.url);
-    const windowHours = Number(url.searchParams.get("windowHours") || "24");
+    const windowHours = sanitizeWindowHours(url.searchParams.get("windowHours"), 24);
     const summary = await getAiOperationsSummary(context, { windowHours });
     return trackedJson(context, trace, summary, 200);
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message || "Erro interno" }, 500, {
+    console.error("[metrics/ai] Erro interno:", err);
+    return trackedJson(context, trace, { error: "Erro interno ao consultar métricas." }, 500, {
       error: err,
     });
   }

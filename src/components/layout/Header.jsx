@@ -56,19 +56,34 @@ export default function Header({
       <div style={{ display: "flex", alignItems: "center", gap: isMobile ? "0.6rem" : "0.85rem", minWidth: 0 }}>
         <BalancaIcon color={C.goldMid} size={isMobile ? 26 : 32} />
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
-          <h1 style={{
-            margin: 0,
-            fontSize: "clamp(0.95rem, 2.5vw, 1.25rem)",
-            fontWeight: 600,
-            color: C.text,
-            fontFamily: "'Lora', Georgia, serif",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            letterSpacing: "-0.01em",
-          }}>
-            Flashcards Jurídicos
-          </h1>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{
+              margin: 0,
+              fontSize: "clamp(0.95rem, 2.5vw, 1.2rem)",
+              fontWeight: 600,
+              color: C.text,
+              fontFamily: "'Lora', Georgia, serif",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              letterSpacing: "-0.01em",
+              lineHeight: 1.15,
+            }}>
+              EstudeFlashcards
+            </h1>
+            <div style={{
+              fontSize: isMobile ? "0.58rem" : "0.64rem",
+              color: C.textDim,
+              fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+              letterSpacing: "0.04em",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              lineHeight: 1.1,
+            }}>
+              Concursos &amp; OAB
+            </div>
+          </div>
           {canAccessBeta && (
             <span style={{
               display: "inline-flex",

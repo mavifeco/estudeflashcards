@@ -1,9 +1,10 @@
-// Metrics CSV export (admin):
-// - GET: retorna CSV com linhas da tabela `ai_request_metrics` filtrável por janela, provider e limite.
-// - Autenticação: header `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
-// - Uso: útil para análises offline, auditoria e exportação rápida de métricas.
+// functions/api/metrics/export.js
+// GET: retorna CSV com linhas de `ai_request_metrics` para administradores.
+// Autenticação: `x-admin-secret` comparado com `AI_METRICS_ADMIN_SECRET` ou `FEATURE_FLAGS_ADMIN_SECRET`.
+
 import { createRequestTrace, trackedJson } from "../observability.js";
 import { verifyAdminSecret } from "../../_lib/security.js";
+import { sanitizeWindowHours } from "../../_lib/ai-metrics.js";
 
 async function isAdminAuthorized(context) {
   return verifyAdminSecret(context, {
@@ -32,11 +33,8 @@ export async function onRequestGet(context) {
     }
 
     const url = new URL(context.request.url);
-
-    const rawWindowHours = Number(url.searchParams.get("windowHours") || "24");
-    const windowHours = Number.isFinite(rawWindowHours)
-      ? Math.min(720, Math.max(1, Math.floor(rawWindowHours)))
-      : 24;
+    const windowHours = sanitizeWindowHours(url.searchParams.get("windowHours"), 24);
+    const cutoffIso = new Date(Date.now() - windowHours * 3600_000).toISOString();
 
     const rawProvider = url.searchParams.get("provider");
     const provider = rawProvider && /^[a-zA-Z0-9._:/-]{1,80}$/.test(rawProvider)
@@ -44,27 +42,42 @@ export async function onRequestGet(context) {
       : null;
 
     const rawLimit = Number(url.searchParams.get("limit") || "1000");
-    const limit = Number.isFinite(rawLimit)
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0
       ? Math.min(5000, Math.max(1, Math.floor(rawLimit)))
       : 1000;
 
-    let sql = `SELECT id, created_at, endpoint, status, duration_ms, provider_final, providers_json, error_code, error_message, user_id, key_type
-               FROM ai_request_metrics
-               WHERE created_at >= datetime('now', ?)`;
-    const params = [`-${windowHours} hours`];
+    const buildQuery = (includeTokenCols) => {
+      const cols = includeTokenCols
+        ? "id, created_at, endpoint, status, duration_ms, provider_final, model, prompt_tokens, completion_tokens, providers_json, error_code, error_message, user_id, key_type"
+        : "id, created_at, endpoint, status, duration_ms, provider_final, providers_json, error_code, error_message, user_id, key_type";
+      let sql = `SELECT ${cols} FROM ai_request_metrics WHERE created_at >= ?`;
+      const params = [cutoffIso];
 
-    if (provider) {
-      sql += " AND (provider_final = ? OR providers_json LIKE ? )";
-      params.push(provider, `%"provider":"${provider}"%`);
+      if (provider) {
+        sql += " AND (provider_final = ? OR providers_json LIKE ?)";
+        params.push(provider, `%"provider":"${provider}"%`);
+      }
+
+      sql += " ORDER BY created_at DESC LIMIT ?";
+      params.push(limit);
+      return { sql, params };
+    };
+
+    let includeTokens = true;
+    let rows;
+    try {
+      const q = buildQuery(true);
+      rows = await context.env.DB.prepare(q.sql).bind(...q.params).all();
+    } catch {
+      includeTokens = false;
+      const q = buildQuery(false);
+      rows = await context.env.DB.prepare(q.sql).bind(...q.params).all();
     }
 
-    sql += " ORDER BY created_at DESC LIMIT ?";
-    params.push(limit.toString());
-
-    const rows = await context.env.DB.prepare(sql).bind(...params).all();
     const results = (rows && rows.results) || [];
-
-    const headers = ["id","created_at","endpoint","status","duration_ms","provider_final","providers_json","error_code","error_message","user_id","key_type"];
+    const headers = includeTokens
+      ? ["id", "created_at", "endpoint", "status", "duration_ms", "provider_final", "model", "prompt_tokens", "completion_tokens", "providers_json", "error_code", "error_message", "user_id", "key_type"]
+      : ["id", "created_at", "endpoint", "status", "duration_ms", "provider_final", "providers_json", "error_code", "error_message", "user_id", "key_type"];
     const csvRows = [headers.join(",")];
 
     for (const r of results) {
@@ -81,9 +94,12 @@ export async function onRequestGet(context) {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename=ai_metrics_${Date.now()}.csv`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message || "Erro interno" }, 500, { error: err });
+    console.error("[metrics/export] Erro interno:", err);
+    return trackedJson(context, trace, { error: "Erro interno ao exportar métricas." }, 500, { error: err });
   }
 }

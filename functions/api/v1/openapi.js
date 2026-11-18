@@ -1,5 +1,5 @@
 // OpenAPI spec endpoint:
-// - GET: retorna o contrato OpenAPI v1 em JSON descrevendo as rotas públicas e schemas.
+// - GET: retorna o contrato OpenAPI v1 em JSON descrevendo as rotas públicas, autenticadas e administrativas.
 // - Uso: útil para documentação automatizada e ferramentas de cliente.
 import { createRequestTrace, trackedJson } from "../observability.js";
 
@@ -7,14 +7,14 @@ const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "EstudeFlashcards API",
-    version: "1.0.0",
-    description: "Contrato oficial v1 da API, compativel com as rotas atuais.",
+    version: "1.1.0",
+    description: "Contrato oficial v1 da API, compatível com as rotas atuais.",
   },
   paths: {
     "/api/auth/login": {
       post: {
         tags: ["auth"],
-        summary: "Autentica usuario via Google OAuth",
+        summary: "Autentica usuário via Google OAuth ou chave dev",
         requestBody: {
           required: true,
           content: {
@@ -33,23 +33,13 @@ const OPENAPI_SPEC = {
         },
         responses: {
           200: {
-            description: "Login efetuado",
+            description: "Login efetuado (sessão gravada em cookie HttpOnly)",
             content: {
               "application/json": {
                 schema: {
                   type: "object",
                   properties: {
-                    user: {
-                      type: "object",
-                      properties: {
-                        id: { type: "string" },
-                        email: { type: "string" },
-                        name: { type: "string" },
-                        google_id: { type: "string" },
-                      },
-                      required: ["id", "email", "name", "google_id"],
-                      additionalProperties: true,
-                    },
+                    user: { $ref: "#/components/schemas/UserProfile" },
                   },
                   required: ["user"],
                   additionalProperties: true,
@@ -58,6 +48,104 @@ const OPENAPI_SPEC = {
             },
           },
           400: { $ref: "#/components/responses/Error" },
+          401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
+          404: { $ref: "#/components/responses/Error" },
+          409: { $ref: "#/components/responses/Error" },
+          429: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+          503: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
+    "/api/auth/me": {
+      get: {
+        tags: ["auth"],
+        summary: "Valida sessão atual via cookie HttpOnly e aplica sliding refresh",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Sessão ativa",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    user: { $ref: "#/components/schemas/UserProfile" },
+                  },
+                  required: ["user"],
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Error" },
+          404: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
+    "/api/auth/logout": {
+      post: {
+        tags: ["auth"],
+        summary: "Encerra sessão, limpa cookie HttpOnly e revoga o JWT atual",
+        responses: {
+          200: {
+            description: "Logout concluído",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                    message: { type: "string" },
+                  },
+                  required: ["success"],
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/account": {
+      delete: {
+        tags: ["account"],
+        summary: "Exclui permanentemente a conta do usuário e todos os seus dados (LGPD)",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  confirm: { type: "string", enum: ["EXCLUIR"] },
+                },
+                required: ["confirm"],
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: "Conta e dados excluídos",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                  },
+                  required: ["success"],
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          400: { $ref: "#/components/responses/Error" },
+          401: { $ref: "#/components/responses/Error" },
           500: { $ref: "#/components/responses/Error" },
         },
       },
@@ -65,11 +153,20 @@ const OPENAPI_SPEC = {
     "/api/sync": {
       get: {
         tags: ["sync"],
-        summary: "Retorna estado persistido do usuario",
+        summary: "Retorna estado completo ou incremental (?since) do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        parameters: [
+          {
+            in: "query",
+            name: "since",
+            required: false,
+            schema: { type: "string" },
+            description: "Timestamp ISO-8601 para sincronização incremental por delta",
+          },
+        ],
         responses: {
           200: {
-            description: "Estado do app",
+            description: "Estado do app (full ou delta)",
             content: {
               "application/json": {
                 schema: {
@@ -90,7 +187,7 @@ const OPENAPI_SPEC = {
       },
       post: {
         tags: ["sync"],
-        summary: "Persiste estado completo do usuario",
+        summary: "Persiste deltas ou estado completo do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -112,6 +209,7 @@ const OPENAPI_SPEC = {
                   type: "object",
                   properties: {
                     success: { type: "boolean" },
+                    updatedAt: { type: "string" },
                   },
                   required: ["success"],
                   additionalProperties: true,
@@ -129,11 +227,11 @@ const OPENAPI_SPEC = {
     "/api/activate": {
       get: {
         tags: ["activation"],
-        summary: "Consulta status da chave do usuario",
+        summary: "Consulta status da chave e entitlements do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         responses: {
           200: {
-            description: "Status de ativacao",
+            description: "Status de ativação",
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/ActivateStatus" },
@@ -146,7 +244,7 @@ const OPENAPI_SPEC = {
       },
       post: {
         tags: ["activation"],
-        summary: "Vincula chave de ativacao ao usuario",
+        summary: "Vincula atomicamente uma chave de ativação ao usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -187,12 +285,14 @@ const OPENAPI_SPEC = {
           401: { $ref: "#/components/responses/Error" },
           404: { $ref: "#/components/responses/Error" },
           409: { $ref: "#/components/responses/Error" },
+          410: { $ref: "#/components/responses/Error" },
+          429: { $ref: "#/components/responses/Error" },
           500: { $ref: "#/components/responses/Error" },
         },
       },
       delete: {
         tags: ["activation"],
-        summary: "Invalida chave atual do usuario",
+        summary: "Invalida permanentemente a chave atual do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         responses: {
           200: {
@@ -219,7 +319,7 @@ const OPENAPI_SPEC = {
     "/api/generate": {
       post: {
         tags: ["cards"],
-        summary: "Gera flashcards via IA",
+        summary: "Gera flashcards via IA (JSON ou SSE streaming)",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -228,13 +328,18 @@ const OPENAPI_SPEC = {
               schema: {
                 type: "object",
                 properties: {
-                  payload: { type: "string" },
-                  subject: { type: "string" },
+                  payload: { type: "string", maxLength: 12000 },
+                  subject: { type: "string", maxLength: 120 },
                   subcats: {
                     type: "array",
                     items: { type: "string" },
                   },
                   sourceType: { type: "string", enum: ["raw_input", "explanation_bundle"] },
+                  studyMode: {
+                    type: "string",
+                    enum: ["padrao", "lei_seca", "jurisprudencia", "caderno_erros", "cebraspe"],
+                  },
+                  stream: { type: "boolean" },
                 },
                 required: ["payload"],
                 additionalProperties: true,
@@ -244,7 +349,7 @@ const OPENAPI_SPEC = {
         },
         responses: {
           200: {
-            description: "Cards gerados",
+            description: "Array de cards gerados ou stream SSE (text/event-stream)",
             content: {
               "application/json": {
                 schema: {
@@ -256,20 +361,21 @@ const OPENAPI_SPEC = {
           },
           400: { $ref: "#/components/responses/Error" },
           401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
           429: { $ref: "#/components/responses/Error" },
           500: { $ref: "#/components/responses/Error" },
+          502: { $ref: "#/components/responses/Error" },
         },
       },
     },
-    
     "/api/flags": {
       get: {
         tags: ["flags"],
-        summary: "Retorna flags resolvidas por tipo de chave e overrides do usuario",
+        summary: "Retorna flags resolvidas por tipo de chave e overrides do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         responses: {
           200: {
-            description: "Flags do usuario",
+            description: "Flags do usuário",
             content: {
               "application/json": {
                 schema: {
@@ -293,7 +399,7 @@ const OPENAPI_SPEC = {
       },
       post: {
         tags: ["flags"],
-        summary: "Define override de flag por usuario (admin)",
+        summary: "Define ou remove override de flag por usuário (admin dev + segredo)",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         parameters: [
           {
@@ -313,8 +419,9 @@ const OPENAPI_SPEC = {
                   userId: { type: "string" },
                   flagName: { type: "string" },
                   enabled: { type: "boolean" },
+                  remove: { type: "boolean" },
                 },
-                required: ["userId", "flagName", "enabled"],
+                required: ["userId", "flagName"],
                 additionalProperties: true,
               },
             },
@@ -322,7 +429,7 @@ const OPENAPI_SPEC = {
         },
         responses: {
           200: {
-            description: "Override salvo",
+            description: "Override salvo ou removido",
             content: {
               "application/json": {
                 schema: {
@@ -332,8 +439,9 @@ const OPENAPI_SPEC = {
                     userId: { type: "string" },
                     flagName: { type: "string" },
                     enabled: { type: "boolean" },
+                    removed: { type: "boolean" },
                   },
-                  required: ["success", "userId", "flagName", "enabled"],
+                  required: ["success", "userId", "flagName"],
                   additionalProperties: true,
                 },
               },
@@ -347,11 +455,10 @@ const OPENAPI_SPEC = {
         },
       },
     },
-    
     "/api/entitlements": {
       get: {
         tags: ["entitlements"],
-        summary: "Retorna entitlements do usuário (enforced e simulado)",
+        summary: "Retorna entitlements resolvidos do usuário",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         responses: {
           200: {
@@ -371,7 +478,7 @@ const OPENAPI_SPEC = {
       },
       post: {
         tags: ["entitlements"],
-        summary: "Define ou remove override de entitlement por usuário (admin)",
+        summary: "Define ou remove override de entitlement por usuário (admin dev + segredo)",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         parameters: [
           {
@@ -418,10 +525,122 @@ const OPENAPI_SPEC = {
         },
       },
     },
+    "/api/admin/users": {
+      get: {
+        tags: ["admin"],
+        summary: "Lista e busca usuários com plano, validade, consumo hoje e cards (admin dev)",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        parameters: [
+          {
+            in: "query",
+            name: "q",
+            required: false,
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Lista de usuários",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    users: {
+                      type: "array",
+                      items: { type: "object", additionalProperties: true },
+                    },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+        },
+      },
+      post: {
+        tags: ["admin"],
+        summary: "Cria ou revoga chaves de ativação (admin dev)",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  action: { type: "string", enum: ["create_key", "revoke_key"] },
+                  keyType: { type: "string", enum: ["test", "paid"] },
+                  expiresInDays: { type: "number" },
+                  key: { type: "string" },
+                },
+                required: ["action"],
+                additionalProperties: true,
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: "Operação executada",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          400: { $ref: "#/components/responses/Error" },
+          401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
+    "/api/admin/housekeeping": {
+      post: {
+        tags: ["admin"],
+        summary: "Executa limpeza de contadores, métricas antigas, eventos e tokens expirados",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        parameters: [
+          {
+            in: "header",
+            name: "x-admin-secret",
+            required: false,
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Contagem de registros removidos",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                    purged: { type: "object", additionalProperties: { type: "number" } },
+                    timestamp: { type: "string" },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
     "/api/metrics/estimate": {
       get: {
         tags: ["metrics"],
-        summary: "Retorna estimativa de tempo para geração e explicação",
+        summary: "Retorna estimativa de tempo de latência (p50/p90/avg)",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         responses: {
           200: {
@@ -443,7 +662,7 @@ const OPENAPI_SPEC = {
     "/api/metrics/summary": {
       get: {
         tags: ["metrics"],
-        summary: "Resumo operacional de IA para usuarios autenticados",
+        summary: "Resumo operacional de IA para usuários dev/test",
         security: [{ cookieAuth: [] }, { bearerAuth: [] }],
         parameters: [
           {
@@ -455,7 +674,7 @@ const OPENAPI_SPEC = {
         ],
         responses: {
           200: {
-            description: "Resumo de latencia/saude por provider",
+            description: "Resumo de latência/saúde por provider",
             content: {
               "application/json": {
                 schema: {
@@ -466,6 +685,41 @@ const OPENAPI_SPEC = {
             },
           },
           401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
+    "/api/metrics/reset": {
+      post: {
+        tags: ["metrics"],
+        summary: "Remove métricas recentes do usuário dev autenticado",
+        security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+        parameters: [
+          {
+            in: "query",
+            name: "windowHours",
+            required: false,
+            schema: { type: "number" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Métricas removidas",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    ok: { type: "boolean" },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          401: { $ref: "#/components/responses/Error" },
+          403: { $ref: "#/components/responses/Error" },
           500: { $ref: "#/components/responses/Error" },
         },
       },
@@ -473,7 +727,7 @@ const OPENAPI_SPEC = {
     "/api/metrics/ai": {
       get: {
         tags: ["metrics"],
-        summary: "Painel operacional de IA (admin)",
+        summary: "Painel operacional completo de IA (admin)",
         parameters: [
           {
             in: "header",
@@ -497,6 +751,51 @@ const OPENAPI_SPEC = {
                   type: "object",
                   additionalProperties: true,
                 },
+              },
+            },
+          },
+          403: { $ref: "#/components/responses/Error" },
+          500: { $ref: "#/components/responses/Error" },
+          503: { $ref: "#/components/responses/Error" },
+        },
+      },
+    },
+    "/api/metrics/export": {
+      get: {
+        tags: ["metrics"],
+        summary: "Exporta métricas brutas de IA em CSV (admin)",
+        parameters: [
+          {
+            in: "header",
+            name: "x-admin-secret",
+            required: true,
+            schema: { type: "string" },
+          },
+          {
+            in: "query",
+            name: "windowHours",
+            required: false,
+            schema: { type: "number" },
+          },
+          {
+            in: "query",
+            name: "provider",
+            required: false,
+            schema: { type: "string" },
+          },
+          {
+            in: "query",
+            name: "limit",
+            required: false,
+            schema: { type: "number" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Arquivo CSV com métricas de requisições",
+            content: {
+              "text/csv": {
+                schema: { type: "string" },
               },
             },
           },
@@ -541,7 +840,7 @@ const OPENAPI_SPEC = {
     },
     responses: {
       Error: {
-        description: "Erro padrao",
+        description: "Erro padrão",
         content: {
           "application/json": {
             schema: { $ref: "#/components/schemas/ErrorResponse" },
@@ -550,6 +849,17 @@ const OPENAPI_SPEC = {
       },
     },
     schemas: {
+      UserProfile: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          email: { type: "string" },
+          name: { type: "string" },
+          google_id: { type: "string" },
+        },
+        required: ["id", "email", "name"],
+        additionalProperties: true,
+      },
       ErrorResponse: {
         type: "object",
         properties: {
@@ -557,7 +867,7 @@ const OPENAPI_SPEC = {
           limitReached: { type: "boolean" },
           keyType: { type: "string" },
           usedToday: { type: "number" },
-          dailyLimit: { type: "number" },
+          dailyLimit: { type: ["number", "null"] },
         },
         required: ["error"],
         additionalProperties: true,
@@ -589,6 +899,7 @@ const OPENAPI_SPEC = {
           frente: { type: "string" },
           verso_resposta: { type: "string" },
           verso_fundamentacao: { type: "string" },
+          tipo: { type: "string", enum: ["basic", "cloze", "certo_errado"] },
         },
         required: ["frente", "verso_resposta", "verso_fundamentacao"],
         additionalProperties: true,

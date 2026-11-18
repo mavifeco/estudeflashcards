@@ -1,5 +1,5 @@
 // functions/api/auth/logout.js
-// Endpoint POST — encerra a sessão e invalida o cookie HttpOnly no navegador.
+// Endpoint POST — encerra a sessão, revoga o JWT e invalida o cookie HttpOnly no navegador.
 
 import { buildLogoutCookie, getTokenFromRequest, revokeJWT } from "./jwt-utils.js";
 import { createRequestTrace, trackedJson } from "../observability.js";

@@ -1,6 +1,7 @@
-// Metrics estimate API:
-// - GET: retorna estimativas de latência/tempo para endpoints de IA (p50/p90/avg) usando `getAiEstimateSummary`.
-// - Uso: autorizado para usuários autenticados; útil para ajustar UX e informar tempos esperados.
+// functions/api/metrics/estimate.js
+// GET: retorna apenas estimativas de latência (p50/p90/avg) para `generate`,
+// com cache em memória (60s) e consulta limitada no D1 (sem expor contagens globais).
+
 import { getUserIdFromRequest } from "../auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { getAiEstimateSummary } from "../../_lib/ai-metrics.js";
@@ -19,7 +20,8 @@ export async function onRequestGet(context) {
     const summary = await getAiEstimateSummary(context, { windowHours: 24 });
     return trackedJson(context, trace, summary, 200);
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message || "Erro interno" }, 500, {
+    console.error("[metrics/estimate] Erro interno:", err);
+    return trackedJson(context, trace, { error: "Erro interno ao calcular estimativa." }, 500, {
       error: err,
     });
   }

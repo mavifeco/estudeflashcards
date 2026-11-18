@@ -71,12 +71,16 @@ export const useAppStore = create((set) => ({
   setShowManualCreate: (val) => set({ showManualCreate: val }),
   editingCard: null,
   setEditingCard: (val) => set({ editingCard: val }),
+  showAdmin: false,
+  setShowAdmin: (val) => set({ showAdmin: val }),
 
   // Sync State
   syncStatus: 'synced', // 'synced' | 'syncing' | 'error' | 'offline'
   setSyncStatus: (val) => set({ syncStatus: val }),
   lastSyncAt: null,
   setLastSyncAt: (val) => set({ lastSyncAt: val }),
+  initialSyncDone: false,
+  setInitialSyncDone: (val) => set({ initialSyncDone: val }),
 
   // Stats & Progress
   streak: { count: 0, lastDate: null },

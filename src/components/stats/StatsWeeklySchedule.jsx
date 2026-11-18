@@ -1,7 +1,6 @@
 import { memo } from "react";
-import { mkId, todayLocal } from "../../utils/appCore.js";
+import { mkId, todayLocal, isDue } from "../../utils/appCore.js";
 
-const RATING_COLORS = { fail: "#ff0008", hard: "#ba8404", good: "#259404", easy: "#0011ff" };
 const RATING_LABELS = { fail: "Errei", hard: "Difícil", good: "Média", easy: "Fácil" };
 
 const StatsWeeklySchedule = memo(({
@@ -18,6 +17,15 @@ const StatsWeeklySchedule = memo(({
   novaRevisao,
   setNovaRevisao,
 }) => {
+  const isDarkTheme = C.bg === "#000000" || C.bg === "#1a1a18";
+  const ratingColors = {
+    fail: C.red,
+    hard: C.goldMid,
+    good: C.green,
+    easy: isDarkTheme ? "#60A5FA" : "#1A56B0",
+  };
+
+  const todayStr = todayLocal();
   const listaRevisoes = revisoes || [];
   const revisoesMap = {};
   listaRevisoes.forEach((r) => {
@@ -38,13 +46,15 @@ const StatsWeeklySchedule = memo(({
     };
   });
 
+  // Cards atrasados ou novos sem nextReview entram no dia de hoje (isDue)
   const srsMap = {};
   cards.forEach((c) => {
-    if (!c.nextReview) return;
-    if (!srsMap[c.nextReview]) srsMap[c.nextReview] = { fail: 0, hard: 0, good: 0, easy: 0, total: 0 };
+    const targetDay = isDue(c) ? todayStr : c.nextReview;
+    if (!targetDay) return;
+    if (!srsMap[targetDay]) srsMap[targetDay] = { fail: 0, hard: 0, good: 0, easy: 0, total: 0 };
     const lastKey = c.reviewHistory?.length ? c.reviewHistory[c.reviewHistory.length - 1].key : "fail";
-    if (srsMap[c.nextReview][lastKey] !== undefined) srsMap[c.nextReview][lastKey]++;
-    srsMap[c.nextReview].total++;
+    if (srsMap[targetDay][lastKey] !== undefined) srsMap[targetDay][lastKey]++;
+    srsMap[targetDay].total++;
   });
 
   const handleAddRevisao = () => {
@@ -57,7 +67,9 @@ const StatsWeeklySchedule = memo(({
   const handleToggleRevisao = (id) => onRevisoesChange(listaRevisoes.map((r) => (r.id === id ? { ...r, concluida: !r.concluida } : r)));
   const handleDeleteRevisao = (id) => onRevisoesChange(listaRevisoes.filter((r) => r.id !== id));
   const handleIniciarSRS = (ds, srs) => {
-    const cardsDodia = cards.filter((c) => c.nextReview === ds);
+    const cardsDodia = ds === todayStr
+      ? cards.filter(isDue)
+      : cards.filter((c) => c.nextReview === ds);
     setRevisaoSRSModal({ ds, cards: cardsDodia, total: srs.total });
     setSrsQtd(Math.min(srs.total, 10));
   };
@@ -77,11 +89,12 @@ const StatsWeeklySchedule = memo(({
             <label style={{ fontSize: "0.58rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", display: "block", marginBottom: "0.35rem" }}>Quantos revisar?</label>
             <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", marginBottom: "1.1rem" }}>
               <input type="range" min={1} max={revisaoSRSModal.total} value={srsQtd} onChange={(e) => setSrsQtd(Number(e.target.value))} style={{ flex: 1 }} />
-              <span style={{ fontSize: "1rem", fontWeight: "bold", color: C.goldMid, fontFamily: "'Inter', sans-serif", minWidth: "32px", textAlign: "right" }}>{srsQtd}</span>
+              <span style={{ fontSize: "1rem", fontWeight: "bold", color: C.goldMid, fontFamily: "'Inter', sans-serif", fontVariantNumeric: "tabular-nums", minWidth: "32px", textAlign: "right" }}>{srsQtd}</span>
             </div>
             <div style={{ display: "flex", gap: "0.5rem" }}>
-              <button onClick={() => setRevisaoSRSModal(null)} style={{ flex: 1, background: "none", border: `1px solid ${C.border}`, color: C.textDim, padding: "0.55rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "10px" }}>Cancelar</button>
+              <button type="button" onClick={() => setRevisaoSRSModal(null)} style={{ flex: 1, minHeight: "42px", background: "none", border: `1px solid ${C.border}`, color: C.textDim, padding: "0.55rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", cursor: "pointer", borderRadius: "10px" }}>Cancelar</button>
               <button
+                type="button"
                 onClick={() => {
                   const pool = revisaoSRSModal.cards.slice(0, srsQtd);
                   setRevisaoSRSModal(null);
@@ -89,7 +102,7 @@ const StatsWeeklySchedule = memo(({
                     onRevisoesChange([...listaRevisoes, { _srsSession: true, cardIds: pool.map((c) => c.id), id: "_srs_tmp" }]);
                   }
                 }}
-                style={{ flex: 1, background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, border: "none", color: "#fff", padding: "0.55rem", fontSize: "0.76rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: "pointer", borderRadius: "10px" }}
+                style={{ flex: 1, minHeight: "42px", background: `linear-gradient(135deg,${C.gold},${C.goldMid})`, border: "none", color: "#fff", padding: "0.55rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: "pointer", borderRadius: "10px" }}
               >
                 ▶ Iniciar
               </button>
@@ -107,28 +120,29 @@ const StatsWeeklySchedule = memo(({
         {/* Formulário lembrete */}
         <div style={{ padding: "0.6rem 1rem", borderBottom: `1px solid ${C.divider}`, display: "flex", gap: "0.5rem", alignItems: "flex-end", flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 180px" }}>
-            <div style={{ fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Lembrete</div>
+            <div style={{ fontSize: "0.54rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Lembrete</div>
             <input
               value={novaRevisao.texto}
               onChange={(e) => setNovaRevisao((p) => ({ ...p, texto: e.target.value }))}
               onKeyDown={(e) => { if (e.key === "Enter") handleAddRevisao(); }}
               placeholder="Ex: Rever Direito Civil"
-              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", boxSizing: "border-box" }}
+              style={{ width: "100%", minHeight: "38px", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", boxSizing: "border-box" }}
             />
           </div>
           <div style={{ flex: "0 0 auto" }}>
-            <div style={{ fontSize: "0.52rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Data</div>
+            <div style={{ fontSize: "0.54rem", color: C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "0.2rem" }}>Data</div>
             <input
               type="date"
               value={novaRevisao.data}
               onChange={(e) => setNovaRevisao((p) => ({ ...p, data: e.target.value }))}
-              style={{ background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", colorScheme: "auto" }}
+              style={{ minHeight: "38px", background: C.inputBg, border: `1px solid ${C.border}`, color: C.text, padding: "0.4rem 0.65rem", fontSize: "0.78rem", fontFamily: "'Inter', sans-serif", outline: "none", borderRadius: "10px", colorScheme: isDarkTheme ? "dark" : "light" }}
             />
           </div>
           <button
+            type="button"
             onClick={handleAddRevisao}
             disabled={!novaRevisao.texto.trim()}
-            style={{ height: "34px", padding: "0 1rem", background: novaRevisao.texto.trim() ? `linear-gradient(135deg,${C.gold},${C.goldMid})` : C.divider, color: novaRevisao.texto.trim() ? "#fff" : C.textFaint, border: "none", borderRadius: "10px", fontSize: "0.74rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: novaRevisao.texto.trim() ? "pointer" : "not-allowed", whiteSpace: "nowrap" }}
+            style={{ minHeight: "38px", padding: "0 1rem", background: novaRevisao.texto.trim() ? `linear-gradient(135deg,${C.gold},${C.goldMid})` : C.divider, color: novaRevisao.texto.trim() ? "#fff" : C.textFaint, border: "none", borderRadius: "10px", fontSize: "0.74rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", cursor: novaRevisao.texto.trim() ? "pointer" : "not-allowed", whiteSpace: "nowrap" }}
           >
             + Add
           </button>
@@ -155,7 +169,7 @@ const StatsWeeklySchedule = memo(({
               >
                 {/* Cabeçalho do dia */}
                 <div style={{ marginBottom: "0.45rem", display: "flex", alignItems: "baseline", gap: "0.3rem", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "bold", lineHeight: 1, color: dia.isToday ? C.goldMid : C.text, fontFamily: "'Inter', sans-serif" }}>{dia.dayNum}</span>
+                  <span style={{ fontSize: "1.2rem", fontWeight: "bold", lineHeight: 1, color: dia.isToday ? C.goldMid : C.text, fontFamily: "'Inter', sans-serif", fontVariantNumeric: "tabular-nums" }}>{dia.dayNum}</span>
                   <span style={{ fontSize: "0.62rem", color: dia.isToday ? C.goldMid : C.textFaint, fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: dia.isToday ? "bold" : "normal" }}>{dia.weekDay}</span>
                   {dia.isToday && <span style={{ fontSize: "0.48rem", background: C.goldMid, color: "#fff", borderRadius: "3px", padding: "0.05rem 0.28rem", fontFamily: "'Inter', sans-serif", fontWeight: "bold", marginLeft: "auto" }}>hoje</span>}
                 </div>
@@ -171,10 +185,20 @@ const StatsWeeklySchedule = memo(({
                         <div
                           key={k}
                           title={RATING_LABELS[k]}
-                          style={{ display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", background: RATING_COLORS[k] + "22", border: `1.5px solid ${RATING_COLORS[k]}55`, borderRadius: "8px", padding: "6px 4px", gap: "2px" }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexDirection: "column",
+                            background: ratingColors[k] + "22",
+                            border: `1.5px solid ${ratingColors[k]}66`,
+                            borderRadius: "8px",
+                            padding: "6px 4px",
+                            gap: "2px",
+                          }}
                         >
-                          <span style={{ fontSize: "0.88rem", color: RATING_COLORS[k], fontFamily: "'Inter', sans-serif", fontWeight: "bold", lineHeight: 1 }}>{srs[k]}</span>
-                          <span style={{ fontSize: "0.42rem", color: RATING_COLORS[k], fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.06em", opacity: 0.8 }}>{RATING_LABELS[k]}</span>
+                          <span style={{ fontSize: "0.88rem", color: ratingColors[k], fontFamily: "'Inter', sans-serif", fontVariantNumeric: "tabular-nums", fontWeight: "bold", lineHeight: 1 }}>{srs[k]}</span>
+                          <span style={{ fontSize: "0.46rem", color: ratingColors[k], fontFamily: "'Inter', sans-serif", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}>{RATING_LABELS[k]}</span>
                         </div>
                       ))}
                     </div>
@@ -182,19 +206,34 @@ const StatsWeeklySchedule = memo(({
                 )}
 
                 {manuais.map((r) => (
-                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "0.25rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", padding: "0.3rem 0.45rem" }}>
+                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginBottom: "0.25rem", background: C.surface, border: `1px solid ${C.divider}`, borderRadius: "10px", padding: "0.2rem 0.35rem" }}>
                     <button
+                      type="button"
                       onClick={() => handleToggleRevisao(r.id)}
-                      aria-label={r.concluida ? "Desmarcar" : "Concluir"}
-                      style={{ width: "14px", height: "14px", minWidth: "14px", borderRadius: "3px", border: `1.5px solid ${r.concluida ? C.green : C.border}`, background: r.concluida ? C.green : "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                      aria-label={r.concluida ? "Desmarcar lembrete" : "Concluir lembrete"}
+                      style={{
+                        minWidth: "28px",
+                        minHeight: "28px",
+                        padding: 0,
+                        background: "transparent",
+                        border: "none",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
                     >
-                      {r.concluida && <span style={{ fontSize: "0.5rem", color: "#fff", lineHeight: 1 }}>✓</span>}
+                      <span style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1.5px solid ${r.concluida ? C.green : C.border}`, background: r.concluida ? C.green : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        {r.concluida && <span style={{ fontSize: "0.55rem", color: "#fff", lineHeight: 1 }}>✓</span>}
+                      </span>
                     </button>
                     <span style={{ flex: 1, fontSize: "0.68rem", color: r.concluida ? C.textFaint : C.text, fontFamily: "'Inter', sans-serif", textDecoration: r.concluida ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.texto}</span>
                     <button
+                      type="button"
                       onClick={() => handleDeleteRevisao(r.id)}
-                      aria-label="Excluir"
-                      style={{ background: "none", border: "none", color: C.textFaint, cursor: "pointer", fontSize: "0.7rem", lineHeight: 1, padding: 0, opacity: 0.5, flexShrink: 0 }}
+                      aria-label="Excluir lembrete"
+                      style={{ background: "none", border: "none", color: C.textDim, cursor: "pointer", fontSize: "0.75rem", lineHeight: 1, minWidth: "28px", minHeight: "28px", padding: 0, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
                     >✕</button>
                   </div>
                 ))}
@@ -207,8 +246,9 @@ const StatsWeeklySchedule = memo(({
                   <div style={{ marginTop: "auto" }}>
                     <div style={{ height: "1px", background: C.divider, opacity: 0.5, margin: "0 -0.6rem" }} />
                     <button
+                      type="button"
                       onClick={() => handleIniciarSRS(dia.ds, srs)}
-                      style={{ width: "100%", background: "transparent", border: "none", color: C.goldMid, padding: "0.5rem 0", fontSize: "0.68rem", fontFamily: "'Lora', Georgia, serif", cursor: "pointer", textAlign: "center", fontWeight: "bold", letterSpacing: "0.05em" }}
+                      style={{ width: "100%", minHeight: "38px", background: "transparent", border: "none", color: C.goldMid, padding: "0.45rem 0", fontSize: "0.7rem", fontFamily: "'Lora', Georgia, serif", cursor: "pointer", textAlign: "center", fontWeight: "bold", letterSpacing: "0.04em" }}
                     >
                       ▶ Revisar {srs.total}
                     </button>

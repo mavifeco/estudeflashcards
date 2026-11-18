@@ -1,8 +1,11 @@
+// functions/_lib/ai-metrics.js
 // Coleta, persiste e sumariza métricas de requisições a provedores de IA
-// (latência, providers usados, status/erros). Objetivo: fornecer dados
-// operacionais e diagnósticos úteis para desenvolvedores — com escrita
-// tolerante em ambientes serverless e consultas otimizadas via índices.
+// (latência, providers usados, status/erros e tokens quando disponíveis).
+
 let aiMetricsSchemaReadyPromise = null;
+let estimateCache = { expiresAtMs: 0, payload: null };
+
+const ESTIMATE_CACHE_TTL_MS = 60 * 1000;
 
 function percentile(values, p) {
   if (!values.length) return null;
@@ -20,10 +23,19 @@ function normalizeProviderName(name) {
   return String(name).trim().toLowerCase();
 }
 
+export function sanitizeWindowHours(rawValue, fallback = 24) {
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.max(1, Math.min(24 * 30, Math.floor(num)));
+}
+
+export function resetAiEstimateCache() {
+  estimateCache = { expiresAtMs: 0, payload: null };
+}
+
 export async function ensureAiMetricsSchema(context) {
   if (!aiMetricsSchemaReadyPromise) {
     aiMetricsSchemaReadyPromise = (async () => {
-      // Table
       await context.env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS ai_request_metrics (
           id TEXT PRIMARY KEY,
@@ -38,19 +50,40 @@ export async function ensureAiMetricsSchema(context) {
           providers_json TEXT,
           error_code TEXT,
           error_message TEXT,
+          model TEXT,
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
           created_at TEXT NOT NULL
         )`
       ).run();
 
-      // Useful indexes for common queries (time windows, endpoint aggregation, provider lookup)
+      // Compatibilidade caso a tabela já exista sem a migration 0003 aplicada
+      try {
+        const info = await context.env.DB.prepare("PRAGMA table_info(ai_request_metrics)").all();
+        const cols = new Set((info?.results || []).map((r) => r.name));
+        if (cols.size > 0) {
+          if (!cols.has("model")) {
+            await context.env.DB.prepare("ALTER TABLE ai_request_metrics ADD COLUMN model TEXT").run().catch(() => {});
+          }
+          if (!cols.has("prompt_tokens")) {
+            await context.env.DB.prepare("ALTER TABLE ai_request_metrics ADD COLUMN prompt_tokens INTEGER").run().catch(() => {});
+          }
+          if (!cols.has("completion_tokens")) {
+            await context.env.DB.prepare("ALTER TABLE ai_request_metrics ADD COLUMN completion_tokens INTEGER").run().catch(() => {});
+          }
+        }
+      } catch {
+        // Ignora em mocks que não suportam PRAGMA table_info
+      }
+
       await context.env.DB.prepare(
-        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_created_at ON ai_request_metrics(created_at)`
+        "CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_created_at ON ai_request_metrics(created_at)"
       ).run();
       await context.env.DB.prepare(
-        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_endpoint_created_at ON ai_request_metrics(endpoint, created_at DESC)`
+        "CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_endpoint_created_at ON ai_request_metrics(endpoint, created_at DESC)"
       ).run();
       await context.env.DB.prepare(
-        `CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_provider_final ON ai_request_metrics(provider_final)`
+        "CREATE INDEX IF NOT EXISTS idx_ai_request_metrics_provider_final ON ai_request_metrics(provider_final)"
       ).run();
     })().catch((err) => {
       aiMetricsSchemaReadyPromise = null;
@@ -62,47 +95,94 @@ export async function ensureAiMetricsSchema(context) {
 }
 
 export async function recordAiRequestMetric(context, metric) {
-  // Ensure schema exists, then insert. When running under Cloudflare Workers
-  // we prefer offloading the actual DB write via `context.waitUntil` to
-  // avoid adding latency to the request path.
   const createdAt = metric.createdAt || new Date().toISOString();
   const providersJson = JSON.stringify(Array.isArray(metric.providers) ? metric.providers : []);
+  const id = metric.id || crypto.randomUUID();
+  const durationMs = Math.max(0, Number(metric.durationMs) || 0);
+  const model = metric.model || null;
+  const promptTokensRaw = metric.promptTokens ?? metric.prompt_tokens ?? null;
+  const completionTokensRaw = metric.completionTokens ?? metric.completion_tokens ?? null;
+  const promptTokens = Number.isFinite(Number(promptTokensRaw)) && promptTokensRaw !== null ? Math.max(0, Math.floor(Number(promptTokensRaw))) : null;
+  const completionTokens = Number.isFinite(Number(completionTokensRaw)) && completionTokensRaw !== null ? Math.max(0, Math.floor(Number(completionTokensRaw))) : null;
 
-  const dbOp = ensureAiMetricsSchema(context).then(() =>
-    context.env.DB.prepare(
-      `INSERT INTO ai_request_metrics (
-        id,
-        endpoint,
-        status,
-        user_id,
-        key_type,
-        mode,
-        request_id,
-        duration_ms,
-        provider_final,
-        providers_json,
-        error_code,
-        error_message,
-        created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
-        metric.id || crypto.randomUUID(),
-        metric.endpoint,
-        metric.status,
-        metric.userId || null,
-        metric.keyType || null,
-        metric.mode || null,
-        metric.requestId || null,
-        Math.max(0, Number(metric.durationMs) || 0),
-        metric.providerFinal || null,
-        providersJson,
-        metric.errorCode || null,
-        metric.errorMessage || null,
-        createdAt
+  const dbOp = ensureAiMetricsSchema(context).then(async () => {
+    try {
+      await context.env.DB.prepare(
+        `INSERT INTO ai_request_metrics (
+          id,
+          endpoint,
+          status,
+          user_id,
+          key_type,
+          mode,
+          request_id,
+          duration_ms,
+          provider_final,
+          providers_json,
+          error_code,
+          error_message,
+          model,
+          prompt_tokens,
+          completion_tokens,
+          created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run()
-  ).catch(() => {});
+        .bind(
+          id,
+          metric.endpoint,
+          metric.status,
+          metric.userId || null,
+          metric.keyType || null,
+          metric.mode || null,
+          metric.requestId || null,
+          durationMs,
+          metric.providerFinal || null,
+          providersJson,
+          metric.errorCode || null,
+          metric.errorMessage || null,
+          model,
+          promptTokens,
+          completionTokens,
+          createdAt
+        )
+        .run();
+    } catch {
+      // Fallback caso o banco legado ainda não possua as novas colunas
+      await context.env.DB.prepare(
+        `INSERT INTO ai_request_metrics (
+          id,
+          endpoint,
+          status,
+          user_id,
+          key_type,
+          mode,
+          request_id,
+          duration_ms,
+          provider_final,
+          providers_json,
+          error_code,
+          error_message,
+          created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          id,
+          metric.endpoint,
+          metric.status,
+          metric.userId || null,
+          metric.keyType || null,
+          metric.mode || null,
+          metric.requestId || null,
+          durationMs,
+          metric.providerFinal || null,
+          providersJson,
+          metric.errorCode || null,
+          metric.errorMessage || null,
+          createdAt
+        )
+        .run();
+    }
+  }).catch(() => {});
 
   if (typeof context.waitUntil === "function") {
     try { context.waitUntil(dbOp); } catch { /* best effort */ }
@@ -112,18 +192,22 @@ export async function recordAiRequestMetric(context, metric) {
   await dbOp;
 }
 
-async function fetchRecentMetrics(context, windowHours = 24) {
+async function fetchRecentMetrics(context, windowHours = 24, { limit = 1000, endpoint = null } = {}) {
   await ensureAiMetricsSchema(context);
 
-  const safeWindow = Math.max(1, Math.min(24 * 30, Number(windowHours) || 24));
-  const rows = await context.env.DB.prepare(
-    `SELECT endpoint, status, duration_ms, provider_final, providers_json, error_code, error_message, created_at
+  const safeWindow = sanitizeWindowHours(windowHours, 24);
+  const safeLimit = Math.max(1, Math.min(5000, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 1000));
+  const cutoffIso = new Date(Date.now() - safeWindow * 3600_000).toISOString();
+
+  const whereEndpoint = endpoint ? "AND endpoint = ?" : "";
+  const sql = `SELECT endpoint, status, duration_ms, provider_final, providers_json, error_code, error_message, created_at
      FROM ai_request_metrics
-     WHERE created_at >= datetime('now', ?)
-     ORDER BY created_at DESC`
-  )
-    .bind(`-${safeWindow} hours`)
-    .all();
+     WHERE created_at >= ? ${whereEndpoint}
+     ORDER BY created_at DESC
+     LIMIT ?`;
+
+  const bindings = endpoint ? [cutoffIso, endpoint, safeLimit] : [cutoffIso, safeLimit];
+  const rows = await context.env.DB.prepare(sql).bind(...bindings).all();
 
   return rows.results || [];
 }
@@ -187,19 +271,37 @@ function summarizeProviders(rows) {
 }
 
 export async function getAiEstimateSummary(context, { windowHours = 24 } = {}) {
-  const rows = await fetchRecentMetrics(context, windowHours);
+  const nowMs = Date.now();
+  if (estimateCache.payload && estimateCache.expiresAtMs > nowMs) {
+    return estimateCache.payload;
+  }
 
-  return {
-    generatedAt: new Date().toISOString(),
-    windowHours,
+  const rows = await fetchRecentMetrics(context, windowHours, { limit: 200, endpoint: "generate" });
+  const stats = summarizeEndpoint(rows, "generate");
+
+  const payload = {
+    generatedAt: new Date(nowMs).toISOString(),
+    windowHours: 24,
     endpoints: {
-      generate: summarizeEndpoint(rows, "generate"),
+      generate: {
+        p50Ms: stats.p50Ms,
+        p90Ms: stats.p90Ms,
+        avgMs: stats.avgMs,
+      },
     },
   };
+
+  estimateCache = {
+    expiresAtMs: nowMs + ESTIMATE_CACHE_TTL_MS,
+    payload,
+  };
+
+  return payload;
 }
 
 export async function getAiOperationsSummary(context, { windowHours = 24 } = {}) {
-  const rows = await fetchRecentMetrics(context, windowHours);
+  const safeWindow = sanitizeWindowHours(windowHours, 24);
+  const rows = await fetchRecentMetrics(context, safeWindow, { limit: 1000 });
   const recentErrors = rows
     .filter((r) => r.status !== "success")
     .slice(0, 20)
@@ -212,7 +314,7 @@ export async function getAiOperationsSummary(context, { windowHours = 24 } = {})
 
   return {
     generatedAt: new Date().toISOString(),
-    windowHours,
+    windowHours: safeWindow,
     endpoints: {
       generate: summarizeEndpoint(rows, "generate"),
     },

@@ -3,7 +3,7 @@
 # Copie para wrangler.toml e substitua o `database_id` pelo id real do D1.
 
 name = "estudeflashcards"
-compatibility_date = "2024-01-01"
+compatibility_date = "2025-10-01"
 pages_build_output_dir = "dist"
 
 # Binding do banco de dados D1
@@ -16,6 +16,7 @@ migrations_dir = "migrations"
 # Variáveis de ambiente públicas (não secretas)
 [vars]
 ENVIRONMENT = "production"
+RATE_LIMIT_MODE = "enforce"
 
 # Segredos requeridos (configure via `wrangler pages secret put <NOME>` ou no painel Cloudflare):
 # - JWT_SECRET: Chave para assinatura dos tokens JWT da sessão
@@ -28,6 +29,7 @@ ENVIRONMENT = "production"
 # - FEATURE_FLAGS_ADMIN_SECRET: (Opcional) Chave de admin para feature flags
 # - ENTITLEMENTS_ADMIN_SECRET: (Opcional) Chave de admin para entitlements
 # - AI_METRICS_ADMIN_SECRET: (Opcional) Chave de admin para export de métricas
+# - GOOGLE_CLIENT_ID: (Opcional) Client ID OAuth esperado para validação estrita de `aud`/`azp`
 #
 # O client ID do Google é público e vai no build como VITE_GOOGLE_CLIENT_ID (.env),
 # não como segredo de servidor.

@@ -27,6 +27,7 @@
   --accent:           #B8860B;   /* Dourado institucional da marca                 */
   --accent-hover:     #9A7008;   /* Hover do dourado com mais contraste            */
   --accent-light:     #D4A520;   /* Dourado brilhante para realces                 */
+  --gold-mid:         var(--accent);
   --accent-subtle:    rgba(184, 134, 11, 0.12); /* Fundos suaves de tags/ativos   */
   --accent-border:    rgba(184, 134, 11, 0.28); /* Bordas douradas sutis         */
 
@@ -56,6 +57,8 @@
   --red-bg:           #FDF0F0;
   --blue:             #1A56B0;
   --blue-bg:          #EBF2FD;
+  --amber:            #B45309;
+  --amber-bg:         #FEF3C7;
 
   /* Aliases para compatibilidade */
   --color-ink:        var(--text);
@@ -66,6 +69,14 @@
   --color-gold-hover: var(--accent-hover);
   --color-gold-100:   var(--accent-subtle);
   --color-gold-200:   var(--accent-border);
+  --color-green:      var(--green);
+  --color-green-bg:   var(--green-bg);
+  --color-red:        var(--red);
+  --color-red-bg:     var(--red-bg);
+  --color-blue:       var(--blue);
+  --color-blue-bg:    var(--blue-bg);
+  --color-amber:      var(--amber);
+  --color-amber-bg:   var(--amber-bg);
   --color-cream:      var(--bg);
   --color-white:      var(--surface);
   --color-border:     var(--border);
@@ -106,6 +117,7 @@
   --accent:           #D4A520;
   --accent-hover:     #E0B530;
   --accent-light:     #ECC840;
+  --gold-mid:         #E0B530;
   --accent-subtle:    rgba(212, 165, 32, 0.16);
   --accent-border:    rgba(212, 165, 32, 0.35);
 
@@ -126,6 +138,8 @@
   --red-bg:           rgba(248, 113, 113, 0.15);
   --blue:             #60A5FA;
   --blue-bg:          rgba(96, 165, 250, 0.15);
+  --amber:            #FBBF24;
+  --amber-bg:         rgba(251, 191, 36, 0.16);
 }
 
 /* ── Tema AMOLED (Preto Puro) ──────────────────────────────────── */
@@ -142,6 +156,7 @@
   --accent:           #D4A520;
   --accent-hover:     #E0B530;
   --accent-light:     #ECC840;
+  --gold-mid:         #E0B530;
   --accent-subtle:    rgba(212, 165, 32, 0.2);
   --accent-border:    rgba(212, 165, 32, 0.45);
 
@@ -594,5 +609,47 @@ body {
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Destaques e Cloze Deletion (EstudeFlashcards) ──────────────── */
+.fc-mark {
+  background: var(--color-amber-bg);
+  color: inherit;
+  padding: 0.05em 0.3em;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+[data-theme="dark"] .fc-mark,
+[data-theme="amoled"] .fc-mark {
+  background: rgba(251, 191, 36, 0.22);
+  color: #FEF3C7;
+}
+
+.fc-cloze-blank {
+  display: inline-block;
+  padding: 0.05em 0.48em;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: var(--accent-subtle);
+  border: 1.5px dashed var(--accent);
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 0.9em;
+  line-height: 1.35;
+}
+
+.fc-cloze-reveal {
+  display: inline-block;
+  padding: 0.05em 0.42em;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: var(--green-bg);
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-weight: 700;
+  line-height: 1.35;
 }
 

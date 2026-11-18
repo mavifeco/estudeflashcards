@@ -1,35 +1,87 @@
 // functions/api/auth/login.js
-// Endpoint POST — valida o token Google OAuth, cria sessão JWT e define cookie de autenticação.
+// Endpoint POST — valida Google OAuth (tokeninfo + userinfo) ou chave dev,
+// cria sessão JWT (7 dias) e define cookie HttpOnly SameSite=Lax.
 
-import { signJWT, buildAuthCookie, getUserIdFromRequest } from "./jwt-utils.js";
+import {
+  signJWT,
+  buildAuthCookie,
+  getUserIdFromRequest,
+  SESSION_TTL_SECONDS,
+} from "./jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "../observability.js";
 import { evaluateRateLimit } from "../../_lib/rate-limit.js";
 import { timingSafeEqual } from "../../_lib/security.js";
-
+import { maybeRunOpportunisticHousekeeping } from "../../_lib/housekeeping-runner.js";
 
 // Re-export for backward compatibility during migration
 export { getUserIdFromRequest as extractUserIdFromJWT };
 export { getUserIdFromRequest };
 
-// Função para validar token do Google.
-// Retorna o payload de usuário do Google ou null na falha.
-async function validateGoogleToken(token) {
-  if (!token) return null;
+function isTruthyVerifiedFlag(value) {
+  return value === true || value === "true";
+}
+
+function getExpectedGoogleClientId(env) {
+  const candidate = String(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
+  if (!candidate || candidate.toLowerCase().includes("dummy")) return null;
+  return candidate;
+}
+
+// Valida token do Google via `tokeninfo` (aud/azp + email_verified) e `userinfo` (perfil).
+export async function validateGoogleToken(token, context = {}) {
+  if (!token || typeof token !== "string") return null;
 
   try {
-    const response = await fetch("https://www.googleapis.com/oauth2/v1/userinfo", {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    const tokenInfoUrl = `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(token)}`;
+    const userInfoUrl = "https://www.googleapis.com/oauth2/v3/userinfo";
 
-    if (!response.ok) {
+    const [tokenInfoRes, userInfoRes] = await Promise.all([
+      fetch(tokenInfoUrl),
+      fetch(userInfoUrl, { headers: { Authorization: `Bearer ${token}` } }),
+    ]);
+
+    if (!tokenInfoRes.ok || !userInfoRes.ok) {
       return null;
     }
 
-    const user = await response.json();
-    if (!user?.email || user.verified_email === false) {
+    const [tokenInfo, userInfo] = await Promise.all([
+      tokenInfoRes.json().catch(() => null),
+      userInfoRes.json().catch(() => null),
+    ]);
+
+    if (!tokenInfo?.email || !userInfo?.email) {
       return null;
     }
-    return user;
+
+    if (String(tokenInfo.email).toLowerCase() !== String(userInfo.email).toLowerCase()) {
+      return null;
+    }
+
+    const tokenVerified = isTruthyVerifiedFlag(tokenInfo.email_verified);
+    const userVerified = isTruthyVerifiedFlag(userInfo.email_verified) || isTruthyVerifiedFlag(userInfo.verified_email);
+    if (!tokenVerified || !userVerified) {
+      return null;
+    }
+
+    const expectedClientId = getExpectedGoogleClientId(context?.env);
+    if (expectedClientId) {
+      const tokenAud = tokenInfo.aud || tokenInfo.azp || "";
+      if (tokenAud !== expectedClientId && tokenInfo.azp !== expectedClientId) {
+        return null;
+      }
+    }
+
+    const googleSub = userInfo.sub || userInfo.id || tokenInfo.sub;
+    if (!googleSub) {
+      return null;
+    }
+
+    return {
+      id: String(googleSub),
+      email: String(userInfo.email),
+      name: userInfo.name || String(userInfo.email).split("@")[0],
+      verified_email: true,
+    };
   } catch {
     return null;
   }
@@ -43,8 +95,7 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "JWT_SECRET não configurado no servidor." }, 500);
     }
 
-    // Rate limit por IP com bloqueio duro, mesmo em modo `monitor`.
-    // Protege tanto o login Google quanto o login por chave dev contra brute force.
+    // Rate limit por IP com bloqueio duro contra brute force no login.
     const rateLimit = await evaluateRateLimit(context, {
       userId: null,
       keyType: "free",
@@ -119,7 +170,7 @@ export async function onRequestPost(context) {
       }
 
       googleUser = {
-        id: user.id,
+        id: user.google_id || user.id,
         email: user.email,
         name: user.name,
         verified_email: true,
@@ -129,7 +180,7 @@ export async function onRequestPost(context) {
         return trackedJson(context, trace, { error: "Método de login inválido." }, 400);
       }
 
-      googleUser = await validateGoogleToken(credential);
+      googleUser = await validateGoogleToken(credential, context);
       if (!googleUser) {
         return trackedJson(context, trace, { error: "Falha ao autenticar com o Google. Tente novamente." }, 401);
       }
@@ -137,24 +188,46 @@ export async function onRequestPost(context) {
       user = await context.env.DB.prepare(
         "SELECT * FROM users WHERE google_id = ? OR email = ? LIMIT 1"
       ).bind(googleUser.id, googleUser.email).first();
-    }
 
-    const userId = googleUser.id;
-    const email = googleUser.email;
-    const name = googleUser.name;
+      if (user && !user.google_id) {
+        const nowIso = new Date().toISOString();
+        await context.env.DB.prepare(
+          "UPDATE users SET google_id = ?, name = COALESCE(NULLIF(name, ''), ?), updated_at = ? WHERE id = ?"
+        )
+          .bind(googleUser.id, googleUser.name, nowIso, user.id)
+          .run();
+        user = {
+          ...user,
+          google_id: googleUser.id,
+          name: user.name || googleUser.name,
+          updated_at: nowIso,
+        };
+      }
+    }
 
     if (!user) {
       const newUserId = `user-${crypto.randomUUID()}`;
-      await context.env.DB.prepare(
-        "INSERT INTO users (id, email, name, google_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-        .bind(newUserId, email, name, userId, new Date().toISOString(), new Date().toISOString())
-        .run();
-
-      user = { id: newUserId, email, name, google_id: userId };
+      const nowIso = new Date().toISOString();
+      try {
+        await context.env.DB.prepare(
+          "INSERT INTO users (id, email, name, google_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+        )
+          .bind(newUserId, googleUser.email, googleUser.name, googleUser.id, nowIso, nowIso)
+          .run();
+        user = { id: newUserId, email: googleUser.email, name: googleUser.name, google_id: googleUser.id };
+      } catch {
+        // Em corrida simultânea no primeiro login, busca o registro recém-inserido
+        user = await context.env.DB.prepare(
+          "SELECT * FROM users WHERE google_id = ? OR email = ? LIMIT 1"
+        ).bind(googleUser.id, googleUser.email).first();
+        if (!user) {
+          return trackedJson(context, trace, { error: "Falha ao registrar conta." }, 500);
+        }
+      }
     }
 
     setTraceUserId(trace, user.id);
+    maybeRunOpportunisticHousekeeping(context);
 
     const nowSeconds = Math.floor(Date.now() / 1000);
     const jwtToken = await signJWT(
@@ -163,7 +236,7 @@ export async function onRequestPost(context) {
         email: user.email,
         jti: crypto.randomUUID(),
         iat: nowSeconds,
-        exp: nowSeconds + 86400,
+        exp: nowSeconds + SESSION_TTL_SECONDS,
       },
       secret
     );
@@ -177,8 +250,8 @@ export async function onRequestPost(context) {
           id: user.id,
           email: user.email,
           name: user.name,
-          google_id: user.google_id
-        }
+          google_id: user.google_id,
+        },
       },
       200,
       {
@@ -187,7 +260,6 @@ export async function onRequestPost(context) {
         },
       }
     );
-
   } catch (err) {
     console.error("Erro no login:", err);
     return trackedJson(context, trace, { error: "Erro interno ao processar o login." }, 500, { error: err });

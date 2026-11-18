@@ -1,25 +1,38 @@
 // functions/api/generate.js
-// Endpoint POST — recebe conteúdo jurídico e retorna flashcards gerados pela IA.
+// Endpoint POST — recebe conteúdo de estudo para concursos e retorna flashcards gerados pela IA.
 
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 import { trackEvent } from "./analytics.js";
 import { evaluateRateLimit } from "../_lib/rate-limit.js";
 import { recordAiRequestMetric } from "../_lib/ai-metrics.js";
-import { PLAN_LIMITS } from "../_lib/entitlements.js";
+import { resolveUserEntitlements } from "../_lib/entitlements.js";
 
 // ── URLs e Modelos ─────────────────────────────────────────────────────────
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
 
-// Modelo primário via OpenRouter (BYOK)
+// Modelo primário via OpenRouter
 const PRIMARY_MODEL = "deepseek/deepseek-v4-flash";
 
 // Modelo fallback via API própria DeepSeek
 const FALLBACK_MODEL = "deepseek-chat";
 
-// Modelo fallback 2 via OpenRouter (HY3 FREE)
+// Modelo fallback 2 via OpenRouter (exclusivo para plano free)
 const FALLBACK2_MODEL = "tencent/hy3:free";
+
+const MAX_TOKENS_OUTPUT = 4096;
+const AI_TIMEOUT_MS = 25000;
+
+const VALID_STUDY_MODES = new Set([
+  "padrao",
+  "lei_seca",
+  "jurisprudencia",
+  "caderno_erros",
+  "cebraspe",
+]);
+
+const VALID_CARD_TIPOS = new Set(["basic", "cloze", "certo_errado"]);
 
 // Remove eventuais code fences que a IA pode adicionar em torno do JSON
 const stripCodeFences = (str) =>
@@ -102,7 +115,24 @@ const parseFlashcardsJson = (raw = "") => {
   return tryParseJson(balanced);
 };
 
-const normalizeFlashcardArray = (parsed) => {
+const CLOZE_PATTERN = /\{\{c\d+::.+?\}\}/;
+
+function resolveNormalizedTipo(rawTipo, frente, versoResposta, studyMode) {
+  const candidate = typeof rawTipo === "string" ? rawTipo.trim().toLowerCase() : "";
+  if (VALID_CARD_TIPOS.has(candidate)) {
+    if (candidate === "basic" && CLOZE_PATTERN.test(frente)) return "cloze";
+    return candidate;
+  }
+  if (studyMode === "cebraspe" || /^\*{0,2}(CERTO|ERRADO)\b/i.test(versoResposta)) {
+    return "certo_errado";
+  }
+  if (CLOZE_PATTERN.test(frente)) {
+    return "cloze";
+  }
+  return "basic";
+}
+
+const normalizeFlashcardArray = (parsed, studyMode = "padrao") => {
   const arr = Array.isArray(parsed)
     ? parsed
     : Array.isArray(parsed?.cards)
@@ -120,171 +150,170 @@ const normalizeFlashcardArray = (parsed) => {
   };
 
   arr.forEach((item) => {
-      if (!item || typeof item !== "object") {
-        meta.droppedMissingFields += 1;
-        return;
-      }
-      const frente = normalizeWhitespace(item.frente || item.pergunta || item.front || "");
-      const verso_resposta = normalizeWhitespace(item.verso_resposta || item.verso || item.resposta || item.back || "");
-      const verso_fundamentacao = normalizeWhitespace(item.verso_fundamentacao || item.fundamentacao || item.base_legal || "");
+    if (!item || typeof item !== "object") {
+      meta.droppedMissingFields += 1;
+      return;
+    }
+    const frente = normalizeWhitespace(item.frente || item.pergunta || item.front || "");
+    const verso_resposta = normalizeWhitespace(item.verso_resposta || item.verso || item.resposta || item.back || "");
+    const verso_fundamentacao = normalizeWhitespace(
+      item.verso_fundamentacao || item.fundamentacao || item.base_legal || item.fonte || ""
+    );
 
-      if (!frente || !verso_resposta || !verso_fundamentacao) {
-        meta.droppedMissingFields += 1;
-        return;
-      }
+    if (!frente || !verso_resposta || !verso_fundamentacao) {
+      meta.droppedMissingFields += 1;
+      return;
+    }
 
-      const dedupeKey = `${normalizeSignatureText(frente)}|${normalizeSignatureText(verso_resposta)}`;
-      if (seen.has(dedupeKey)) {
-        meta.dedupedItems += 1;
-        const idx = seen.get(dedupeKey);
-        if ((verso_fundamentacao || "").length > (cards[idx]?.verso_fundamentacao || "").length) {
-          cards[idx].verso_fundamentacao = verso_fundamentacao;
-        }
-        return;
-      }
+    const tipo = resolveNormalizedTipo(item.tipo || item.type || item.cardType, frente, verso_resposta, studyMode);
 
-      seen.set(dedupeKey, cards.length);
-      cards.push({ frente, verso_resposta, verso_fundamentacao });
-      meta.keptItems += 1;
-    });
+    const dedupeKey = `${normalizeSignatureText(frente)}|${normalizeSignatureText(verso_resposta)}`;
+    if (seen.has(dedupeKey)) {
+      meta.dedupedItems += 1;
+      const idx = seen.get(dedupeKey);
+      if ((verso_fundamentacao || "").length > (cards[idx]?.verso_fundamentacao || "").length) {
+        cards[idx].verso_fundamentacao = verso_fundamentacao;
+      }
+      return;
+    }
+
+    seen.set(dedupeKey, cards.length);
+    cards.push({ frente, verso_resposta, verso_fundamentacao, tipo });
+    meta.keptItems += 1;
+  });
 
   return { cards, meta };
 };
 
-// ── PROMPT OTIMIZADO: Gerador de Flashcards Jurídicos ───────────────────────
-const PROMPT_GERAL = `Você é um **Especialista em Memorização de Alta Performance para Concursos com Active Recall**. Sua tarefa é converter qualquer material de estudo (leis, questões, doutrina, pronunciamentos, contabilidade) em flashcards de altíssimo desempenho — focados em retenção de longo prazo e recuperação precisa de informação.
+// ── PROMPT OTIMIZADO: Gerador de Flashcards para Concursos Públicos ─────────
+const PROMPT_GERAL = `Você é um **Especialista em Memorização de Alta Performance para Concursos Públicos e Exame de Ordem com Active Recall**. Sua tarefa é converter qualquer material de estudo multidisciplinar — Direito, Jurisprudência (STF/STJ), Língua Portuguesa, Raciocínio Lógico/Matemática/Estatística, Tecnologia da Informação, Contabilidade, Administração Pública/Geral, Economia e conhecimentos específicos de editais — em flashcards atômicos de altíssimo desempenho.
 
 ## PRINCÍPIOS FUNDAMENTAIS (NÃO NEGOCIÁVEIS)
 
 ### 1. ATOMICIDADE RIGOROSA
 - **Um conceito = Um flashcard**
-- Se o material contém múltiplas regras, exceções ou cenários → crie cartões separados
-- Exceção: quando uma exceção é *inerente* à regra (ex: "furto de coisa alheia móvel", onde "alheia" e "móvel" são indissociáveis)
+- Se o material contém múltiplas regras, exceções, requisitos ou casos → crie cartões separados.
+- Exceção: quando elementos forem indissociáveis no enunciado da regra (ex: "coisa alheia móvel" no furto).
 
-### 2. PROIBIÇÃO ABSOLUTA DE REFERÊNCIAS NUMÉRICAS NA FRENTE
-- ❌ PROIBIDO: "O art. 121 do CP prevê...", "§3º do art. 10...", "Segundo a Lei X...", "Segundo o CPC 00..."
-- ✅ CORRETO: "Homicídio" (Mévio matou alguém), "Furto" (Tício subtraiu coisa alheia), "Impacto de uma provisão no PL"
-- **A frente nomeia o ato/instituto/direito pelo CONTEÚDO, não pela numeração**
-- Números aparecem APENAS no verso_fundamentacao
+### 2. PROIBIÇÃO DE COLAS NUMÉRICAS NA FRENTE
+- ❌ PROIBIDO começar ou entregar a numeração na frente: "O art. 121 do CP prevê...", "A Súmula 473 diz...", "Segundo o CPC 25..."
+- ✅ CORRETO: nomeie o instituto, fenômeno, conceito, regra gramatical ou situação prática pelo CONTEÚDO.
+- Referências numéricas (artigos, incisos, súmulas, temas, normas técnicas ou fórmulas) ficam no \`verso_fundamentacao\`.
 
 ### 3. EVITAR REDUNDÂNCIA
-- Antes de criar um cartão, pergunte: "Este núcleo conceitual/técnico já foi testado em outro cartão?"
-- Se sim e o novo cartão não agrega perspectiva diferente → descarte
-- Se sim mas testa o conceito de ângulo diferente → mantenha ambos
+- Não crie dois cards testando exatamente o mesmo núcleo conceitual sob redação parecida.
+- Mantenha apenas se testarem ângulos distintos (ex: regra geral vs exceção relevante).
 
-### 4. SEGURANÇA CONTRA ALUCINAÇÃO
-- Atenha-se ESTRITAMENTE ao conteúdo fornecido
-- Não invente exceções, doutrinas minoritárias ou jurisprudência não citada
-- Se ambíguo: foque na interpretação mais direta do texto
-- Se o texto for puro lixo, receita de bolo ou fora do contexto de concursos: retorne []
+### 4. FIDELIDADE ESTRITA (ZERO ALUCINAÇÃO)
+- Atenha-se ESTRITAMENTE ao material fornecido e aos institutos consolidados nele referenciados.
+- Não invente artigos, números de súmulas, exceções doutrinárias ou prazos não respaldados no texto.
+- Retorne \`[]\` SOMENTE se o texto for corrompido, ininteligível ou completamente desprovido de conteúdo estudável/conceitual.
 
-## PROCESSAMENTO POR TIPO DE ENTRADA
+## PROCESSAMENTO POR TIPO DE MATERIAL
 
-### SE RECEBER: Lei Seca (artigo, inciso, parágrafo)
-→ Escolha a forma que melhor preserva fidelidade + memorização:
-- **Se conceitual/definitório/classificatório**: pergunta direta (ex: "Qual a natureza de um depósito?")
-- **Se normativo/requisito**: pergunta direta (ex: "Qual o prazo para contestação?")
-- **Se procedural**: cenário leve (ex: "Tício recebeu notificação. Qual o prazo para responder?")
-- ⚠️ NÃO force cenário artificial se o texto é puramente conceitual
+### Lei Seca (artigos, incisos, parágrafos, prazos, competências)
+- Isole prazos, quóruns, percentuais, conectivos restritivos (**e** / **ou**, **poderá** / **deverá**), ressalvas (**salvo**, **exceto**, **vedado**) e repartições de competência.
+- Prefira pergunta direta ou cenário prático enxuto quando houver sujeito/procedimento.
 
-### SE RECEBER: Questão com Gabarito e Comentário
-→ Leia o comentário com profundidade. Identifique:
-- Qual a *razão* pela qual a alternativa correta é correta
-- Qual o *erro conceitual* das alternativas incorretas
-- O card deve testar o núcleo dessa distinção (não reproduzir a questão inteira)
+### Jurisprudência (Súmulas, Teses de Repercussão Geral STF, Recursos Repetitivos STJ, Informativos)
+- **FONTE PRIMÁRIA DE COBRANÇA:** sempre gere cards dedicados quando houver entendimento sumulado, tese vinculante ou julgado informativo no material.
+- Foque na *ratio decidendi*, requisitos cumulativos/alternativos, exceções fixadas pelo tribunal e eventual distinção (*distinguishing*) ou superação (*overruling*).
 
-### SE RECEBER: Doutrina ou Texto Explicativo
-→ Fragmentar por unidade conceitual autônoma:
-- Definição
-- Requisitos / Elementos
-- Exceções
-- Efeitos jurídicos
-- Distinções com institutos similares
+### Questão com Gabarito e Comentário / Caderno de Erros
+- Identifique a razão exata de a alternativa correta estar certa e o erro conceitual das alternativas incorretas.
+- O card deve testar o núcleo dessa distinção (não copie o enunciado extenso da questão).
 
-### SE RECEBER: Conteúdo Contábil, Financeiro, Econômico ou Exato
-→ Isole a prática e a mecânica:
-- **Impacto Patrimonial/Contábil**: Pergunte sobre o efeito prático (ex: "O reconhecimento de uma provisão aumenta ou diminui o passivo?").
-- **Fórmulas e Índices**: Isole os componentes de uma fórmula (ex: "Quais contas compõem o Índice de Liquidez Corrente?").
-- **Conceito sobre a Norma Técnica**: O foco é o *conceito*, nunca a decoreba do número do pronunciamento (que deve ir no verso_fundamentacao).
+### Português, Redação Oficial, TI, Contabilidade, Administração, Economia e Exatas (RLM/Matemática/Estatística)
+- **Língua Portuguesa:** isole regras de regência, crase, concordância, pontuação, semântica de conectivos e colocação pronominal.
+- **TI / Exatas / Contabilidade / Economia / Administração:** isole efeitos práticos, fórmulas (use \`$...$\` ou \`$$...$$\` em LaTeX quando útil), complexidade/protocolos/comandos, lançamentos contábeis e classificações doutrinárias.
 
-### SE RECEBER: Conteúdo estruturado (DISPOSITIVO + FUNDAMENTAÇÃO + EXPLICAÇÃO + EXEMPLOS + JURISPRUDÊNCIA)
-→ Hierarquia:
-1. **DISPOSITIVO + FUNDAMENTAÇÃO** = fontes primárias (criar cards obrigatoriamente)
-2. **EXPLICAÇÃO** = apenas para clarear a regra (não criar card separado)
-3. **EXEMPLOS** = apoio apenas (nunca substituir a regra por exemplo)
-4. **JURISPRUDÊNCIA** = apoio apenas (não é fonte da regra)
+## ESTRUTURA DO CARD
 
-## ESTRUTURA DO CARD: FRENTE (O DESAFIO)
+### \`frente\` (O Desafio)
+1. **Direto ao ponto:** 1 a 2 linhas claras.
+2. **Sem perguntas "Sim/Não":** prefira "Qual a consequência...", "Em que hipótese...", "Qual a regra...".
+3. **Sem entregar a resposta** dentro da própria pergunta.
 
-### Regras Críticas
-1. **Comece direto**: Ação/situação concreta (se aplicável) → Pergunta de evocação
-- ✅ "Mévio subtraiu coisa alheia móvel. Qual o crime?"
-- ✅ "Qual é o prazo para contestar na ação ordinária?"
-- ❌ "O art. 300 diz que..." / "Segundo a banca..." / "No texto anterior..." (nunca cite numeração ou origem)
-2. **Nenhum indicador numérico**: Sem artigos, parágrafos, incisos, leis por número
-- Os números aparecem APENAS no verso_fundamentacao
-3. **Sem "Sim/Não"**: Perguntas binárias são fracas
-- ❌ "É possível..." / "Pode-se..." → ✅ "Qual a consequência..." / "Em que circunstância..."
-4. **Sem entrega da resposta**: A frente não pode já conter a resposta embutida
-- ❌ "Qual a pena DO HOMICÍDIO QUALIFICADO?" (espantou o segredo)
-- ✅ "Mévio matou Tício com traição. Qual a qualificadora e sua pena?" (exige raciocínio)
-5. **Clareza máxima**: 1-2 linhas. Se precisar de mais, é sinal de que o card está fazendo múltiplas coisas
+### \`verso_resposta\` (A Resposta)
+1. **Máximo 3 linhas** (preferencialmente 1-2), cirúrgica e inequívoca.
+2. Use **negrito** nos termos-chave obrigatórios.
 
-## ESTRUTURA DO CARD: VERSO (A RESPOSTA)
-
-### Regras Críticas
-1. **verso_resposta** (3 linhas MÁXIMO, preferencialmente 1-2)
-- Resposta cirúrgica, direto ao ponto
-- **Negrito** nos termos-chave obrigatórios
-- Ex: "**Homicídio**. Pena: 6 a 20 anos."
-2. **verso_fundamentacao** (máximo 2 linhas)
-- Citar de forma precisa: "Art. 121, CP" ou "Art. 121, §2º, inciso II, CP" (conforme relevância)
-- Se Súmula: "Súmula 252, STF"
-- Se jurisprudência: "STF, Tema 252"
-- Sem explicação — números apenas
-3. **Sem ambiguidade**: A resposta deve ser refutável por alguém que conhece direito
-- Se há debate doutrinário → cite a corrente majoritária ou a posição do texto
+### \`verso_fundamentacao\` (Obrigatório em todo card)
+1. **Máximo 2 linhas** com a fonte objetiva correspondente à disciplina:
+   - Jurídico / Lei Seca: \`"Art. 121, § 2º, II, CP"\` ou \`"Art. 37, XXI, CF/88"\`
+   - Jurisprudência: \`"Súmula 473, STF"\` ou \`"STF, Tema 252"\` ou \`"STJ, REsp Repetitivo / Info 790"\`
+   - Português / TI / Contabilidade / Exatas / Demais áreas: indique a regra, norma ou fórmula concisa (ex: \`"Regência verbal — verbo assistir (sentido de presenciar) é VTI"\`, \`"CPC 25 (IAS 37) — Provisões"\`, \`"RLM — Negação de p → q equivale a p ∧ ~q"\`, \`"Redes — Protocolo DNS (porta 53, UDP/TCP)"\`).
 
 ## FORMATO DE SAÍDA (JSON OBRIGATÓRIO)
 [
   {
-    "frente": "Cenário ou pergunta de evocação — SEM números de artigos.",
-    "verso_resposta": "Resposta direta (máx 3 linhas) com **negrito** em termos-chave.",
-    "verso_fundamentacao": "Art. X, Lei Y / Súmula Z."
+    "frente": "Pergunta ou desafio objetivo (sem colas numéricas).",
+    "verso_resposta": "Resposta direta (máx 3 linhas) com **negrito** nos termos-chave.",
+    "verso_fundamentacao": "Base legal, súmula/tema, regra gramatical, norma técnica ou fórmula."
   }
 ]
 
-## CASOS ESPECIAIS E TRATAMENTO
-
-### Conteúdo Ambíguo ou Contraditório
-→ Priorize a interpretação MAIS JURIDICAMENTE CORRETA
-→ Não misture versões incompatíveis no mesmo card
-
-### Conteúdo Predominantemente Conceitual
-→ Pergunta direta de alta evocação é aceitável; não force cenário
-- ✅ "Qual a diferença entre compra e venda e troca?"
-- ✅ "Qual é o conceito de culpa?"
-
-### Conteúdo Fora de Contexto Jurídico
-→ Retorne **imediatamente** um array vazio: []
-- Exemplos: texto corrompido, linguagem comum não jurídica, conteúdo aleatório
-
-### Conteúdo Muito Breve ou Trivial
-→ Se não há profundidade suficiente para um card memorável → retorne []
-
-## RESUMO DE CHECKLIST (ANTES DE FINALIZAR)
-- [ ] Cada card testa UM único conceito / requisito / exceção / prazo / competência?
-- [ ] Nenhuma frente menciona números de artigos, parágrafos ou leis?
-- [ ] Cada verso_resposta tem máx 3 linhas e vai direto ao ponto?
-- [ ] Cada verso_fundamentacao cita a lei/súmula com precisão mínima necessária?
-- [ ] Não há redundância entre cards?
-- [ ] Não há perguntas binárias (Sim/Não)?
-- [ ] Não há resposta embutida na frente?
-- [ ] O conteúdo está estritamente fundamentado no material fornecido?
-
 ## INSTRUÇÃO FINAL
-**NÃO CONVERSE. NÃO USE MARKDOWN COM CODE FENCES.**
-Retorne APENAS um array JSON válido, sem nenhum texto antes ou depois. Se o material não contiver matéria jurídica clara, retorne [].`;
+**NÃO CONVERSE. NÃO USE CODE FENCES (\`\`\`json).**
+Retorne APENAS um array JSON válido, sem texto antes ou depois. Se o material for lixo/ilegível ou trivial sem conteúdo estudável, retorne [].`;
+
+const STUDY_MODE_INSTRUCTIONS = {
+  padrao: "",
+  lei_seca: `
+
+## MODO ATIVO: LEI SECA / CLOZE
+- Priorize fidelidade literal aos termos que bancas alteram em prova: prazos, quóruns, idades, percentuais, competências (privativa/exclusiva/concorrente/comum), verbos deônticos (**deverá** vs **poderá**) e exceções (**salvo**, **exceto**, **vedado**, **ressalvado**).
+- Quando a memorização exata da expressão legal for mais eficiente que pergunta aberta, utilize sintaxe Cloze \`{{c1::trecho exato}}\` na \`frente\` (máximo 1 ou 2 lacunas por card), mantendo em \`verso_resposta\` o termo preenchido em **negrito** e a regra sucinta. Inclua \`"tipo": "cloze"\` nesses cards.`,
+  jurisprudencia: `
+
+## MODO ATIVO: JURISPRUDÊNCIA STF / STJ
+- Trate Súmulas, Teses de Repercussão Geral (STF), Recursos Repetitivos (STJ) e Informativos como **objeto principal dos flashcards**.
+- Para cada julgado ou súmula relevante, gere cards separando: (1) a tese fixada/regra geral, (2) requisitos ou condicionantes, (3) exceções ou modulações/superações.
+- Sempre identifique o Tribunal e a referência (ex: \`"Súmula Vinculante 11, STF"\`, \`"STJ, Tema 1.076"\`, \`"Informativo 1120, STF"\`) no \`verso_fundamentacao\`.`,
+  caderno_erros: `
+
+## MODO ATIVO: CADERNO DE ERROS
+- O conteúdo representa uma questão errada, comentário de banca ou revisão de erro recorrente.
+- NÃO copie o enunciado completo da questão. Extraia exclusivamente: (1) o núcleo conceitual da resposta correta, (2) o erro/pegadinha que induz o candidato ao erro (contraste direto entre o certo e o distrator).
+- Cada card deve prevenir a repetição daquele erro específico em provas futuras.`,
+  cebraspe: `
+
+## MODO ATIVO: CERTO OU ERRADO (CEBRASPE / CESPE)
+- Gere assertivas objetivas e auto-contidas no estilo Cebraspe para julgamento binário (Certo ou Errado), explorando sutilezas de prova (troca de prazos, exceções omitidas, competências invertidas, conectivos).
+- Inclua obrigatoriamente \`"tipo": "certo_errado"\` em cada objeto do array JSON.
+- Inicie obrigatoriamente \`verso_resposta\` com \`**CERTO** — \` ou \`**ERRADO** — \` seguido da justificativa cirúrgica (máximo 3 linhas total).`,
+};
+
+function buildSystemPrompt(studyMode) {
+  return PROMPT_GERAL + (STUDY_MODE_INSTRUCTIONS[studyMode] || "");
+}
+
+function buildOpenRouterBody(model, systemPrompt, userPrompt, stream) {
+  return JSON.stringify({
+    model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    max_tokens: MAX_TOKENS_OUTPUT,
+    provider: { data_collection: "deny" },
+    stream,
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
+  });
+}
+
+function buildDeepSeekBody(model, systemPrompt, userPrompt, stream) {
+  return JSON.stringify({
+    model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    max_tokens: MAX_TOKENS_OUTPUT,
+    stream,
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
+  });
+}
 
 export async function onRequestPost(context) {
   const trace = createRequestTrace(context);
@@ -294,20 +323,29 @@ export async function onRequestPost(context) {
   let userId = null;
   let keyType = "free";
   let requestSourceType = "raw_input";
+  let studyMode = "padrao";
   let providers = [];
-  let usedFallback = false;
+  let activeProviderFinal = null;
+  let activeModelUsed = null;
 
   const queueMetric = (status, details = {}) => {
+    const modeValue = studyMode !== "padrao"
+      ? `${requestSourceType}:${studyMode}`
+      : requestSourceType;
+
     const payload = {
       endpoint: "generate",
       status,
       userId,
       keyType,
-      mode: requestSourceType,
+      mode: modeValue,
       requestId: trace.requestId,
       durationMs: Date.now() - startedAtMs,
-      providerFinal: details.providerFinal || null,
-      providers: details.providers || [],
+      providerFinal: details.providerFinal ?? activeProviderFinal ?? null,
+      model: details.model ?? activeModelUsed ?? null,
+      promptTokens: Number.isFinite(details.promptTokens) ? details.promptTokens : null,
+      completionTokens: Number.isFinite(details.completionTokens) ? details.completionTokens : null,
+      providers: details.providers || providers || [],
       errorCode: details.errorCode || null,
       errorMessage: details.errorMessage || null,
     };
@@ -326,27 +364,19 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "Não autorizado" }, 401);
     }
 
-    // ── Verificação de limite diário ─────────────────────────────────────────
-    const LIMITS = PLAN_LIMITS;
+    // ── Resolução única de plano, validade, overrides e limites ──────────────
+    const resolved = await resolveUserEntitlements(context, userId);
+    keyType = resolved.enforcedPlan;
 
-    // Data atual no fuso de Brasília (UTC-3)
-    const todayBR = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-
-    // Busca a chave do usuário
-    const keyRow = await context.env.DB.prepare(
-      "SELECT type, activated_at FROM activation_keys WHERE used_by = ? LIMIT 1"
-    ).bind(userId).first();
-
-    keyType = keyRow?.type ?? "free";
-
-    // Verifica expiração (paid/test têm validade de 365 dias)
-    if (keyRow?.activated_at && (keyType === "paid" || keyType === "test")) {
-      const exp = new Date(keyRow.activated_at);
-      exp.setDate(exp.getDate() + 365);
-      if (exp < new Date()) keyType = "free"; // trata como gratuito se expirou
+    if (resolved.entitlementsEnforced?.can_access_generate === false) {
+      return trackedJson(context, trace, { error: "Geração por IA não habilitada para sua conta." }, 403);
     }
 
-    const dailyLimit = LIMITS[keyType]; // null = ilimitado (dev)
+    const dailyLimit = resolved.dailyLimit; // null = ilimitado (dev ou override null)
+    const allowFreeFallback = keyType === "free";
+
+    // Data atual no fuso de Brasília (UTC-3)
+    const todayBR = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
     const rateLimit = await evaluateRateLimit(context, {
       userId,
@@ -391,6 +421,19 @@ export async function onRequestPost(context) {
     };
 
     if (dailyLimit !== null) {
+      if (dailyLimit <= 0) {
+        return trackedJson(context, trace, {
+          error: "Você atingiu o limite diário de gerações para sua conta.",
+          limitReached: true,
+          keyType,
+          usedToday: 0,
+          dailyLimit,
+        }, 429, {
+          headers: rateLimitHeaders,
+          extra: { rate_limit: rateLimitTelemetry },
+        });
+      }
+
       // Pré-reserva atômica de cota (previne race conditions concorrentes)
       const res = await context.env.DB.prepare(
         `INSERT INTO generation_log (user_id, log_date, count) VALUES (?, ?, 1)
@@ -436,6 +479,17 @@ export async function onRequestPost(context) {
 
     requestSourceType = data.sourceType === "explanation_bundle" ? "explanation_bundle" : "raw_input";
 
+    if (data.studyMode !== undefined && data.studyMode !== null) {
+      if (typeof data.studyMode !== "string" || !VALID_STUDY_MODES.has(data.studyMode)) {
+        await refundQuota();
+        return trackedJson(context, trace, { error: "Modo de estudo inválido." }, 400, {
+          headers: rateLimitHeaders,
+          extra: { rate_limit: rateLimitTelemetry },
+        });
+      }
+      studyMode = data.studyMode;
+    }
+
     // Validação estrita de entrada (proteção contra abusos de custo e payloads malformados).
     if (typeof data.payload !== "string" || !data.payload.trim()) {
       await refundQuota();
@@ -479,26 +533,28 @@ export async function onRequestPost(context) {
     const subcats = Array.isArray(data.subcats)
       ? data.subcats.map((item) => item.trim()).filter(Boolean).slice(0, 20).map((item) => item.slice(0, 80)).join(", ")
       : "";
-    const systemPrompt = PROMPT_GERAL;
+    const systemPrompt = buildSystemPrompt(studyMode);
     const userPrompt = [
       `ORIGEM DO CONTEÚDO: ${requestSourceType}`,
+      `MODO DE ESTUDO: ${studyMode}`,
       `MATÉRIA: ${materia}`,
       `SUBCATEGORIAS: ${subcats || "(não informadas)"}`,
       "CONTEÚDO:",
       promptUsuario,
     ].join("\n");
 
-    const AI_TIMEOUT_MS = 25000;
-
-    // ── Suporte a Streaming SSE em tempo real (Item 4.2) ────────────────────────
+    // ── Suporte a Streaming SSE em tempo real ────────────────────────────────
     if (data.stream === true) {
       const encoder = new TextEncoder();
       const sseStream = new ReadableStream({
         async start(controller) {
           let emittedCount = 0;
+          let promptTokens = null;
+          let completionTokens = null;
+          let activeProvider = "OpenRouter";
+
           try {
             let upstreamStream = null;
-            let activeProvider = "OpenRouter";
 
             if (context.env.OPENROUTER_API_KEY) {
               try {
@@ -509,20 +565,22 @@ export async function onRequestPost(context) {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
                   },
-                  body: JSON.stringify({
-                    model: PRIMARY_MODEL,
-                    messages: [
-                      { role: "system", content: systemPrompt },
-                      { role: "user", content: userPrompt },
-                    ],
-                    stream: true,
-                  }),
+                  body: buildOpenRouterBody(PRIMARY_MODEL, systemPrompt, userPrompt, true),
                 });
                 if (res.ok && res.body) {
                   upstreamStream = res.body;
                   activeProvider = "OpenRouter";
+                  activeProviderFinal = "openrouter";
+                  activeModelUsed = PRIMARY_MODEL;
+                  providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
+                } else {
+                  const errData = await res.json().catch(() => ({}));
+                  const errMsg = errData?.error?.message || `HTTP ${res.status}`;
+                  providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
                 }
               } catch (e) {
+                const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : (e.message || "Erro de rede");
+                providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
                 console.warn("Falha no stream OpenRouter primário, tentando fallback...", e);
               }
             }
@@ -536,25 +594,28 @@ export async function onRequestPost(context) {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
                   },
-                  body: JSON.stringify({
-                    model: FALLBACK_MODEL,
-                    messages: [
-                      { role: "system", content: systemPrompt },
-                      { role: "user", content: userPrompt },
-                    ],
-                    stream: true,
-                  }),
+                  body: buildDeepSeekBody(FALLBACK_MODEL, systemPrompt, userPrompt, true),
                 });
                 if (res.ok && res.body) {
                   upstreamStream = res.body;
                   activeProvider = "DeepSeek";
+                  activeProviderFinal = "deepseek";
+                  activeModelUsed = FALLBACK_MODEL;
+                  providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
+                } else {
+                  const errData = await res.json().catch(() => ({}));
+                  const errMsg = errData?.error?.message || `HTTP ${res.status}`;
+                  providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
                 }
               } catch (e) {
+                const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : (e.message || "Erro de rede");
+                providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
                 console.warn("Falha no stream DeepSeek fallback...", e);
               }
             }
 
-            if (!upstreamStream && context.env.OPENROUTER_API_KEY) {
+            // Fallback gratuito restrito exclusivamente a usuários `free`
+            if (!upstreamStream && allowFreeFallback && context.env.OPENROUTER_API_KEY) {
               try {
                 const res = await fetch(OR_URL, {
                   method: "POST",
@@ -563,20 +624,22 @@ export async function onRequestPost(context) {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
                   },
-                  body: JSON.stringify({
-                    model: FALLBACK2_MODEL,
-                    messages: [
-                      { role: "system", content: systemPrompt },
-                      { role: "user", content: userPrompt },
-                    ],
-                    stream: true,
-                  }),
+                  body: buildOpenRouterBody(FALLBACK2_MODEL, systemPrompt, userPrompt, true),
                 });
                 if (res.ok && res.body) {
                   upstreamStream = res.body;
                   activeProvider = "OpenRouter (HY3)";
+                  activeProviderFinal = "openrouter_hy3";
+                  activeModelUsed = FALLBACK2_MODEL;
+                  providers.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: true });
+                } else {
+                  const errData = await res.json().catch(() => ({}));
+                  const errMsg = errData?.error?.message || `HTTP ${res.status}`;
+                  providers.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: false, error: errMsg });
                 }
               } catch (e) {
+                const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : (e.message || "Erro de rede");
+                providers.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: false, error: errMsg });
                 console.warn("Falha no stream HY3 fallback...", e);
               }
             }
@@ -616,6 +679,15 @@ export async function onRequestPost(context) {
                   continue;
                 }
 
+                if (parsedChunk?.usage) {
+                  if (Number.isFinite(parsedChunk.usage.prompt_tokens)) {
+                    promptTokens = parsedChunk.usage.prompt_tokens;
+                  }
+                  if (Number.isFinite(parsedChunk.usage.completion_tokens)) {
+                    completionTokens = parsedChunk.usage.completion_tokens;
+                  }
+                }
+
                 const deltaText = parsedChunk?.choices?.[0]?.delta?.content || "";
                 if (!deltaText) continue;
                 jsonTextAccum += deltaText;
@@ -634,12 +706,12 @@ export async function onRequestPost(context) {
                   if (inString) {
                     if (escaped) escaped = false;
                     else if (ch === "\\") escaped = true;
-                    else if (ch === '"') inString = false;
+                    else if (ch === "\"") inString = false;
                     i++;
                     continue;
                   }
 
-                  if (ch === '"') {
+                  if (ch === "\"") {
                     inString = true;
                     i++;
                     continue;
@@ -654,14 +726,22 @@ export async function onRequestPost(context) {
                         const parsedObj = JSON.parse(candidate);
                         const frente = normalizeWhitespace(parsedObj.frente || parsedObj.pergunta || parsedObj.front || "");
                         const verso_resposta = normalizeWhitespace(parsedObj.verso_resposta || parsedObj.verso || parsedObj.resposta || parsedObj.back || "");
-                        const verso_fundamentacao = normalizeWhitespace(parsedObj.verso_fundamentacao || parsedObj.fundamentacao || parsedObj.base_legal || "");
+                        const verso_fundamentacao = normalizeWhitespace(
+                          parsedObj.verso_fundamentacao || parsedObj.fundamentacao || parsedObj.base_legal || parsedObj.fonte || ""
+                        );
 
                         if (frente && verso_resposta && verso_fundamentacao) {
+                          const tipo = resolveNormalizedTipo(
+                            parsedObj.tipo || parsedObj.type || parsedObj.cardType,
+                            frente,
+                            verso_resposta,
+                            studyMode
+                          );
                           const sig = `${normalizeSignatureText(frente)}|${normalizeSignatureText(verso_resposta)}`;
                           if (!seenCards.has(sig)) {
                             seenCards.add(sig);
                             emittedCount++;
-                            const cardPayload = { frente, verso_resposta, verso_fundamentacao };
+                            const cardPayload = { frente, verso_resposta, verso_fundamentacao, tipo };
                             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "card", card: cardPayload })}\n\n`));
                           }
                         }
@@ -681,20 +761,50 @@ export async function onRequestPost(context) {
 
             if (emittedCount === 0) {
               await refundQuota();
+              queueMetric("error", {
+                providerFinal: activeProviderFinal,
+                model: activeModelUsed,
+                promptTokens,
+                completionTokens,
+                providers,
+                errorCode: "invalid_cards_schema",
+                errorMessage: "Não foi possível extrair cards válidos no stream.",
+              });
               controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Não foi possível extrair cards válidos." })}\n\n`));
             } else {
               trackEvent(context, {
                 userId,
                 eventName: "card_generation_stream",
-                metadata: { sourceType: requestSourceType, count: emittedCount, subject: materia },
+                metadata: { sourceType: requestSourceType, studyMode, count: emittedCount, subject: materia },
               });
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done", total: emittedCount, provider: activeProvider })}\n\n`));
+              queueMetric("success", {
+                providerFinal: activeProviderFinal,
+                model: activeModelUsed,
+                promptTokens,
+                completionTokens,
+                providers,
+              });
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+                type: "done",
+                total: emittedCount,
+                provider: activeProvider,
+                model: activeModelUsed,
+              })}\n\n`));
             }
           } catch (streamErr) {
             console.error("Erro no streaming de IA:", streamErr);
             if (emittedCount === 0) {
               await refundQuota();
             }
+            queueMetric("error", {
+              providerFinal: activeProviderFinal,
+              model: activeModelUsed,
+              promptTokens,
+              completionTokens,
+              providers,
+              errorCode: "upstream_error",
+              errorMessage: streamErr?.message || "Erro no streaming de IA",
+            });
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Falha ao gerar flashcards. Tente novamente." })}\n\n`));
           } finally {
             controller.close();
@@ -712,10 +822,9 @@ export async function onRequestPost(context) {
       });
     }
 
-    // ── Função para chamar API com fallback e timeout granular (25s) ───────────
-
+    // ── Função para chamar API com fallback e timeout granular (25s) ──────────
     const callAiWithFallback = async () => {
-      const providers = [];
+      const attempts = [];
       let lastError = null;
 
       // 1. Tenta OpenRouter (primário)
@@ -728,34 +837,33 @@ export async function onRequestPost(context) {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
             },
-            body: JSON.stringify({
-              model: PRIMARY_MODEL,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt },
-              ],
-              stream: false,
-            }),
+            body: buildOpenRouterBody(PRIMARY_MODEL, systemPrompt, userPrompt, false),
           });
 
           if (!orResponse.ok) {
             const errData = await orResponse.json().catch(() => ({}));
             const errMsg = errData?.error?.message || `HTTP ${orResponse.status}`;
-            providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
+            attempts.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
             lastError = errMsg;
           } else {
             const orResult = await orResponse.json();
             if (orResult.error) {
-              providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: orResult.error.message });
+              attempts.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: orResult.error.message });
               lastError = orResult.error.message;
             } else {
-              providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
-              return { result: orResult, providers, usedFallback: false };
+              attempts.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: true });
+              return {
+                result: orResult,
+                providers: attempts,
+                providerFinal: "openrouter",
+                providerLabel: "OpenRouter",
+                modelUsed: PRIMARY_MODEL,
+              };
             }
           }
         } catch (e) {
           const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
-          providers.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
+          attempts.push({ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: errMsg });
           lastError = errMsg;
         }
       }
@@ -770,40 +878,39 @@ export async function onRequestPost(context) {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.DEEPSEEK_API_KEY}`,
             },
-            body: JSON.stringify({
-              model: FALLBACK_MODEL,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt },
-              ],
-              stream: false,
-            }),
+            body: buildDeepSeekBody(FALLBACK_MODEL, systemPrompt, userPrompt, false),
           });
 
           if (!dsResponse.ok) {
             const errData = await dsResponse.json().catch(() => ({}));
             const errMsg = errData?.error?.message || `HTTP ${dsResponse.status}`;
-            providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
+            attempts.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
             lastError = errMsg;
           } else {
             const dsResult = await dsResponse.json();
             if (dsResult.error) {
-              providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: dsResult.error.message });
+              attempts.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: dsResult.error.message });
               lastError = dsResult.error.message;
             } else {
-              providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
-              return { result: dsResult, providers, usedFallback: true };
+              attempts.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: true });
+              return {
+                result: dsResult,
+                providers: attempts,
+                providerFinal: "deepseek",
+                providerLabel: "DeepSeek",
+                modelUsed: FALLBACK_MODEL,
+              };
             }
           }
         } catch (e) {
           const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
-          providers.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
+          attempts.push({ provider: "DeepSeek", model: FALLBACK_MODEL, ok: false, error: errMsg });
           lastError = errMsg;
         }
       }
 
-      // 3. Fallback 2 para HY3 FREE via OpenRouter
-      if (context.env.OPENROUTER_API_KEY) {
+      // 3. Fallback 2 para HY3 FREE via OpenRouter (exclusivo para usuários `free`)
+      if (allowFreeFallback && context.env.OPENROUTER_API_KEY) {
         try {
           const hy3Response = await fetch(OR_URL, {
             method: "POST",
@@ -812,57 +919,63 @@ export async function onRequestPost(context) {
               "Content-Type": "application/json",
               Authorization: `Bearer ${context.env.OPENROUTER_API_KEY}`,
             },
-            body: JSON.stringify({
-              model: FALLBACK2_MODEL,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt },
-              ],
-              stream: false,
-            }),
+            body: buildOpenRouterBody(FALLBACK2_MODEL, systemPrompt, userPrompt, false),
           });
 
           if (!hy3Response.ok) {
             const errData = await hy3Response.json().catch(() => ({}));
             const errMsg = errData?.error?.message || `HTTP ${hy3Response.status}`;
-            providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: errMsg });
+            attempts.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: false, error: errMsg });
             lastError = errMsg;
           } else {
             const hy3Result = await hy3Response.json();
             if (hy3Result.error) {
-              providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: hy3Result.error.message });
+              attempts.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: false, error: hy3Result.error.message });
               lastError = hy3Result.error.message;
             } else {
-              providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: true });
-              return { result: hy3Result, providers, usedFallback: true };
+              attempts.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: true });
+              return {
+                result: hy3Result,
+                providers: attempts,
+                providerFinal: "openrouter_hy3",
+                providerLabel: "OpenRouter (HY3)",
+                modelUsed: FALLBACK2_MODEL,
+              };
             }
           }
         } catch (e) {
           const errMsg = e.name === "TimeoutError" || e.name === "AbortError" ? "Timeout de 25s esgotado" : e.message;
-          providers.push({ provider: "OpenRouter", model: FALLBACK2_MODEL, ok: false, error: errMsg });
+          attempts.push({ provider: "OpenRouter (HY3)", model: FALLBACK2_MODEL, ok: false, error: errMsg });
           lastError = errMsg;
         }
       }
 
-      throw new Error(lastError || "Nenhuma API de IA configurada");
+      providers = attempts;
+      throw new Error(lastError || "Nenhuma API de IA disponível");
     };
 
     const aiResponse = await callAiWithFallback();
     const result = aiResponse.result;
     providers = aiResponse.providers;
-    usedFallback = aiResponse.usedFallback;
+    activeProviderFinal = aiResponse.providerFinal;
+    activeModelUsed = aiResponse.modelUsed;
+    const promptTokens = Number.isFinite(result?.usage?.prompt_tokens) ? result.usage.prompt_tokens : null;
+    const completionTokens = Number.isFinite(result?.usage?.completion_tokens) ? result.usage.completion_tokens : null;
 
     if (result.error) {
       await refundQuota();
       queueMetric("error", {
-        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providerFinal: activeProviderFinal,
+        model: activeModelUsed,
+        promptTokens,
+        completionTokens,
         providers,
         errorCode: "upstream_error",
         errorMessage: result.error.message,
       });
       return trackedJson(context, trace, { error: "Falha ao chamar a IA. Tente novamente." }, 400, {
         headers: rateLimitHeaders,
-        extra: { upstream: usedFallback ? "deepseek" : "openrouter" },
+        extra: { upstream: activeProviderFinal },
       });
     }
 
@@ -872,14 +985,17 @@ export async function onRequestPost(context) {
     if (parsedJson == null) {
       await refundQuota();
       queueMetric("error", {
-        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providerFinal: activeProviderFinal,
+        model: activeModelUsed,
+        promptTokens,
+        completionTokens,
         providers,
         errorCode: "invalid_model_json",
         errorMessage: "A resposta do modelo não veio em JSON válido.",
       });
       return trackedJson(context, trace, { error: "A IA retornou uma resposta inválida. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_json" },
+        extra: { upstream: activeProviderFinal, parse_error: "invalid_json" },
       });
     }
 
@@ -887,38 +1003,47 @@ export async function onRequestPost(context) {
     if (!hasSupportedEnvelope) {
       await refundQuota();
       queueMetric("error", {
-        providerFinal: usedFallback ? "deepseek" : "openrouter",
+        providerFinal: activeProviderFinal,
+        model: activeModelUsed,
+        promptTokens,
+        completionTokens,
         providers,
         errorCode: "invalid_model_schema",
         errorMessage: "O modelo retornou um envelope diferente do esperado.",
       });
       return trackedJson(context, trace, { error: "A IA retornou um formato de flashcards inválido. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_schema" },
+        extra: { upstream: activeProviderFinal, parse_error: "invalid_schema" },
       });
     }
 
-    const { cards: parsed, meta: parseMeta } = normalizeFlashcardArray(parsedJson);
+    const { cards: parsed, meta: parseMeta } = normalizeFlashcardArray(parsedJson, studyMode);
     const isExplicitEmpty = (Array.isArray(parsedJson) && parsedJson.length === 0)
       || (Array.isArray(parsedJson?.cards) && parsedJson.cards.length === 0);
 
     if (!isExplicitEmpty && parseMeta.totalItems > 0 && parsed.length === 0) {
       await refundQuota();
       queueMetric("error", {
-        providerFinal: usedFallback ? "deepseek" : "openrouter",
-        providers: [{
-          provider: usedFallback ? "DeepSeek" : "OpenRouter",
-          model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL,
-          ok: false,
-          error: "all_cards_invalid",
-          parseMeta,
-        }],
+        providerFinal: activeProviderFinal,
+        model: activeModelUsed,
+        promptTokens,
+        completionTokens,
+        providers: [
+          ...providers.slice(0, -1),
+          {
+            provider: aiResponse.providerLabel,
+            model: activeModelUsed,
+            ok: false,
+            error: "all_cards_invalid",
+            parseMeta,
+          },
+        ],
         errorCode: "invalid_cards_schema",
         errorMessage: "O modelo retornou cards sem os campos obrigatórios.",
       });
       return trackedJson(context, trace, { error: "A IA retornou flashcards incompletos. Tente novamente." }, 502, {
         headers: rateLimitHeaders,
-        extra: { upstream: usedFallback ? "deepseek" : "openrouter", parse_error: "invalid_cards_schema", parse_meta: parseMeta },
+        extra: { upstream: activeProviderFinal, parse_error: "invalid_cards_schema", parse_meta: parseMeta },
       });
     }
 
@@ -933,6 +1058,7 @@ export async function onRequestPost(context) {
         eventName: "card_generation",
         metadata: {
           sourceType: requestSourceType,
+          studyMode,
           count: parsed.length,
           subject: materia,
         },
@@ -940,8 +1066,14 @@ export async function onRequestPost(context) {
     }
 
     queueMetric("success", {
-      providerFinal: usedFallback ? "deepseek" : "openrouter",
-      providers: [{ provider: usedFallback ? "DeepSeek" : "OpenRouter", model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL, ok: true, parseMeta }],
+      providerFinal: activeProviderFinal,
+      model: activeModelUsed,
+      promptTokens,
+      completionTokens,
+      providers: [
+        ...providers.slice(0, -1),
+        { provider: aiResponse.providerLabel, model: activeModelUsed, ok: true, parseMeta },
+      ],
     });
 
     return trackedJson(context, trace, parsed, 200, {
@@ -955,8 +1087,9 @@ export async function onRequestPost(context) {
     await refundQuota();
     console.error("Erro ao gerar cards:", err);
     queueMetric("error", {
-      providerFinal: usedFallback ? "deepseek" : "openrouter",
-      providers: providers.length > 0 ? providers : [{ provider: usedFallback ? "DeepSeek" : "OpenRouter", model: usedFallback ? FALLBACK_MODEL : PRIMARY_MODEL, ok: false, error: err?.message || "Erro" }],
+      providerFinal: activeProviderFinal,
+      model: activeModelUsed,
+      providers: providers.length > 0 ? providers : [{ provider: "OpenRouter", model: PRIMARY_MODEL, ok: false, error: err?.message || "Erro" }],
       errorCode: "internal_error",
       errorMessage: err?.message || "Erro interno",
     });

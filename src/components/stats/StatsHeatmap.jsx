@@ -73,7 +73,7 @@ const StatsHeatmap = memo(({
     <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "14px", boxShadow: C.shadowCard, overflow: "hidden" }}>
       {/* Cabeçalho */}
       <div style={{ padding: "0.5rem 1rem", borderBottom: `1px solid ${C.divider}`, background: C.surface }}>
-        <label style={{ ...secLbl, marginBottom: 0 }}>Atividade (90 dias)</label>
+        <label style={{ ...secLbl, marginBottom: 0 }}>Atividade (140 dias)</label>
       </div>
 
       {/* 3 stats rápidos */}
@@ -115,8 +115,22 @@ const StatsHeatmap = memo(({
               return (
                 <g
                   key={cellKey}
+                  role={!day.isFuture ? "button" : undefined}
+                  tabIndex={!day.isFuture ? 0 : undefined}
+                  aria-label={!day.isFuture ? `${day.ds.split("-").reverse().join("/")}: ${day.count} revisões` : undefined}
                   onMouseEnter={() => { if (!day.isFuture) setHeatTip({ key: cellKey, ds: day.ds, count: day.count }); }}
                   onMouseLeave={() => setHeatTip(null)}
+                  onClick={() => {
+                    if (!day.isFuture) {
+                      setHeatTip((prev) => (prev?.key === cellKey ? null : { key: cellKey, ds: day.ds, count: day.count }));
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (!day.isFuture && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      setHeatTip((prev) => (prev?.key === cellKey ? null : { key: cellKey, ds: day.ds, count: day.count }));
+                    }
+                  }}
                   style={{ cursor: day.isFuture ? "default" : "pointer" }}
                 >
                   <rect

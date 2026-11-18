@@ -1,6 +1,6 @@
 // Entitlements API endpoint:
-// - GET: retorna entitlements (enforced vs simulated) para o usuário autenticado.
-// - POST: endpoint admin para definir/remover overrides de entitlement (protegido por x-admin-secret).
+// - GET: retorna entitlements resolvidos para o usuário autenticado.
+// - POST: endpoint admin para definir/remover overrides de entitlement (usuário dev + x-admin-secret).
 // - Integra com: ../_lib/entitlements.js (resolveUserEntitlements, setEntitlementOverride, removeEntitlementOverride).
 // - Persistência: `user_entitlement_overrides` em D1/SQLite.
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
@@ -34,7 +34,7 @@ export async function onRequestGet(context) {
       ...data,
     });
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message }, 500, { error: err });
+    return trackedJson(context, trace, { error: "Erro interno ao consultar entitlements." }, 500, { error: err });
   }
 }
 
@@ -59,10 +59,15 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: admin.error }, admin.status);
     }
 
-    const body = await context.request.json();
+    let body;
+    try {
+      body = await context.request.json();
+    } catch {
+      return trackedJson(context, trace, { error: "Corpo da requisição inválido." }, 400);
+    }
 
-    const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
-    const entitlementKey = typeof body.entitlementKey === "string" ? body.entitlementKey.trim() : "";
+    const targetUserId = typeof body?.userId === "string" ? body.userId.trim() : "";
+    const entitlementKey = typeof body?.entitlementKey === "string" ? body.entitlementKey.trim() : "";
 
     if (!targetUserId || !entitlementKey) {
       return trackedJson(context, trace, { error: "userId e entitlementKey são obrigatórios." }, 400);
@@ -72,7 +77,7 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: "entitlementKey inválido." }, 400);
     }
 
-    if (body.remove === true) {
+    if (body?.remove === true) {
       await removeEntitlementOverride(context, { userId: targetUserId, entitlementKey });
       const snapshot = await resolveUserEntitlements(context, targetUserId);
       return trackedJson(context, trace, {
@@ -84,7 +89,7 @@ export async function onRequestPost(context) {
       });
     }
 
-    if (!("entitlementValue" in body)) {
+    if (!("entitlementValue" in (body || {}))) {
       return trackedJson(context, trace, { error: "entitlementValue é obrigatório quando remove=false." }, 400);
     }
 
@@ -105,6 +110,6 @@ export async function onRequestPost(context) {
       snapshot,
     });
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message }, 500, { error: err });
+    return trackedJson(context, trace, { error: "Erro interno ao atualizar entitlements." }, 500, { error: err });
   }
 }

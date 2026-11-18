@@ -15,11 +15,6 @@ body {
   to { transform: rotate(360deg); }
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
 @keyframes flipOut {
   from { transform: rotateY(0) scale(1); opacity: 1; }
   to { transform: rotateY(85deg) scale(0.97); opacity: 0; }
@@ -48,19 +43,6 @@ body {
 @keyframes backdropIn {
   from { opacity: 0; backdrop-filter: blur(0px); }
   to { opacity: 1; backdrop-filter: blur(8px); }
-}
-
-/* Shimmer para cards skeleton */
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-.skeleton-box {
-  background: linear-gradient(90deg, var(--divider) 25%, var(--border) 50%, var(--divider) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-  border-radius: var(--radius-md);
 }
 
 /* Card Grid Responsivo: distribui uniformemente sem esticar cards */
@@ -182,20 +164,6 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Acessibilidade: anel de foco nítido apenas via teclado */
-:focus-visible {
-  outline: 2px solid var(--gold-mid, #b8860b);
-  outline-offset: 2px;
-}
-
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
 }

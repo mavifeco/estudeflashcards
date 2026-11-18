@@ -80,16 +80,48 @@ const StatsRetentionKpis = memo(({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
               <span style={{ fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.06em", color: C.textFaint, fontFamily: "'Inter', sans-serif", fontWeight: 600 }}>Meta de hoje</span>
               {canEditDailyGoal && onDailyGoalChange && (
-                <div style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
                   <button
+                    type="button"
                     onClick={() => onDailyGoalChange(Math.max(5, dailyGoal - 5))}
-                    style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: "4px", width: "20px", height: "20px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: C.textDim, fontSize: "0.75rem", padding: 0 }}
+                    aria-label="Diminuir meta diária"
+                    style={{
+                      background: "transparent",
+                      border: `1px solid ${C.border}`,
+                      borderRadius: "8px",
+                      minWidth: isMobile ? "44px" : "36px",
+                      minHeight: isMobile ? "44px" : "36px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      color: C.textDim,
+                      fontSize: "0.9rem",
+                      fontWeight: 700,
+                      padding: 0,
+                    }}
                     title="Diminuir meta"
-                  >-</button>
-                  <span style={{ fontSize: "0.72rem", color: C.goldMid, fontWeight: 700, fontFamily: "'Inter', sans-serif" }}>{dailyGoal}</span>
+                  >−</button>
+                  <span style={{ fontSize: "0.82rem", color: C.goldMid, fontWeight: 700, fontFamily: "var(--font-ui, 'Inter', sans-serif)", fontVariantNumeric: "tabular-nums", minWidth: "24px", textAlign: "center" }}>{dailyGoal}</span>
                   <button
+                    type="button"
                     onClick={() => onDailyGoalChange(dailyGoal + 5)}
-                    style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: "4px", width: "20px", height: "20px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: C.textDim, fontSize: "0.75rem", padding: 0 }}
+                    aria-label="Aumentar meta diária"
+                    style={{
+                      background: "transparent",
+                      border: `1px solid ${C.border}`,
+                      borderRadius: "8px",
+                      minWidth: isMobile ? "44px" : "36px",
+                      minHeight: isMobile ? "44px" : "36px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      color: C.textDim,
+                      fontSize: "0.9rem",
+                      fontWeight: 700,
+                      padding: 0,
+                    }}
                     title="Aumentar meta"
                   >+</button>
                 </div>
@@ -109,9 +141,9 @@ const StatsRetentionKpis = memo(({
           </div>
           {retentionRate !== null && (
             <div style={{ borderTop: `1px solid ${C.divider}`, paddingTop: "0.5rem", marginTop: "0.5rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "0.58rem", color: C.textDim, fontFamily: "'Inter', sans-serif" }}>Taxa de Retenção</span>
-              <span style={{ fontSize: "0.82rem", fontWeight: 700, color: retentionRate >= 0.8 ? C.green : retentionRate >= 0.6 ? C.goldMid : C.red, fontFamily: "'Inter', sans-serif" }}>
-                {Math.round(retentionRate * 100)}%
+              <span style={{ fontSize: "0.62rem", color: C.textDim, fontFamily: "'Inter', sans-serif" }}>Taxa de Retenção (30d)</span>
+              <span style={{ fontSize: "0.86rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: retentionRate >= 80 ? C.green : retentionRate >= 60 ? C.goldMid : C.red, fontFamily: "'Inter', sans-serif" }}>
+                {Math.round(retentionRate)}%
               </span>
             </div>
           )}

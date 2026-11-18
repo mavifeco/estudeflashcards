@@ -2,15 +2,15 @@
 // Utilitários de criação, assinatura (HMAC-SHA256) e verificação de JWTs,
 // compatíveis com o runtime Cloudflare Workers (Web Crypto API).
 
-// ── HMAC-SHA256 JWT utilities (Cloudflare Workers compatible) ─────────────────
-
 const encoder = new TextEncoder();
 
-// Janela máxima aceita para tokens antigos e tolerância de relógio.
-const MAX_TOKEN_AGE_SECONDS = 7 * 86400;
+// Janela máxima aceita para tokens emitidos, duração padrão da sessão (7d)
+// e limiar de renovação deslizante (< 5d restantes).
+export const MAX_TOKEN_AGE_SECONDS = 30 * 86400;
+export const SESSION_TTL_SECONDS = 7 * 86400;
+export const SLIDING_REFRESH_THRESHOLD_SECONDS = 5 * 86400;
 const CLOCK_SKEW_SECONDS = 300;
 
-// Base64URL encode (no padding)
 function b64url(buf) {
   const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
   let s = "";
@@ -18,7 +18,6 @@ function b64url(buf) {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Base64URL decode
 function b64urlDecode(str) {
   const padded = str.replace(/-/g, "+").replace(/_/g, "/");
   const bin = atob(padded);
@@ -27,7 +26,6 @@ function b64urlDecode(str) {
   return bytes;
 }
 
-// Import HMAC key from secret string
 async function getKey(secret) {
   return crypto.subtle.importKey(
     "raw",
@@ -38,7 +36,6 @@ async function getKey(secret) {
   );
 }
 
-// Sign a JWT with HMAC-SHA256
 export async function signJWT(payload, secret) {
   const header = b64url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
   const body = b64url(encoder.encode(JSON.stringify(payload)));
@@ -48,7 +45,6 @@ export async function signJWT(payload, secret) {
   return `${data}.${b64url(sig)}`;
 }
 
-// Verify and decode a JWT — returns payload or null
 export async function verifyJWT(token, secret) {
   try {
     if (!token) return null;
@@ -63,14 +59,13 @@ export async function verifyJWT(token, secret) {
     if (!valid) return null;
 
     const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
-
     const now = Math.floor(Date.now() / 1000);
 
     // `exp` é obrigatório: tokens sem expiração são rejeitados.
     if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
     if (payload.exp <= now) return null;
 
-    // `iat` também é obrigatório e não pode estar no futuro nem ser antigo demais.
+    // `iat` também é obrigatório e não pode estar no futuro nem exceder MAX_TOKEN_AGE_SECONDS.
     if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat)) return null;
     if (payload.iat > now + CLOCK_SKEW_SECONDS) return null;
     if (payload.iat < now - MAX_TOKEN_AGE_SECONDS) return null;
@@ -96,8 +91,8 @@ export function getTokenFromRequest(request) {
   return null;
 }
 
-async function isTokenRevoked(context, payload) {
-  if (!payload?.jti || !context.env?.DB) return false;
+export async function isTokenRevoked(context, payload) {
+  if (!payload?.jti || !context?.env?.DB) return false;
 
   try {
     const row = await context.env.DB.prepare(
@@ -105,16 +100,20 @@ async function isTokenRevoked(context, payload) {
     ).bind(payload.jti).first();
     return !!row;
   } catch (err) {
-    // A tabela pode não existir antes da migration 0002. Não bloqueia toda a
-    // autenticação por isso; o erro fica visível nos logs do Worker.
+    // Se a tabela ainda não existir (ambiente novo pré-0002), tolera com log.
+    const msg = String(err?.message || "");
+    if (msg.toLowerCase().includes("no such table")) {
+      console.error("[jwt] Tabela revoked_tokens ausente:", err);
+      return false;
+    }
+    // Para falhas inesperadas de DB quando a tabela existe, falha fechado (mais seguro).
     console.error("[jwt] Falha ao consultar revoked_tokens:", err);
-    return false;
+    return true;
   }
 }
 
-// Extract user ID from request (cookie first, then Authorization header)
-export async function getUserIdFromRequest(context) {
-  const secret = context.env.JWT_SECRET;
+export async function getAuthContextFromRequest(context) {
+  const secret = context?.env?.JWT_SECRET;
   if (!secret) {
     console.error("[jwt] JWT_SECRET not configured");
     return null;
@@ -128,7 +127,16 @@ export async function getUserIdFromRequest(context) {
 
   if (await isTokenRevoked(context, payload)) return null;
 
-  return payload.sub;
+  return {
+    userId: payload.sub,
+    payload,
+    token,
+  };
+}
+
+export async function getUserIdFromRequest(context) {
+  const auth = await getAuthContextFromRequest(context);
+  return auth?.userId || null;
 }
 
 /**
@@ -136,8 +144,8 @@ export async function getUserIdFromRequest(context) {
  * Retorna true quando a revogação foi persistida.
  */
 export async function revokeJWT(context, token) {
-  const secret = context.env.JWT_SECRET;
-  if (!token || !secret || !context.env?.DB) return false;
+  const secret = context?.env?.JWT_SECRET;
+  if (!token || !secret || !context?.env?.DB) return false;
 
   const payload = await verifyJWT(token, secret);
   if (!payload?.jti || typeof payload.exp !== "number") return false;
@@ -153,12 +161,12 @@ export async function revokeJWT(context, token) {
   return true;
 }
 
-// Build Set-Cookie header value
-export function buildAuthCookie(token, maxAge = 86400) {
-  return `auth_token=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+// Build Set-Cookie header value (SameSite=Lax mantém proteção CSRF em POST/DELETE
+// sem perder a sessão ao retornar de redirecionamentos externos como checkout).
+export function buildAuthCookie(token, maxAge = SESSION_TTL_SECONDS) {
+  return `auth_token=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
 }
 
-// Build expired cookie (for logout)
 export function buildLogoutCookie() {
-  return `auth_token=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`;
+  return `auth_token=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
 }

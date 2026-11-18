@@ -1,8 +1,8 @@
 // src/hooks/useStudy.js
-// Controla a seleção da sessão de estudo e monta a fila de foco (priorizando erros).
+// Controla a seleção da sessão de estudo e monta o pool de estudo.
 
 import { useCallback, useMemo, useState } from "react";
-import { isDue } from "../utils/appCore";
+import { isDue, isLeech } from "../utils/appCore";
 
 export default function useStudy(cards, persist) {
   const [studyMateria, setStudyMateria] = useState("Todas");
@@ -11,16 +11,32 @@ export default function useStudy(cards, persist) {
   const [focusQueue, setFocusQueue] = useState(null);
 
   const studyPool = useMemo(() => {
-    let pool = cards.filter((c) => studyMateria === "Todas" || c.materia === studyMateria);
-    if (studySub !== "Todas") pool = pool.filter((c) => c.submateria === studySub);
+    let pool = cards.filter(
+      (c) =>
+        studyMateria === "Todas" ||
+        c.materia === studyMateria ||
+        (typeof c.materia === "string" && c.materia.startsWith(`${studyMateria}::`))
+    );
+    if (studySub !== "Todas") {
+      pool = pool.filter(
+        (c) =>
+          c.submateria === studySub ||
+          (typeof c.submateria === "string" && c.submateria.startsWith(`${studySub} > `))
+      );
+    }
     return pool;
   }, [cards, studyMateria, studySub]);
 
   const studyDue = useMemo(() => studyPool.filter(isDue).length, [studyPool]);
+  const studyNew = useMemo(
+    () => studyPool.filter((c) => !(c.reviewHistory?.length > 0) && (Number(c.repetitions) || 0) === 0).length,
+    [studyPool]
+  );
+  const studyLeeches = useMemo(() => studyPool.filter(isLeech).length, [studyPool]);
 
   const handleSessionEnd = useCallback(
     (failIds) => {
-      persist({ lastFails: failIds });
+      persist({ lastFails: failIds }, { settingsChanged: true });
     },
     [persist]
   );
@@ -36,6 +52,8 @@ export default function useStudy(cards, persist) {
     setFocusQueue,
     studyPool,
     studyDue,
+    studyNew,
+    studyLeeches,
     handleSessionEnd,
   };
 }

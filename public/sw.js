@@ -1,8 +1,8 @@
-// ── Service Worker — Estude Flashcards (cache-first for assets, network-first for API) ──
+// ── Service Worker — Estude Flashcards (cache-first for assets, network-first for navigation) ──
 
-const CACHE_NAME = "efc-v3";
+const CACHE_NAME = "efc-v4";
 
-// Shell assets cached on install (the hashed filenames are added dynamically on fetch)
+// Shell assets cached on install (hashed JS/CSS bundles are cached dynamically on fetch)
 const PRECACHE = ["/", "/favicon.svg", "/icons.svg"];
 
 // ── Install: precache shell ──────────────────────────────────────────────────
@@ -33,37 +33,43 @@ self.addEventListener("activate", (e) => {
 // ── Fetch strategy ───────────────────────────────────────────────────────────
 self.addEventListener("fetch", (e) => {
   const { request } = e;
+  if (request.method !== "GET") return;
+
   const url = new URL(request.url);
 
   // API calls & auth — always network, never cache
   if (url.pathname.startsWith("/api/")) return;
 
-  // Navigation (HTML) — network first, fallback to cache
+  // Navigation (HTML) — network first, only cache successful responses, fallback to cached shell
   if (request.mode === "navigate") {
     e.respondWith(
       fetch(request)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(request, clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(request, clone)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match("/"))
+        .catch(() => caches.match("/").then((cached) => cached || Response.error()))
     );
     return;
   }
 
-  // Static assets (JS, CSS, fonts, images) — cache first, then network
+  // Static assets (JS, CSS, fonts, images) — cache first, then network with safe offline fallback
   e.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
-      return fetch(request).then((res) => {
-        // Only cache same-origin successful responses
-        if (res.ok && url.origin === self.location.origin) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(request, clone));
-        }
-        return res;
-      });
+      return fetch(request)
+        .then((res) => {
+          // Only cache same-origin successful responses
+          if (res && res.ok && url.origin === self.location.origin) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(request, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(request).then((fallback) => fallback || Response.error()));
     })
   );
 });

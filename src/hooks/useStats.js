@@ -1,8 +1,10 @@
 // src/hooks/useStats.js
-// Calcula estatísticas derivadas dos cards (fila de aprendizado, KPIs e séries temporais).
+// Calcula estatísticas derivadas dos cards (fila de aprendizado, KPIs, sanguessugas e séries temporais).
 
 import { useMemo } from "react";
-import { errRate, isDue, isMastered, isMature, pastDateLocal, todayLocal } from "../utils/appCore";
+import { errRate, isDue, isLeech, isMastered, isMature, pastDateLocal, todayLocal } from "../utils/appCore";
+
+const isNewCard = (c) => !c.reviewHistory?.length && !(Number(c.repetitions) > 0);
 
 export default function useStats(cards, materias, subcatMap) {
   const today = todayLocal();
@@ -14,28 +16,36 @@ export default function useStats(cards, materias, subcatMap) {
     [cards, today]
   );
 
-  const newCards = useMemo(() => cards.filter((c) => !c.reviewHistory?.length).length, [cards]);
+  const newCards = useMemo(() => cards.filter(isNewCard).length, [cards]);
 
-  // Aprendendo: tem pelo menos 1 revisão mas ainda não é dominado (< 3× Fácil)
-  const learning = useMemo(() => cards.filter((c) => c.reviewHistory?.length > 0 && !isMastered(c)).length, [cards]);
+  // Aprendendo: já revisado (ou com repetições) mas ainda não dominado
+  const learning = useMemo(
+    () => cards.filter((c) => !isNewCard(c) && !isMastered(c)).length,
+    [cards]
+  );
 
-  // Dominado: marcou "Fácil" pelo menos 3× (isMastered)
+  // Dominado: critério completo em isMastered (repetitions >= 3, interval >= 14, easeFactor >= 2.0)
   const mastered = useMemo(() => cards.filter(isMastered).length, [cards]);
 
   // Maduro: intervalo atual >= 21 dias (definição Anki)
   const mature = useMemo(() => cards.filter(isMature).length, [cards]);
+
+  // Sanguessugas (leeches): lapses >= 6 ou falhas >= 6
+  const leeches = useMemo(() => cards.filter(isLeech).length, [cards]);
 
   const mStats = useMemo(
     () =>
       materias
         .map((m) => {
           const mc = cards.filter((c) => c.materia === m);
-          const subcats = subcatMap[m] || [];
+          const listedSubcats = subcatMap?.[m] || [];
+          const cardSubcats = mc.map((c) => c.submateria).filter((s) => typeof s === "string" && s.trim() !== "");
+          const subcats = [...new Set([...listedSubcats, ...cardSubcats])];
 
           // Calcula errRate somente sobre cards que foram respondidos ao menos 1×
           // Retorna null quando nenhum foi respondido (evita distorção pela média com 0s)
           const calcErrRate = (arr) => {
-            const reviewed = arr.filter(c => c.reviewHistory?.length > 0);
+            const reviewed = arr.filter((c) => c.reviewHistory?.length > 0);
             return reviewed.length ? reviewed.reduce((a, c) => a + errRate(c), 0) / reviewed.length : null;
           };
 
@@ -109,9 +119,11 @@ export default function useStats(cards, materias, subcatMap) {
     });
   }, [cards, today]);
 
+  // Escala garantida 0–100 (inteiro) ou null se < 5 revisões nos últimos 30 dias
   const retentionRate = useMemo(() => {
     const cutoff = pastDateLocal(30);
-    let total = 0, positive = 0;
+    let total = 0;
+    let positive = 0;
 
     cards.forEach((c) =>
       (c.reviewHistory || []).forEach((r) => {
@@ -122,7 +134,8 @@ export default function useStats(cards, materias, subcatMap) {
       })
     );
 
-    return total >= 5 ? Math.round((positive / total) * 100) : null;
+    if (total < 5) return null;
+    return Math.min(100, Math.max(0, Math.round((positive / total) * 100)));
   }, [cards]);
 
   return {
@@ -132,6 +145,7 @@ export default function useStats(cards, materias, subcatMap) {
     learning,
     mastered,
     mature,
+    leeches,
     mStats,
     last7,
     last7Detailed,

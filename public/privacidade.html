@@ -57,8 +57,8 @@
     <a class="toplink" href="/">← Voltar ao app</a>
     <section class="card">
       <h1>Política de Privacidade</h1>
-      <p class="small">Última atualização: 05 de abril de 2026</p>
-      <p>O EstudeFlashcards ("nós") respeita a sua privacidade. Esta Política descreve quais dados coletamos, por que e como os tratamos, em conformidade com a Lei Geral de Proteção de Dados (LGPD — Lei 13.709/2018).</p>
+      <p class="small">Última atualização: 17 de novembro de 2026</p>
+      <p>O EstudeFlashcards ("nós") respeita a sua privacidade. Esta Política descreve quais dados coletamos, por que e como os tratamos, em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).</p>
 
       <h2>1. Dados que Coletamos</h2>
       <table>
@@ -66,24 +66,24 @@
           <tr><th>Categoria</th><th>Dados</th><th>Origem</th></tr>
         </thead>
         <tbody>
-          <tr><td>Identificação</td><td>Nome, e-mail e foto do perfil Google</td><td>Login OAuth</td></tr>
-          <tr><td>Conteúdo de estudo</td><td>Flashcards, anotações e configurações</td><td>Fornecidos pelo usuário</td></tr>
-          <tr><td>Textos enviados para IA</td><td>Textos e conteúdos colados para geração de cards</td><td>Fornecidos pelo usuário</td></tr>
-          <tr><td>Técnicos / operacionais</td><td>Identificador de requisição, status HTTP, latência e mensagens de erro</td><td>Gerados automaticamente</td></tr>
-          <tr><td>Analytics (opcional)</td><td>Eventos de uso (ativação, geração de card, navegação)</td><td>Mediante consentimento</td></tr>
+          <tr><td>Identificação</td><td>Nome, e-mail e identificador Google (<code>google_id</code>)</td><td>Login OAuth Google</td></tr>
+          <tr><td>Conteúdo de estudo</td><td>Flashcards, histórico de revisões SRS, metas, agenda e configurações</td><td>Fornecidos pelo usuário</td></tr>
+          <tr><td>Textos enviados para IA</td><td>Trechos de estudo colados para geração de flashcards (não associamos nome/e-mail ao prompt enviado à IA)</td><td>Fornecidos pelo usuário</td></tr>
+          <tr><td>Técnicos / operacionais</td><td>Identificador de requisição, status HTTP, latência, modelo/provedor utilizado, contagem de tokens e mensagens de erro técnico</td><td>Gerados automaticamente</td></tr>
+          <tr><td>Analytics (opcional)</td><td>Eventos de uso (ativação, primeira sessão, geração de card, conversão)</td><td>Mediante consentimento explícito</td></tr>
         </tbody>
       </table>
 
       <h2>2. Finalidade do Tratamento</h2>
       <ul>
-        <li><strong>Funcionamento da Plataforma:</strong> autenticação, sincronização de progresso e processamento de conteúdo pela IA;</li>
-        <li><strong>Melhoria do serviço:</strong> diagnóstico de erros, monitoramento de estabilidade e desempenho;</li>
-        <li><strong>Analytics (com consentimento):</strong> compreensão de uso para evolução de funcionalidades.</li>
+        <li><strong>Funcionamento da Plataforma:</strong> autenticação, sincronização na nuvem, controle de cota/acesso e processamento do material de estudo pela IA;</li>
+        <li><strong>Estabilidade e segurança:</strong> prevenção a abusos (rate limiting), diagnóstico de falhas e monitoramento de desempenho;</li>
+        <li><strong>Analytics (mediante consentimento):</strong> compreensão agregada de uso para evolução do produto.</li>
       </ul>
 
       <h2>3. Processamento por Inteligência Artificial</h2>
       <div class="highlight">
-        <p>Os textos que você envia são processados por provedores de IA externos (como DeepSeek, Mistral, Google Gemini e Groq) exclusivamente para gerar flashcards e explicações. Esses dados são transmitidos via APIs seguras e <strong>não são armazenados permanentemente</strong> por esses provedores para treinamento de modelos. Os resultados gerados podem conter erros — sempre valide com fontes oficiais.</p>
+        <p>Os textos de estudo enviados na geração de flashcards são transmitidos via APIs criptografadas para <strong>OpenRouter</strong> (roteamento para modelos DeepSeek) e, como contingência, diretamente para <strong>DeepSeek</strong>. Nas chamadas ao OpenRouter aplicamos o parâmetro de restrição de coleta de dados (<code>provider.data_collection: "deny"</code>), e em contas pagas ou de parceiro nunca recorremos a modelos gratuitos comunitários de fallback. Não envie dados pessoais sensíveis, segredos de justiça ou informações confidenciais nos prompts. Os resultados gerados podem conter erros — sempre valide com fontes oficiais.</p>
       </div>
 
       <h2>4. Base Legal (LGPD)</h2>
@@ -92,47 +92,55 @@
           <tr><th>Tratamento</th><th>Base Legal</th></tr>
         </thead>
         <tbody>
-          <tr><td>Autenticação e operação do serviço</td><td>Execução de contrato (art. 7º, V)</td></tr>
-          <tr><td>Diagnóstico técnico e logs</td><td>Legítimo interesse (art. 7º, IX)</td></tr>
-          <tr><td>Analytics de uso</td><td>Consentimento (art. 7º, I)</td></tr>
+          <tr><td>Autenticação, sincronização e geração de cards</td><td>Execução de contrato ou procedimentos preliminares (art. 7º, V)</td></tr>
+          <tr><td>Segurança, rate limiting e diagnóstico de erros</td><td>Legítimo interesse e prevenção à fraude (art. 7º, IX)</td></tr>
+          <tr><td>Analytics de uso</td><td>Consentimento do titular (art. 7º, I), revogável a qualquer momento</td></tr>
         </tbody>
       </table>
 
-      <h2>5. Compartilhamento de Dados</h2>
-      <p>Compartilhamos dados apenas com:</p>
+      <h2>5. Compartilhamento de Dados e Operadores</h2>
+      <p>Compartilhamos dados estritamente necessários com os seguintes provedores técnicos:</p>
       <ul>
-        <li><strong>Provedores de IA</strong> — para processar os textos enviados (DeepSeek, Mistral, Google, Groq);</li>
-        <li><strong>Infraestrutura</strong> — Cloudflare (hospedagem e CDN).</li>
+        <li><strong>Cloudflare</strong> (Pages, Workers e banco de dados D1) — hospedagem, rede de entrega (CDN), proteção e armazenamento dos dados do aplicativo;</li>
+        <li><strong>OpenRouter</strong> e <strong>DeepSeek</strong> — processamento exclusivo dos trechos de estudo enviados na solicitação de geração de flashcards (sem envio de nome ou e-mail do usuário);</li>
+        <li><strong>Sentry</strong> (opcional, quando habilitado no ambiente) — registro técnico de exceções e diagnósticos de falha do servidor para correção de bugs.</li>
       </ul>
       <p>Não vendemos, alugamos ou compartilhamos seus dados pessoais para fins publicitários.</p>
 
-      <h2>6. Retenção e Segurança</h2>
+      <h2>6. Transferência Internacional de Dados (LGPD, art. 33)</h2>
+      <p>Os provedores de infraestrutura e inteligência artificial listados na seção 5 (Cloudflare, OpenRouter, DeepSeek e Sentry) podem processar e armazenar dados em servidores localizados fora do território brasileiro, incluindo Estados Unidos e outros centros de processamento em nuvem. Adotamos criptografia em trânsito (TLS/HTTPS), minimização dos dados enviados (ausência de dados cadastrais nos prompts enviados às APIs de IA) e escolha de provedores que operam com salvaguardas contratuais e técnicas de segurança da informação compatíveis com a LGPD.</p>
+
+      <h2>7. Retenção, Segurança e Exclusão Imediata</h2>
       <ul>
-        <li>Seus dados de estudo são armazenados enquanto sua conta estiver ativa;</li>
-        <li>Logs técnicos são mantidos por até 90 dias para diagnóstico;</li>
-        <li>Utilizamos criptografia em trânsito (TLS/HTTPS) e controles de acesso baseados em tokens JWT;</li>
-        <li>Dados são transmitidos e processados em servidores seguros.</li>
+        <li>Seus flashcards, histórico de revisões e perfil permanecem armazenados enquanto sua conta estiver ativa;</li>
+        <li>Registros operacionais de IA são mantidos por até <strong>60 dias</strong> e eventos de analytics por até <strong>90 dias</strong>, sendo periodicamente removidos por rotinas de limpeza;</li>
+        <li>Utilizamos criptografia em trânsito (TLS/HTTPS) e sessão por tokens JWT em cookie <code>HttpOnly</code>, <code>Secure</code> e <code>SameSite=Lax</code>, com suporte a revogação no servidor;</li>
+        <li><strong>Exclusão imediata pelo usuário:</strong> você pode apagar permanentemente sua conta e todos os seus dados diretamente no aplicativo em <strong>Minha Conta → Privacidade e Conta (LGPD) → Excluir minha conta e todos os dados</strong>. A exclusão remove imediatamente seu perfil, flashcards, histórico de revisões, logs de uso, métricas, eventos de analytics, permissões e chave de ativação vinculada.</li>
       </ul>
 
-      <h2>7. Seus Direitos (LGPD, art. 18)</h2>
+      <h2>8. Seus Direitos (LGPD, art. 18) e Prazo de Atendimento</h2>
       <p>Você pode exercer, a qualquer momento, os seguintes direitos:</p>
       <ul>
-        <li>Confirmação da existência de tratamento;</li>
-        <li>Acesso aos dados pessoais;</li>
-        <li>Correção de dados incompletos ou desatualizados;</li>
-        <li>Anonimização, bloqueio ou eliminação de dados desnecessários;</li>
-        <li>Portabilidade dos dados;</li>
+        <li>Confirmação da existência de tratamento e acesso aos dados pessoais;</li>
+        <li>Correção de dados incompletos, inexatos ou desatualizados;</li>
+        <li>Anonimização, bloqueio ou eliminação imediata (inclusive self-service no painel da conta);</li>
+        <li>Portabilidade dos seus flashcards por meio da exportação em JSON, CSV ou TSV (Anki) em Minha Conta;</li>
         <li>Revogação do consentimento de analytics.</li>
       </ul>
+      <p>Solicitações enviadas pelo canal de atendimento abaixo serão respondidas em até <strong>15 (quinze) dias</strong> a contar do recebimento (art. 19, II, da LGPD).</p>
 
-      <h2>8. Cookies</h2>
-      <p>Utilizamos apenas cookies essenciais para manter a sessão autenticada. Não utilizamos cookies de rastreamento de terceiros.</p>
+      <h2>9. Cookies</h2>
+      <p>Utilizamos os seguintes cookies próprios (não utilizamos cookies de publicidade ou rastreamento de terceiros):</p>
+      <ul>
+        <li><code>auth_token</code> (essencial, <code>HttpOnly</code>): mantém sua sessão autenticada com segurança;</li>
+        <li><code>analytics_consent</code> (preferência de privacidade, validade de 1 ano): registra sua escolha de aceitar ou recusar a coleta opcional de eventos de analytics.</li>
+      </ul>
 
-      <h2>9. Alterações nesta Política</h2>
-      <p>Podemos atualizar esta Política periodicamente. Alterações significativas serão comunicadas na Plataforma. O uso continuado após a atualização constitui aceite da nova versão.</p>
+      <h2>10. Alterações nesta Política</h2>
+      <p>Podemos atualizar esta Política periodicamente. Alterações relevantes serão comunicadas na Plataforma. O uso continuado após a atualização constitui ciência da versão vigente.</p>
 
-      <h2>10. Contato e Encarregado</h2>
-      <p>Para exercer seus direitos ou esclarecer dúvidas sobre privacidade:<br>
+      <h2>11. Contato e Encarregado pelo Tratamento de Dados</h2>
+      <p>Para exercer seus direitos ou esclarecer dúvidas sobre privacidade e proteção de dados:<br>
         <strong>E-mail:</strong> <a href="mailto:mavifeco@outlook.com">mavifeco@outlook.com</a>
       </p>
     </section>

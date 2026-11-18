@@ -1,13 +1,22 @@
-import { useState, useCallback } from "react";
-import { mkId } from "../utils/appCore.js";
+import { useState, useCallback, useRef } from "react";
+import { mkId, hasCloze } from "../utils/appCore.js";
 
 export function useGeneration(cards, setCards, persist, derivedMaterias, derivedSubcatMap, setGenUsedToday, setDevLogs) {
   const [input, setInput] = useState("");
   const [genMateria, setGenMateria] = useState("");
   const [genSubmateria, setGenSubmateria] = useState("");
+  const [studyMode, setStudyMode] = useState("padrao");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
   const [streamingCards, setStreamingCards] = useState([]);
+  const abortCtrlRef = useRef(null);
+
+  const cancelGeneration = useCallback(() => {
+    if (abortCtrlRef.current) {
+      abortCtrlRef.current.abort("user_cancelled");
+      abortCtrlRef.current = null;
+    }
+  }, []);
 
   const handleGenerate = useCallback(async () => {
     if (!input.trim() || loading) return;
@@ -16,7 +25,32 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
     const subcats = genSubmateria ? [genSubmateria] : derivedSubcatMap[mat] || [];
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
+    abortCtrlRef.current = ctrl;
+    const timer = setTimeout(() => ctrl.abort("timeout"), 90000);
+
+    const formatGeneratedCard = (item) => {
+      const nowIso = new Date().toISOString();
+      const frontText = (item.frente || "").trim();
+      const backText = (item.verso_resposta || "").trim();
+      const citationText = (item.verso_fundamentacao || "").trim();
+      const resolvedCardType = hasCloze(frontText)
+        ? "cloze"
+        : (studyMode === "cebraspe" || item.tipo === "certo_errado")
+          ? "certo_errado"
+          : "basic";
+
+      return {
+        front: frontText,
+        back: backText,
+        citation: citationText,
+        materia: mat,
+        submateria: genSubmateria,
+        cardType: resolvedCardType,
+        id: mkId(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    };
 
     try {
       setStatus({ type: "loading", msg: "gerando" });
@@ -28,12 +62,24 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
           signal: ctrl.signal,
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payload: input.trim(), subject: mat, subcats, sourceType: "raw_input", stream: true }),
+          body: JSON.stringify({
+            payload: input.trim(),
+            subject: mat,
+            subcats,
+            sourceType: "raw_input",
+            studyMode,
+            stream: true,
+          }),
         });
         clearTimeout(timer);
       } catch (err) {
         clearTimeout(timer);
-        if (err.name === "AbortError") throw new Error("Tempo limite (90s).");
+        if (err?.name === "AbortError" || ctrl.signal.aborted) {
+          if (ctrl.signal.reason === "user_cancelled") {
+            throw new Error("Geração cancelada.");
+          }
+          throw new Error("Tempo limite (90s).");
+        }
         throw err;
       }
 
@@ -44,6 +90,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
           setStatus({ type: "err", msg: errData.error });
           setLoading(false);
           setStreamingCards([]);
+          abortCtrlRef.current = null;
           return;
         }
         throw new Error(errData.error || `Erro na API: ${res.status}`);
@@ -59,7 +106,19 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
         const accumulated = [];
 
         while (true) {
-          const { done, value } = await reader.read();
+          let readRes;
+          try {
+            readRes = await reader.read();
+          } catch (readErr) {
+            if (ctrl.signal.reason === "user_cancelled") {
+              throw new Error("Geração cancelada.");
+            }
+            if (readErr?.name === "AbortError") {
+              throw new Error("Tempo limite (90s).");
+            }
+            throw readErr;
+          }
+          const { done, value } = readRes;
           if (done) break;
 
           streamBuffer += decoder.decode(value, { stream: true });
@@ -74,17 +133,7 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
             try {
               const event = JSON.parse(dataStr);
               if (event.type === "card" && event.card) {
-                const item = event.card;
-                const formatted = {
-                  front: (item.frente || "").trim(),
-                  back: (item.verso_resposta || "").trim(),
-                  citation: (item.verso_fundamentacao || "").trim(),
-                  materia: mat,
-                  submateria: genSubmateria,
-                  id: mkId(),
-                  createdAt: new Date().toISOString(),
-                };
-
+                const formatted = formatGeneratedCard(event.card);
                 if (formatted.front.length > 5 && formatted.back.length > 3) {
                   accumulated.push(formatted);
                   setStreamingCards([...accumulated]);
@@ -102,24 +151,24 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
           setStatus({ type: "err", msg: "Não foi possível gerar cards. Tente novamente." });
           setLoading(false);
           setStreamingCards([]);
+          abortCtrlRef.current = null;
           return;
         }
 
         setGenUsedToday(prev => prev + 1);
         const updated = [...cards, ...accumulated];
         setCards(updated);
-        persist({ cards: updated });
+        persist({ cards: updated }, { upserts: accumulated });
         setStatus({ type: "ok", count: accumulated.length, mat, sub: genSubmateria });
         setInput("");
         setStreamingCards([]);
         setTimeout(() => setStatus(null), 8000);
         setLoading(false);
+        abortCtrlRef.current = null;
         return;
       }
 
       // ── Fallback padrão para resposta JSON completa ────────────────────────
-      setGenUsedToday(prev => prev + 1);
-
       let parsed;
       try {
         const raw = await res.json();
@@ -134,34 +183,29 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       }
 
       if (!Array.isArray(parsed) || parsed.length === 0) {
-        setStatus({ type: "err", msg: "Texto insuficiente para gerar cards jurídicos." });
+        setStatus({ type: "err", msg: "Texto insuficiente para gerar flashcards." });
         setLoading(false);
         setStreamingCards([]);
+        abortCtrlRef.current = null;
         return;
       }
 
       const nc = parsed
-        .map(item => ({
-          front:    (item.frente || "").trim(),
-          back:     (item.verso_resposta || "").trim(),
-          citation: (item.verso_fundamentacao || "").trim(),
-          materia:    mat,
-          submateria: genSubmateria,
-          id: mkId(),
-          createdAt: new Date().toISOString(),
-        }))
+        .map(formatGeneratedCard)
         .filter(c => c.front.length > 10 && c.back.length > 5);
 
       if (!nc.length) {
         setStatus({ type: "err", msg: "Não foi possível gerar cards. Tente novamente." });
         setLoading(false);
         setStreamingCards([]);
+        abortCtrlRef.current = null;
         return;
       }
 
+      setGenUsedToday(prev => prev + 1);
       const updated = [...cards, ...nc];
       setCards(updated);
-      persist({ cards: updated });
+      persist({ cards: updated }, { upserts: nc });
       setStatus({ type: "ok", count: nc.length, mat, sub: genSubmateria });
       setInput("");
       setStreamingCards([]);
@@ -172,15 +216,18 @@ export function useGeneration(cards, setCards, persist, derivedMaterias, derived
       setStatus({ type: "err", msg: err.message || "Erro ao gerar." });
       setStreamingCards([]);
     }
+    abortCtrlRef.current = null;
     setLoading(false);
-  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, cards, persist, setCards, setGenUsedToday, setDevLogs]);
+  }, [input, loading, genMateria, derivedMaterias, genSubmateria, derivedSubcatMap, studyMode, cards, persist, setCards, setGenUsedToday, setDevLogs]);
 
   return {
     input, setInput,
     genMateria, setGenMateria,
     genSubmateria, setGenSubmateria,
+    studyMode, setStudyMode,
     loading, status, setStatus,
     streamingCards,
     handleGenerate,
+    cancelGeneration,
   };
 }

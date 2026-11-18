@@ -1,43 +1,22 @@
 // Feature Flags API:
 // - GET: retorna flags resolvidas por tipo de chave e overrides do usuário.
-// - POST: admin define override de flag por usuário (cabeçalho `x-admin-secret`).
+// - POST: admin define override de flag por usuário (cabeçalho `x-admin-secret` + usuário dev).
 // - Persiste overrides em `user_feature_flags` via D1/SQLite.
 import { getUserIdFromRequest } from "./auth/jwt-utils.js";
 import { createRequestTrace, setTraceUserId, trackedJson } from "./observability.js";
 import { requireDevAdmin } from "../_lib/security.js";
+import { ENTITLEMENTS_BY_PLAN, resolveUserEntitlements } from "../_lib/entitlements.js";
 
-const KEY_TYPE_FLAGS = {
-  free: {
-    can_access_generate: true,
-    can_access_beta: false,
-    can_manage_flags: false,
-  },
-  paid: {
-    can_access_generate: true,
-    can_access_beta: false,
-    can_manage_flags: false,
-  },
-  test: {
-    can_access_generate: true,
-    can_access_beta: true,
-    can_manage_flags: false,
-  },
-  dev: {
-    can_access_generate: true,
-    can_access_beta: true,
-    can_manage_flags: true,
-  },
-};
+function getBaseFlagsForPlan(plan) {
+  const src = ENTITLEMENTS_BY_PLAN[plan] || ENTITLEMENTS_BY_PLAN.free;
+  return {
+    can_access_generate: Boolean(src.can_access_generate),
+    can_access_beta: Boolean(src.can_access_beta),
+    can_manage_flags: Boolean(src.can_manage_flags),
+  };
+}
 
 let flagsSchemaReadyPromise = null;
-
-function normalizeKeyType(type) {
-  if (!type) return "free";
-  if (type === "paid" || type === "test" || type === "dev" || type === "free") {
-    return type;
-  }
-  return "free";
-}
 
 async function ensureFlagsSchema(context) {
   if (!flagsSchemaReadyPromise) {
@@ -60,23 +39,6 @@ async function ensureFlagsSchema(context) {
   return flagsSchemaReadyPromise;
 }
 
-async function getUserKeyType(context, userId) {
-  const keyRow = await context.env.DB.prepare(
-    "SELECT type, activated_at FROM activation_keys WHERE used_by = ? LIMIT 1"
-  ).bind(userId).first();
-
-  if (!keyRow) return "free";
-
-  let keyType = normalizeKeyType(keyRow.type);
-  if ((keyType === "paid" || keyType === "test") && keyRow.activated_at) {
-    const exp = new Date(keyRow.activated_at);
-    exp.setDate(exp.getDate() + 365);
-    if (exp < new Date()) keyType = "free";
-  }
-
-  return keyType;
-}
-
 async function getUserFlagOverrides(context, userId) {
   await ensureFlagsSchema(context);
 
@@ -93,7 +55,7 @@ async function getUserFlagOverrides(context, userId) {
 }
 
 function resolveFlagsForKeyType(keyType, overrides = {}) {
-  const base = KEY_TYPE_FLAGS[keyType] || KEY_TYPE_FLAGS.free;
+  const base = getBaseFlagsForPlan(keyType);
   return { ...base, ...overrides };
 }
 
@@ -107,19 +69,21 @@ export async function onRequestGet(context) {
       return trackedJson(context, trace, { error: "Não autorizado" }, 401);
     }
 
-    const keyType = await getUserKeyType(context, userId);
+    const resolved = await resolveUserEntitlements(context, userId);
+    const keyType = resolved.enforcedPlan;
     const overrides = await getUserFlagOverrides(context, userId);
+    const defaultsFromKeyType = getBaseFlagsForPlan(keyType);
     const flags = resolveFlagsForKeyType(keyType, overrides);
 
     return trackedJson(context, trace, {
-      hasKey: keyType !== "free",
+      hasKey: resolved.hasKey,
       keyType,
       flags,
-      defaultsFromKeyType: KEY_TYPE_FLAGS[keyType] || KEY_TYPE_FLAGS.free,
+      defaultsFromKeyType,
       overrideCount: Object.keys(overrides).length,
     });
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message }, 500, { error: err });
+    return trackedJson(context, trace, { error: "Erro interno ao consultar feature flags." }, 500, { error: err });
   }
 }
 
@@ -144,10 +108,16 @@ export async function onRequestPost(context) {
       return trackedJson(context, trace, { error: admin.error }, admin.status);
     }
 
-    const body = await context.request.json();
-    const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
-    const flagName = typeof body.flagName === "string" ? body.flagName.trim() : "";
-    const enabled = body.enabled === true;
+    let body;
+    try {
+      body = await context.request.json();
+    } catch {
+      return trackedJson(context, trace, { error: "Corpo da requisição inválido." }, 400);
+    }
+
+    const targetUserId = typeof body?.userId === "string" ? body.userId.trim() : "";
+    const flagName = typeof body?.flagName === "string" ? body.flagName.trim() : "";
+    const enabled = body?.enabled === true;
 
     if (!targetUserId || !flagName) {
       return trackedJson(context, trace, { error: "userId e flagName são obrigatórios." }, 400);
@@ -158,6 +128,19 @@ export async function onRequestPost(context) {
     }
 
     await ensureFlagsSchema(context);
+
+    if (body?.remove === true) {
+      await context.env.DB.prepare(
+        "DELETE FROM user_feature_flags WHERE user_id = ? AND flag_name = ?"
+      ).bind(targetUserId, flagName).run();
+
+      return trackedJson(context, trace, {
+        success: true,
+        removed: true,
+        userId: targetUserId,
+        flagName,
+      });
+    }
 
     await context.env.DB.prepare(
       `INSERT INTO user_feature_flags (user_id, flag_name, enabled, updated_at)
@@ -174,6 +157,6 @@ export async function onRequestPost(context) {
       enabled,
     });
   } catch (err) {
-    return trackedJson(context, trace, { error: err.message }, 500, { error: err });
+    return trackedJson(context, trace, { error: "Erro interno ao atualizar feature flag." }, 500, { error: err });
   }
 }

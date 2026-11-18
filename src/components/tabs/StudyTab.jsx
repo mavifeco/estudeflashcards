@@ -1,8 +1,27 @@
 import { memo, useState } from "react";
 import SmartFilter from "../ui/SmartFilter.jsx";
+import Icons from "../Icons.jsx";
 import { todayLocal, FILTER_OPTIONS, buildQueue } from "../../utils/appCore.js";
 
-const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, studyMateria, setStudyMateria, derivedMaterias, studySub, setStudySub, derivedSubcatMap, C, isMobile, setFocusQueue, flaggedCnt }) => {
+const StudyTab = memo(({
+  studyPool,
+  studyDue,
+  studyFilter,
+  setStudyFilter,
+  studyMateria,
+  setStudyMateria,
+  derivedMaterias,
+  studySub,
+  setStudySub,
+  derivedSubcatMap,
+  C,
+  isMobile,
+  setFocusQueue,
+  flaggedCnt,
+  totalCardsCount,
+  onLoadStarterDeck,
+  onGoToCards,
+}) => {
   const [studyPerf, setStudyPerf] = useState("todas");
   const [studyCount, setStudyCount] = useState(20);
 
@@ -14,14 +33,19 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
   ];
 
   const MODES = [
-    { key: "due",     label: "A Revisar",   count: studyDue,          badge: "Pendentes",    badgeBg: "rgba(26, 111, 212, 0.12)", badgeColor: "#1A6FD4", badgeBorder: "rgba(26, 111, 212, 0.28)" },
-    { key: "flagged", label: "Sinalizados", count: flaggedCnt,         badge: "Para revisar", badgeBg: `${C.gold}18`,               badgeColor: C.gold,    badgeBorder: `${C.gold}35` },
-    { key: "all",     label: "Todos",       count: studyPool.length,   badge: "Completo",     badgeBg: C.bg,                        badgeColor: C.textDim, badgeBorder: C.border },
+    { key: "due",     label: "A Revisar",   count: studyDue,        badge: "Pendentes",    badgeBg: "rgba(26, 111, 212, 0.12)", badgeColor: "#1A6FD4", badgeBorder: "rgba(26, 111, 212, 0.28)" },
+    { key: "flagged", label: "Sinalizados", count: flaggedCnt,      badge: "Para revisar", badgeBg: `${C.gold}18`,               badgeColor: C.gold,    badgeBorder: `${C.gold}35` },
+    { key: "all",     label: "Todos",       count: studyPool.length, badge: "Completo",    badgeBg: C.bg,                        badgeColor: C.textDim, badgeBorder: C.border },
   ];
 
+  const isAccountEmpty = typeof totalCardsCount === "number"
+    ? totalCardsCount === 0
+    : (studyPool.length === 0 && studyMateria === "Todas" && studyPerf === "todas");
+
   const isEmpty =
-    (studyFilter === "due"     && studyDue === 0)    ||
-    (studyFilter === "flagged" && flaggedCnt === 0)   ||
+    isAccountEmpty ||
+    (studyFilter === "due"     && studyDue === 0) ||
+    (studyFilter === "flagged" && flaggedCnt === 0) ||
     (studyFilter === "all"     && studyPool.length === 0);
 
   const filterText = [
@@ -38,6 +62,100 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
     const toStart = studyCount === "all" ? q : q.slice(0, studyCount);
     setFocusQueue(toStart);
   };
+
+  if (isAccountEmpty) {
+    return (
+      <div
+        className="ss-card"
+        style={{
+          padding: isMobile ? "2rem 1.25rem" : "3rem 2rem",
+          background: C.surface,
+          border: `1px solid ${C.border}`,
+          borderRadius: "18px",
+          boxShadow: C.shadowCard,
+          textAlign: "center",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: "1rem",
+        }}
+      >
+        <div style={{
+          width: "60px",
+          height: "60px",
+          borderRadius: "50%",
+          background: `${C.goldMid}14`,
+          border: `1px solid ${C.goldMid}35`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}>
+          <Icons.BookOpen size={28} color={C.goldMid} />
+        </div>
+        <div>
+          <h2 style={{ margin: "0 0 0.45rem", fontSize: "1.18rem", fontWeight: 600, color: C.text, fontFamily: "'Lora', Georgia, serif" }}>
+            Sua fila de estudos ainda está vazia
+          </h2>
+          <p style={{ margin: "0 auto", maxWidth: "460px", fontSize: "0.86rem", color: C.textDim, lineHeight: 1.6, fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)" }}>
+            Carregue o baralho inicial gratuito (10 cards curados de Constitucional, Administrativo, Penal, Português e RLM) ou gere seus próprios cards com IA.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", justifyContent: "center", marginTop: "0.25rem" }}>
+          {typeof onLoadStarterDeck === "function" && (
+            <button
+              type="button"
+              onClick={onLoadStarterDeck}
+              className="btn-press"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                minHeight: "44px",
+                padding: "0.7rem 1.35rem",
+                background: `linear-gradient(180deg, ${C.goldLight} 0%, ${C.gold} 100%)`,
+                color: "#fff",
+                border: `1px solid ${C.goldMid}`,
+                borderRadius: "12px",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                cursor: "pointer",
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 12px ${C.gold}30`,
+              }}
+            >
+              <Icons.Sparkles size={16} color="#fff" />
+              <span>Carregar Baralho Inicial (10 cards)</span>
+            </button>
+          )}
+          {typeof onGoToCards === "function" && (
+            <button
+              type="button"
+              onClick={onGoToCards}
+              className="btn-press"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                minHeight: "44px",
+                padding: "0.7rem 1.25rem",
+                background: "transparent",
+                color: C.text,
+                border: `1px solid ${C.border}`,
+                borderRadius: "12px",
+                fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <Icons.Plus size={15} color={C.textDim} />
+              <span>Criar ou gerar cards</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -140,7 +258,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             />
           </div>
           <div style={{
-            fontSize: "0.65rem",
+            fontSize: "0.68rem",
             color: C.textDim,
             fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
             fontWeight: 500,
@@ -149,10 +267,10 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
           </div>
         </div>
 
-        {/* Bento Grid dos Modos de Estudo (StageShow Proportional Hierarchy) */}
+        {/* Bento Grid dos Modos de Estudo */}
         <div style={{
           display: "grid",
-          gridTemplateColumns: isMobile ? "repeat(3, 1fr)" : "repeat(3, 1fr)",
+          gridTemplateColumns: "repeat(3, 1fr)",
           gap: isMobile ? "0.5rem" : "0.85rem",
           marginBottom: "1.25rem",
         }}>
@@ -225,7 +343,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                   )}
                 </div>
 
-                {/* Numeral em Destaque (StageShow Craft: "One number gets to be big") */}
+                {/* Numeral em Destaque */}
                 <div style={{
                   fontFamily: "'Lora', 'Georgia', serif",
                   fontSize: isMobile ? "1.65rem" : "2.2rem",
@@ -243,7 +361,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                   <span style={{
                     display: "inline-flex",
                     alignSelf: "center",
-                    fontSize: "0.50rem",
+                    fontSize: "0.52rem",
                     letterSpacing: "0.02em",
                     textTransform: "uppercase",
                     padding: "1px 5px",
@@ -281,7 +399,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             justifyContent: isMobile ? "space-between" : "flex-start",
           }}>
             <span style={{
-              fontSize: "0.62rem",
+              fontSize: "0.64rem",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: C.textDim,
@@ -309,19 +427,21 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
                 return (
                   <button
                     key={String(q.value)}
+                    type="button"
                     onClick={() => setStudyCount(q.value)}
                     role="radio"
                     aria-checked={active}
                     className={`btn-press ${active ? "active" : ""}`}
                     style={{
                       fontFamily: "var(--font-ui, 'DM Sans', system-ui, sans-serif)",
-                      fontSize: "0.72rem",
+                      fontSize: "0.74rem",
                       fontWeight: active ? 700 : 500,
                       color: active ? "#ffffff" : C.textDim,
                       background: active ? `linear-gradient(180deg, ${C.goldLight} 0%, ${C.gold} 100%)` : "transparent",
                       border: "none",
                       borderRadius: "999px",
-                      padding: "4px 12px",
+                      padding: "6px 12px",
+                      minHeight: "36px",
                       cursor: "pointer",
                       boxShadow: active ? `0 1px 3px ${C.gold}40, inset 0 1px 0 rgba(255,255,255,0.25)` : "none",
                       transition: "all 0.16s cubic-bezier(0.16, 1, 0.3, 1)",
@@ -335,8 +455,9 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
             </div>
           </div>
 
-          {/* Botão de Iniciar Sessão (StageShow High-Craft Bevel Button) */}
+          {/* Botão de Iniciar Sessão */}
           <button
+            type="button"
             onClick={iniciar}
             disabled={isEmpty}
             className="btn-press"
@@ -372,7 +493,7 @@ const StudyTab = memo(({ studyPool, studyDue, studyFilter, setStudyFilter, study
           </button>
         </div>
 
-        {/* Feedback de Estado Vazio */}
+        {/* Feedback de Estado Vazio quando já há cards */}
         {studyFilter === "due" && studyDue === 0 && (
           <div style={{
             marginTop: "1rem",

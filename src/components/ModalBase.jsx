@@ -66,7 +66,7 @@ export const ModalBase = memo(({ title, labelId, onClose, C, maxWidth = "560px",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      zIndex: 800,
+      zIndex: 1100,
       padding: "1rem",
       animation: "backdropIn 0.2s ease"
     }}>
