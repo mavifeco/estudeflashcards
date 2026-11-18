@@ -3,7 +3,7 @@
     "src/App.jsx": "526f3cac843dab5e9e010e98b966b4a67172c89c",
     "src/design-system.css": "aa3f7ed28c512c87c542533e663bc04f65ab1f4b",
     "src/index.css": "0d2fa68829d2a91cca96ddf309b193afc07ba981",
-    "src/LoginScreen.jsx": "fd70b8e3ee5b2d2c5305fb77798672699924cecb",
+    "src/LoginScreen.jsx": "84cd745f7b09ed1b570b34f34620c9f544a2ba38",
     "src/main.jsx": "6146fdbbf2e12021e925a0378006f6ab791676cf",
     "src/mockAuth.js": "379760884ad570e4df7938ee24147fa490708324",
     "src/api/client.js": "2e06e719aceea9a5b4f97e8c5543f406d65965f6",
@@ -73,7 +73,7 @@
     "functions/_lib/housekeeping-runner.js": "eecaf6ab9bf38480826bc000fa86f75482ebb52b",
     "public/manifest.json": "1e8f62fda5fc48155e87cf68e8506d55cb59e5ee",
     "public/privacidade.html": "39c314faa0e98c1f05788e9991ec47a7a55b84d1",
-    "public/sw.js": "ee3cb6974faea58ceb67eeb0b9c04a6e8447bb5a",
+    "public/sw.js": "fdbf05a70dafb911e2a3c20103c7b72f078dc2d0",
     "public/termos.html": "aa1c150ca5f9fc2d94dfc2d2d1db1ef1e2be233b",
     "public/register-sw.js": "c4b411c91390cfee67e6703f0c0b779d31aea55d",
     "scripts/check_auth.cjs": "4995112f48aa88ab2e9c69e9e6b06cebd2dfa15f",
@@ -96,6 +96,6 @@
     "eslint.config.js": "a446514f50a3fd11f689d8d0bacaaff88769614b"
   },
   "blocks": 0,
-  "fingerprint": "c0a070b456864345fb3a4e64515cce1dc2004226",
-  "updatedAt": "2026-11-18T02:08:26.741Z"
+  "fingerprint": "7232275d37af1fb4554ac77865ce64de3211e65f",
+  "updatedAt": "2026-11-18T02:24:21.800Z"
 }

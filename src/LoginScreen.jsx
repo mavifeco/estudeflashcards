@@ -3,7 +3,7 @@
 // Renderizada via lazy import em App.jsx e apresenta o fluxo OAuth com o Google.
 
 import { useGoogleLogin } from '@react-oauth/google'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import BalancaIcon from './components/ui/BalancaIcon.jsx'
 
 /* Color palette (light) */
@@ -88,12 +88,28 @@ const FloatingCard = ({ tag, front, back, citation, delay = 0 }) => {
   )
 }
 
+const GoogleOAuthBridge = ({ onSuccess, onError, registerTrigger }) => {
+  const login = useGoogleLogin({
+    onSuccess,
+    onError,
+    flow: 'implicit',
+  })
+
+  useEffect(() => {
+    registerTrigger(() => login)
+    return () => registerTrigger(null)
+  }, [login, registerTrigger])
+
+  return null
+}
+
 const LoginScreen = memo(({ onLoginSuccess }) => {
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState(null)
   const [accessKey, setAccessKey] = useState('')
   const [devClickCount, setDevClickCount] = useState(0)
   const heroRef = useRef(null)
+  const googleLoginTriggerRef = useRef(null)
 
   const hasDevParam = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dev') === '1'
   const showDevAccess = import.meta.env.DEV || hasDevParam || devClickCount >= 5
@@ -103,37 +119,39 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
   const googleConfigured = Boolean(googleClientId) && !/dummy|your-|example|placeholder/i.test(googleClientId)
 
-  const login = useGoogleLogin({
-    onSuccess: async (codeResponse) => {
-      setLoginLoading(true); setLoginError(null)
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: codeResponse.access_token, loginMethod: 'google' }),
-        })
-        if (!res.ok) throw new Error('Não foi possível entrar. Tente novamente.')
-        const data = await res.json()
-        onLoginSuccess(data)
-      } catch (err) {
-        setLoginError(err?.message || 'Não foi possível entrar. Tente novamente.')
-        setLoginLoading(false)
-      }
-    },
-    onError: (err) => {
-      console.error('[login] Falha no Google OAuth:', err)
-      setLoginError('Não foi possível conectar com o Google agora. Tente novamente em instantes.')
+  const handleGoogleSuccess = useCallback(async (codeResponse) => {
+    setLoginLoading(true); setLoginError(null)
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: codeResponse.access_token, loginMethod: 'google' }),
+      })
+      if (!res.ok) throw new Error('Não foi possível entrar. Tente novamente.')
+      const data = await res.json()
+      onLoginSuccess(data)
+    } catch (err) {
+      setLoginError(err?.message || 'Não foi possível entrar. Tente novamente.')
       setLoginLoading(false)
-    },
-    flow: 'implicit',
-  })
+    }
+  }, [onLoginSuccess])
+
+  const handleGoogleError = useCallback((err) => {
+    console.error('[login] Falha no Google OAuth:', err)
+    setLoginError('Não foi possível conectar com o Google agora. Tente novamente em instantes.')
+    setLoginLoading(false)
+  }, [])
+
+  const registerTrigger = useCallback((fn) => {
+    googleLoginTriggerRef.current = fn
+  }, [])
 
   const handleLogin = () => {
-    if (!googleConfigured) {
+    if (!googleConfigured || !googleLoginTriggerRef.current) {
       setLoginError('Login com Google temporariamente indisponível neste ambiente. Tente novamente mais tarde.')
       return
     }
     setLoginLoading(true)
-    login()
+    googleLoginTriggerRef.current()
   }
 
   const handleAccessKeyLogin = async () => {
@@ -174,6 +192,13 @@ const LoginScreen = memo(({ onLoginSuccess }) => {
 
   return (
     <div className="login-screen" style={{ fontFamily: "'DM Sans', sans-serif", background: C.bg, color: C.text, overflowX: 'hidden', minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
+      {googleConfigured && (
+        <GoogleOAuthBridge
+          onSuccess={handleGoogleSuccess}
+          onError={handleGoogleError}
+          registerTrigger={registerTrigger}
+        />
+      )}
 
       <style>{`
         .login-screen, .login-screen * { box-sizing: border-box; }

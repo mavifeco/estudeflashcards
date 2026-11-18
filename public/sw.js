@@ -1,6 +1,6 @@
 // ── Service Worker — Estude Flashcards (cache-first for assets, network-first for navigation) ──
 
-const CACHE_NAME = "efc-v4";
+const CACHE_NAME = "efc-v5";
 
 // Shell assets cached on install (hashed JS/CSS bundles are cached dynamically on fetch)
 const PRECACHE = ["/", "/favicon.svg", "/icons.svg"];
@@ -36,6 +36,9 @@ self.addEventListener("fetch", (e) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+
+  // Cross-origin requests (Google Fonts, GSI, etc.) — let browser handle directly under style-src/font-src/script-src
+  if (url.origin !== self.location.origin) return;
 
   // API calls & auth — always network, never cache
   if (url.pathname.startsWith("/api/")) return;
